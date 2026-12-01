@@ -129,9 +129,9 @@ names the missing one.
 | `GATEWAY_BIND` | `0.0.0.0` | The host address that port binds to. A proxy running as a container reaches the host over the Docker bridge, so loopback only works when the proxy is on the host network |
 | `RC_SECRET` | generated | Signs login tokens. Left empty, one is generated into `DATA_DIR` on first start. Set it explicitly to pin the signing key instead of depending on a file inside the volume |
 | `DATA_DIR` | `/data` | Where SQLite databases and generated keys live. Backed by the `rc-data` volume |
-| `STT_PROVIDER` | `none` | One of `none`, `openai`, `mimo`, `realtime`. `none` disables voice input, `openai` targets any OpenAI-compatible transcription server, `mimo` targets Xiaomi MiMo, `realtime` keeps a live session over the OpenAI Realtime transcription protocol (Alibaba Model Studio's `qwen3-asr-flash-realtime`) — the only one whose words appear as they are said. Any other value stops the gateway at startup |
+| `STT_PROVIDER` | `none` | One of `none`, `openai`, `mimo`, `realtime`. `none` disables voice input, `openai` targets any OpenAI-compatible transcription server, `mimo` targets Xiaomi MiMo, `realtime` keeps a live session over the OpenAI Realtime transcription protocol (OpenAI's `gpt-live-transcribe`, or Alibaba Model Studio's `qwen3-asr-flash-realtime`) — the only one whose words appear as they are said. Any other value stops the gateway at startup |
 | `STT_BASE_URL` | `https://api.openai.com/v1` | Base URL. `openai` posts to `{STT_BASE_URL}/audio/transcriptions`, `mimo` to `{STT_BASE_URL}/chat/completions`; `realtime` ignores it |
-| `STT_REALTIME_URL` | empty | The `wss://` endpoint of the `realtime` provider, required with it. The model goes in its query; a bare URL gets `?model={STT_MODEL}` appended |
+| `STT_REALTIME_URL` | empty | The `wss://` endpoint of the `realtime` provider, required with it. A query with `intent=transcription` (`wss://api.openai.com/v1/realtime?intent=transcription`) opens OpenAI's transcription session, which takes `STT_MODEL` in the session and the URL as it is; for any other URL the model goes in its query, and a bare URL gets `?model={STT_MODEL}` appended |
 | `STT_API_KEY` | empty | Bearer token for that server. Not needed by most local servers |
 | `STT_MODEL` | `gpt-transcribe` | Model name the backend expects. The default is OpenAI's model for recorded speech; set it for any other backend |
 | `POLISH_BASE_URL` | empty | OpenAI-compatible base URL for dictation polish (A29); the gateway calls `{POLISH_BASE_URL}/models` and `{POLISH_BASE_URL}/chat/completions`. Empty leaves the feature off and the apps show the setting disabled |
@@ -412,9 +412,27 @@ MiMo caps an utterance at 10 MB of base64; the gateway refuses anything larger b
 request, which no recording under the protocol's 120 s limit reaches. The request shape has been
 checked only against a fake local server, not against MiMo.
 
-**Live, over the OpenAI Realtime protocol.** Alibaba Model Studio's
-`qwen3-asr-flash-realtime` speaks it: the gateway holds one WebSocket to the vendor per utterance,
-forwards each 100 ms frame as `input_audio_buffer.append`, turns every incremental
+**Live, over the OpenAI Realtime protocol.** The gateway holds one WebSocket to the vendor per
+utterance and speaks one of two dialects of the protocol, chosen by `STT_REALTIME_URL`.
+
+OpenAI's own transcription session is chosen by `intent=transcription` in the URL:
+
+```sh
+STT_PROVIDER=realtime
+STT_REALTIME_URL=wss://api.openai.com/v1/realtime?intent=transcription
+STT_MODEL=gpt-live-transcribe   # or gpt-realtime-whisper
+STT_API_KEY=sk-…                # an OpenAI API key
+```
+
+The model goes in the session's `session.update`, not the URL. OpenAI takes no audio below 24 kHz,
+so the gateway resamples the apps' 16 kHz frames to 24 kHz before forwarding them, and neither
+model takes server-side turn detection: the words stream in as
+`conversation.item.input_audio_transcription.delta` events while the person speaks, and on
+`stt.stop` the gateway commits the audio once and waits for that item's `….completed` transcript.
+OpenAI names no language, so the final says `auto`.
+
+Every other URL gets the dialect Alibaba Model Studio documents for `qwen3-asr-flash-realtime`: the
+gateway forwards each 100 ms frame as `input_audio_buffer.append`, turns every incremental
 `conversation.item.input_audio_transcription.text` into `stt.partial` the moment it arrives, and on
 `stt.stop` finishes the session, committing the last sentence only when one is still in progress —
 server VAD (500 ms of silence ends a sentence) has usually committed it already, and Alibaba answers
@@ -433,9 +451,7 @@ STT_API_KEY=sk-…          # the Model Studio API key
 The Singapore region is `ap-southeast-1.maas.aliyuncs.com`; the workspace id and the key come from
 the Model Studio console. `POST /api/stt/transcribe` works with this provider for WAV (16 kHz mono
 PCM16) and raw PCM uploads only — the live protocol has no decoder behind it — and plays the file
-into a session frame by frame. The wire shape follows the dialect Alibaba documents. OpenAI's own
-Realtime transcription uses different `session.update` fields (24 kHz audio,
-`gpt-live-transcribe`); this provider does not target it.
+into a session frame by frame. The wire shape follows the dialect Alibaba documents.
 
 **On the VPS.** The compose file carries an optional `stt` service on the internal network, so audio
 never leaves the host:

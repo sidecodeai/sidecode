@@ -640,12 +640,17 @@ and `/api/config` is `true` for `realtime` alone, and with any other backend an 
 `partials=0`, shows a voice bar while the person speaks and inserts the whole transcript when they
 finish, so each segment is transcribed, and paid for, once. The `realtime` provider
 (`rc_gateway/stt_realtime.py`) is the one that streams: it holds a WebSocket to the vendor for the
-life of the utterance over the OpenAI Realtime transcription protocol in the dialect Alibaba Model
-Studio documents for `qwen3-asr-flash-realtime` (`session.update` with `input_audio_format: pcm` at
-16 kHz and server VAD; `input_audio_buffer.append` per frame; incremental
-`conversation.item.input_audio_transcription.text` events with a tentative `stash`; `….completed`
-per sentence; `session.finish`/`session.finished` to end), forwards each frame as it lands and
-sends `stt.partial` on every vendor event, or drops them on a `partials=0` socket. Adding realtime
+life of the utterance over the OpenAI Realtime transcription protocol, forwards each frame as it
+lands and sends `stt.partial` on every vendor event, or drops them on a `partials=0` socket. It
+speaks two dialects, chosen by `STT_REALTIME_URL`. A URL with `intent=transcription` opens OpenAI's
+own transcription session (`stt_realtime_openai.py`: `session.update` of `type: transcription`
+naming the model, 24 kHz audio resampled from the apps' 16 kHz, no turn detection; append-only
+`conversation.item.input_audio_transcription.delta` events while the audio flows; one
+`input_audio_buffer.commit` on stop, ended by that item's `….completed`). Every other URL gets the
+dialect Alibaba Model Studio documents for `qwen3-asr-flash-realtime` (`session.update` with
+`input_audio_format: pcm` at 16 kHz and server VAD; `input_audio_buffer.append` per frame;
+incremental `conversation.item.input_audio_transcription.text` events with a tentative `stash`;
+`….completed` per sentence; `session.finish`/`session.finished` to end). Adding realtime
 did not change the app protocol: the same `stt.partial` and `stt.final` frames, only sooner. A
 phone app can skip the gateway entirely and use its platform's on-device recogniser instead, which
 is a different privacy story and is labelled as such in its settings. Either way the transcript

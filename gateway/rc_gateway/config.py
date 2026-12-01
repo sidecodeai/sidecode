@@ -14,6 +14,7 @@ import os
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from cryptography.hazmat.primitives import serialization
 from dotenv import load_dotenv
@@ -33,8 +34,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SESSION_TTL_SECONDS = 30 * 24 * 3600
 PAIRING_TTL_SECONDS = 600
 #: The speech backends the gateway has a client for; ``none`` disables voice input. ``realtime``
-#: is a live session over the OpenAI Realtime transcription protocol (Alibaba Model Studio's
-#: ``qwen3-asr-flash-realtime`` speaks it), the only one that streams words as they are said.
+#: is a live session over the OpenAI Realtime transcription protocol (OpenAI's own
+#: ``gpt-live-transcribe``, or Alibaba Model Studio's ``qwen3-asr-flash-realtime``), the only one
+#: that streams words as they are said.
 STT_BACKENDS = ("openai", "mimo", "realtime")
 STT_PROVIDERS = ("none", *STT_BACKENDS)
 #: The model when ``STT_MODEL`` names none: OpenAI's for recorded speech. ``whisper-1``, the default
@@ -55,7 +57,9 @@ class SttConfig:
     api_key: str
     model: str
     #: The ``wss://`` endpoint of the ``realtime`` provider, with the model in its query when the
-    #: vendor wants it there (``?model=qwen3-asr-flash-realtime``). Empty for every other provider.
+    #: vendor wants it there (``?model=qwen3-asr-flash-realtime``); OpenAI's transcription session
+    #: (``?intent=transcription``) takes the model in the session instead. Empty for every other
+    #: provider.
     realtime_url: str = ""
 
     @property
@@ -219,7 +223,8 @@ def _realtime_url(provider: str, raw: str, model: str) -> str:
 
     Alibaba names the model in the URL (``?model=qwen3-asr-flash-realtime``); an operator who sets
     ``STT_MODEL`` and a bare URL gets the two joined, and one who wrote the model into the URL is
-    left alone.
+    left alone. So is OpenAI's transcription session (``?intent=transcription``), which takes the
+    model in its ``session.update`` and none in the URL.
     """
     if provider != "realtime":
         return ""
@@ -227,9 +232,18 @@ def _realtime_url(provider: str, raw: str, model: str) -> str:
         raise ConfigError(
             "STT_REALTIME_URL must be a ws:// or wss:// URL when STT_PROVIDER is realtime"
         )
-    if "model=" in raw or not model:
+    if "model=" in raw or not model or is_transcription_intent(raw):
         return raw
     return f"{raw}{'&' if '?' in raw else '?'}model={model}"
+
+
+def is_transcription_intent(url: str) -> bool:
+    """Whether a ``realtime`` URL opens OpenAI's own transcription session.
+
+    That is the ``intent=transcription`` in its query (``stt_realtime_openai.py``); every other URL
+    speaks Alibaba's dialect.
+    """
+    return "transcription" in parse_qs(urlsplit(url).query).get("intent", [])
 
 
 def _split_models(raw: str) -> tuple[str, ...]:
