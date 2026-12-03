@@ -4,7 +4,9 @@ Once Antigravity has started on the device, its plugin's service lists `agy`'s c
 30 seconds while the gateway link is up, the first as soon as the link is, looks for `agy`
 processes the device did not start every ten seconds, and keeps the readings of the account's
 quota. It is the one place a session's runner asks before it opens a conversation, and tells when a
-turn ends.
+conversation opened, with the tier `agy` named for it, and when a turn ends. The account it
+describes for a `device.agents` reply has those readings, the tier `agy` last named and the email
+`agy`'s logs name (A68); a sign-out `agy`'s list reports forgets the tier.
 """
 
 from __future__ import annotations
@@ -12,17 +14,20 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ...config import MirrorConfig
 from ...errors import RcError
 from ...logging_setup import logger
+from ...models import AgentAccount
 from . import catalog, runtime
+from .account_email import AccountEmail
 from .conversations import Conversations
 from .holding import Holding
 from .listing import Listed, Lister
 from .options import Running
 from .presence import Place
+from .tier import tier_name
 from .usage import Usage
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
@@ -34,18 +39,21 @@ LIST_EVERY = 30.0
 SCAN_EVERY = 10.0
 # How soon a list the gateway link was down for is tried again, so the first follows the link.
 LINK_WAIT = 1.0
+# How long a `device.agents` reply waits for `agy`'s logs to be read for the account's email.
+EMAIL_TIMEOUT = 2.0
 
 Refresh = Callable[[], Awaitable[None]]
 
 
 class AntigravityService:
-    """The list process, the presence scan and the quota readings of one device."""
+    """The list process, the presence scan and the account's readings of one device."""
 
     def __init__(self) -> None:
         self.hub: SessionHub | None = None
         self._refresh: Refresh | None = None
         self.lister = Lister()
         self.usage = Usage()
+        self.email = AccountEmail()
         self._conversations: Conversations | None = None
         self.holding = Holding(None, self.place)
         self._tasks: list[asyncio.Task[None]] = []
@@ -95,15 +103,40 @@ class AntigravityService:
         if not hub.link_up():
             return False
         try:
-            listed = await self.lister.fetch(binary)
+            listed = await self._list(binary)
         except RcError as exc:
             log.info("agy's list could not be read", reason=exc.code)
             return True
         await conversations.apply(listed)
         return True
 
+    async def _list(self, binary: str) -> dict[str, Listed]:
+        """`agy`'s whole list now; a list that finds nobody signed in forgets the tier (A68)."""
+        try:
+            return await self.lister.fetch(binary)
+        finally:
+            if self.signed_out:
+                catalog.remember_tier(None)
+
     async def scan_once(self) -> None:
         await self.holding.scan(runtime.resolve_binary())
+
+    async def account(self, binary: str) -> AgentAccount:
+        """The Google account as a `device.agents` reply carries it: windows, tier and email."""
+        account, email = await asyncio.gather(self.usage.account(binary), self._email())
+        account.tier = catalog.load().tier
+        account.email = email
+        return account
+
+    async def _email(self) -> str | None:
+        """The email `agy`'s logs name, read on a worker thread; none if they cannot be read."""
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(self.email.read), EMAIL_TIMEOUT)
+        except TimeoutError:
+            log.info("agy's logs were not read in time for the account's email")
+        except Exception:
+            log.warning("agy's logs could not be read for the account's email")
+        return None
 
     # ------------------------------------------------------- for the runners
 
@@ -115,13 +148,23 @@ class AntigravityService:
         return Place(listed.cwd, listed.no_directory)
 
     async def fresh_list(self, binary: str) -> dict[str, Listed]:
-        return await self.lister.fetch(binary)
+        return await self._list(binary)
 
     async def check_presence(self, entry: SessionEntry, binary: str) -> None:
         await self.holding.check(entry, binary)
 
     async def turn_ended(self, entry: SessionEntry) -> None:
         await self.holding.settle(entry, runtime.resolve_binary())
+
+    def opened(self, result: dict[str, Any]) -> None:
+        """A conversation just opened: the tier its answer names is the account's from now on.
+
+        It is kept in the device's state, so a restart or an update keeps it; an answer that names
+        none leaves it as it was.
+        """
+        name = tier_name(result)
+        if name is not None:
+            catalog.remember_tier(name)
 
     async def options_seen(self, started: Running) -> None:
         """A session just opened: what `agy` offered it is what detection reports from now on."""

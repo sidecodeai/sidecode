@@ -93,10 +93,11 @@ when the device found neither. The plan is the vendor's own word with its first 
 (`max` → *Max*); the tier is printed exactly as the device reported it, because the device already
 put it into words. pi, which signs in per provider, gets one such line per provider. The vendor's name comes
 from a small table the app keeps for the ids it knows (`anthropic`, `openai`, `xai`, `google`); an
-id it does not know is printed as itself. Antigravity's account reads *Google account*, its windows
-named by `agy`'s model groups (*5-hour · Gemini Models*). Nothing is drawn for what the agent does
-not report, and the same three actions the row offers — Rename, Update, Revoke — are not repeated
-on the page.
+id it does not know is printed as itself. Antigravity's account reads *Google account*, then the
+tier `agy` last named for a session the device opened and the email `agy`'s logs name (*Google
+account · Antigravity Starter Quota · me@example.com*, A68), its windows named by `agy`'s model
+groups (*5-hour · Gemini Models*). Nothing is drawn for what the agent does not report, and the
+same three actions the row offers — Rename, Update, Revoke — are not repeated on the page.
 
 **Quota is a meter, drawn for accounts only.** Under an account line the page draws the vendor's
 rate-limit windows the device could read, one row each: the window's name — *5-hour*, *7-day*,

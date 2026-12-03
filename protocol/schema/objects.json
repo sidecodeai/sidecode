@@ -165,7 +165,7 @@
           ]
         },
         "tier": {
-          "description": "A finer tier when the vendor exposes one, in words the device vouches for: Max 5x from Claude's rate-limit tier id default_claude_max_5x. Omitted when it only repeats plan.",
+          "description": "A finer tier when the vendor exposes one, in words the device vouches for: Max 5x from Claude's rate-limit tier id default_claude_max_5x; for Antigravity, the tier's name as agy gives it (A68). Omitted when it only repeats plan.",
           "type": "string"
         },
         "email": {

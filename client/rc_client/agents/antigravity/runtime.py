@@ -1,7 +1,8 @@
 """Locate `agy`, read its version, and name the empty folder of the device's own it lists from.
 
-The device runs nothing of Antigravity's but the `agy` executable, and reads none of its files:
-no part of `~/.gemini` is opened, listed or locked here or anywhere in this package (A64).
+The device runs nothing of Antigravity's but the `agy` executable, and reads none of its files but
+its logs, for the lines that name the signed-in account's email (`account_email`, A68): no other
+part of `~/.gemini` is opened, listed or locked here or anywhere in this package (A64).
 """
 
 from __future__ import annotations

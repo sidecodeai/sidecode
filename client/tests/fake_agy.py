@@ -7,8 +7,9 @@ request ids, option ids and error words.
 
 `RC_FAKE_AGY_DIR` names a scratch directory. `config.json` there says what this `agy` is — its
 version, whether anybody is signed in, its conversations, what a `session/load` replays, the usage
-query's answer — and `turns` lists, in order, what each prompt does. Everything the fake receives
-is appended to `requests.jsonl`, and each start's argv and directory to `starts.jsonl`.
+query's answer, the account's tier — and `turns` lists, in order, what each prompt does.
+Everything the fake receives is appended to `requests.jsonl`, and each start's argv and directory
+to `starts.jsonl`.
 """
 
 from __future__ import annotations
@@ -200,9 +201,13 @@ class Fake:
         return found
 
     def opened(self, sid: str) -> dict[str, Any]:
-        """A session on the account's defaults, as every new process starts one."""
+        """A session on the account's defaults, as every new process starts one.
+
+        `tier` in the config names the account's tier; null leaves `_meta` out, as an `agy` that
+        does not name one does.
+        """
         self.sessions[sid] = {"model": "gemini-4-neon", "level": "high", "mode": "default"}
-        return {
+        result: dict[str, Any] = {
             "sessionId": sid,
             "modes": {
                 "currentModeId": "default",
@@ -211,8 +216,11 @@ class Fake:
                 ],
             },
             "configOptions": self.options(sid),
-            "_meta": {"antigravity": {"tier": {"name": "Antigravity Starter Quota"}}},
         }
+        tier = self.config.get("tier", "Antigravity Starter Quota")
+        if tier is not None:
+            result["_meta"] = {"antigravity": {"tier": {"name": tier, "id": "free-tier"}}}
+        return result
 
     # ---------------------------------------------------------------- requests
 

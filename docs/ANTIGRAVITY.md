@@ -21,6 +21,14 @@ PROTOCOL.md wins.
   reports one `google` account with four windows, two for each of `agy`'s model groups. The result
   is held for a minute, the last good read stands in for up to 30 minutes, and the command never
   runs on a timer.
+- **The account's tier and email (A68).** The account line reads "Google account · <tier> ·
+  <email>". The tier is the one `agy` last named, in the `_meta.antigravity.tier` of its answer,
+  when a session opened on the device; the device opens no conversation only to learn it, because
+  `agy` keeps even one that never took a prompt. It is kept in the device's own state
+  (`antigravity-options.json`), so a restart or an update keeps it, and forgotten when `agy`'s list
+  finds nobody signed in. The email is read, best effort, from the lines of `agy`'s own logs in
+  `~/.gemini/antigravity-cli/log` that name the signed-in account, never from its credentials:
+  logs that are gone, or a format `agy` changes, leave it out.
 - **The usage-limit resume (A35).** Words that read like `agy`'s quota message make the device run
   the usage query afresh; only a window it reports used up ends the turn with `limit`, and the
   resume then goes as it does for Claude Code and Codex, off until the person turns the account's
@@ -48,10 +56,13 @@ PROTOCOL.md wins.
   `~/.local/bin`.
 
 The device relies only on what `agy` documents. It introduces itself as the client `sidecode` and
-declares form questions and nothing else; it sends no `_meta` and no MCP server; it does not read
-`agy`'s credentials or files, call Google's endpoints or drive `agy`'s sign-in (`authenticate` is
-never called); and it adds no words of its own to what the person sends, apart from A35's fixed
-resume sentence once the person has turned that switch on. Which conversations a terminal may have
+declares form questions and nothing else; it sends no `_meta` and no MCP server, and reads the
+tier from the `_meta` of `agy`'s answers; it reads no file of `agy`'s but its own logs, and of
+those only the lines that name the signed-in account's email (A68), never `agy`'s credentials or
+anything else under `~/.gemini`, and its own log never carries the email; it does not call
+Google's endpoints or drive `agy`'s sign-in (`authenticate` is never called); and it adds no words
+of its own to what the person sends, apart from A35's fixed resume sentence once the person has
+turned that switch on. Which conversations a terminal may have
 open is judged from `agy`'s processes, never from its files. The gateway has no agent-specific
 code, so A64 changes nothing in it.
 
@@ -80,18 +91,20 @@ generic letter stays for an agent nobody knows.
 
 ## Testing against a real `agy`
 
-The device's tests run a fake `agy` (`client/tests/fake_agy.py`), and the test guard refuses the
-real one and any touch of `~/.gemini`. A run against a real, signed-in `agy` needs a computer, or
-an operating-system user, with no other agents' conversations: `RC_CLIENT_HOME` does not isolate a
-second client, which mirrors Claude Code's transcripts from the fixed `~/.claude` to whatever
-gateway it enrols with. A test account on the gateway does not protect those conversations.
+The device's tests run a fake `agy` (`client/tests/fake_agy.py`) and point `agy`'s log folder at a
+scratch path, and the test guard refuses the real one and any touch of `~/.gemini`. A run against
+a real, signed-in `agy` needs a computer, or an operating-system user, with no other agents'
+conversations: `RC_CLIENT_HOME` does not isolate a second client, which mirrors Claude Code's
+transcripts from the fixed `~/.claude` to whatever gateway it enrols with. A test account on the
+gateway does not protect those conversations.
 
 ## Where it lives
 
 - **Device.** `client/rc_client/agents/antigravity/`; `"antigravity"`, last in `AGENT_IDS` in
   `client/rc_client/agents/registry.py`; the client README and the package description; the tests
   `client/tests/fake_agy.py`, `client/tests/agy_helpers.py` and `client/tests/test_antigravity_*.py`;
-  and in `client/tests/agent_guard.py` the `agy` entry and the `~/.gemini` audit.
+  in `client/tests/agent_guard.py` the `agy` entry and the `~/.gemini` audit; and in
+  `client/tests/conftest.py` the scratch log folder (A68).
 - **Generic hooks only Antigravity uses today.** In `registry.py` the `AgentService` protocol with
   `service_for()` and `terminal_conflict()`; in `daemon.py` the start and stop of a plugin's service
   and `_refresh_agent`; in `sessions/hub.py` the `terminal_conflict()` lookup.
@@ -100,8 +113,8 @@ gateway it enrols with. A test account on the gateway does not protect those con
   session's queue while a terminal holds it, accepts edits to it and drains it once the device
   holds the session again (`sessions/hub.py`, `sessions/idle.py`,
   `client/tests/test_queue_while_held.py`).
-- **Protocol.** A64 and A67's Bypass permissions in `protocol/PROTOCOL.md` and the sections they
-  name; `protocol/fixtures/objects/agent.antigravity.json` and
+- **Protocol.** A64, A67's Bypass permissions and A68's tier and email in `protocol/PROTOCOL.md`
+  and the sections they name; `protocol/fixtures/objects/agent.antigravity.json` and
   `protocol/fixtures/app/reply.error.antigravity-signed-out.json`; the `antigravity` and `google`
   examples in `protocol/schema/objects.json`; the fixture's entry in
   `protocol/scripts/validate_fixtures.py`.
@@ -123,8 +136,8 @@ gateway it enrols with. A test account on the gateway does not protect those con
    delete each one nobody else uses, with the daemon's and the hub's calls into it. The release that
    does so withdraws, with `session.removed`, the Antigravity conversations a device still has, so
    no client keeps a row nothing can open.
-2. **Protocol.** Withdraw the id in a new amendment, as A26 withdrew Cursor (A64 and A67 stay as
-   history), and delete the two fixtures with their schema and validator entries.
+2. **Protocol.** Withdraw the id in a new amendment, as A26 withdrew Cursor (A64, A67 and A68 stay
+   as history), and delete the two fixtures with their schema and validator entries.
 3. **Web.** Delete the name, the vendor label, the mark, the demo entries and their tests.
 4. **Docs.** The passages above, this file last. `rg -il 'antigravity|\bagy\b'` should then find
    only the amendment history in `protocol/PROTOCOL.md`.

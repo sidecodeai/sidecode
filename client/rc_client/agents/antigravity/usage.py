@@ -191,7 +191,7 @@ class Usage:
         return reading
 
     async def account(self, binary: str) -> AgentAccount:
-        """The Google account as a `device.agents` reply carries it, windows and all."""
+        """The Google account with its windows; the service adds its tier and email (A68)."""
         account = AgentAccount(provider=PROVIDER, method="account")
         try:
             reading = await self.read(binary)

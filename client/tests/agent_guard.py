@@ -20,8 +20,9 @@ A program that is not there starts nothing, so a made-up path such as
 that do mean to drive the agents on this machine.
 
 A third layer holds whatever the opt-in says: the device drives Antigravity as a thin client and
-reads nothing of its home (A64), so the same hook refuses, and records, any open, listing, change
-or removal of a path under `~/.gemini` by the test process.
+reads nothing of its home but `agy`'s logs (A64, A68), which `conftest.py` points at a scratch
+folder in every test, so the same hook refuses, and records, any open, listing, change or removal
+of a path under `~/.gemini` by the test process.
 """
 
 from __future__ import annotations
@@ -81,7 +82,7 @@ class RealAgentStarted(RuntimeError):
 
 
 class AgentHomeTouched(RuntimeError):
-    """A test touched a path under an agent's home the device must never read (A64)."""
+    """A test touched a path under an agent's home that no test may touch (A64)."""
 
 
 def opted_in() -> bool:

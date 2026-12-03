@@ -902,17 +902,19 @@ Anthropic's Pro, Max, Team or Enterprise, OpenAI's Plus, Pro or Business, an xAI
 API key, possibly pointed at a third-party endpoint. `accounts` says which, one `AgentAccount` per
 credential the agent holds on the device, read from the agent's own files and never from a running
 session. pi holds one per provider it is signed in to; the others hold at most one. Antigravity's
-comes from neither (A64): the device reads nothing of `agy`'s sign-in, so `hello` and
+comes from neither (A64): the device reads nothing of `agy`'s sign-in but the lines of `agy`'s own
+logs that name its email, and those only for a `device.agents` reply (A68), so `hello` and
 `agents.updated` carry no `accounts` for it, and only a `device.agents` reply carries its one
-account, from `agy`'s own usage query (below).
+account, with the windows of `agy`'s own usage query, the tier `agy` last named and that email
+(below, A68).
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `provider` | string | yes | The vendor the credential belongs to, as the agent names it: `anthropic`, `openai`, `xai`, `google` (A64), or another id. Apps show a known name and otherwise the id |
 | `method` | `account` \| `api_key` | yes | `account` is the vendor's own subscription account, signed in with OAuth; `api_key` is a key |
 | `plan` | string \| null | no | The plan word the vendor records, lowercase as reported: `pro`, `max`, `team`, `enterprise`, `plus`, `business`, `free`… Null or absent when the agent records none |
-| `tier` | string | no | A finer tier when the vendor exposes one, in words the device vouches for: `Max 5x` from Claude's rate-limit tier id `default_claude_max_5x`. Omitted when it only repeats `plan` |
-| `email` | string | no | The account's email when the agent records it locally |
+| `tier` | string | no | A finer tier when the vendor exposes one, in words the device vouches for: `Max 5x` from Claude's rate-limit tier id `default_claude_max_5x`; for Antigravity, the tier's name as `agy` gives it (A68). Omitted when it only repeats `plan` |
+| `email` | string | no | The account's email when the agent records it locally; for Antigravity, the one `agy`'s own log lines name (A68) |
 | `endpoint` | string | no | For `api_key`: the host the key is sent to when it is not the vendor's own (`ANTHROPIC_BASE_URL`, a Codex `model_providers` entry). Host only, never a path or a secret |
 | `limits` | `AgentLimit[]` | no | The rate-limit windows the device read for an `account`. Present only in a `device.agents` reply; empty when the vendor reported none. Absent, with no `limits_error`, when the device has no way to read them: a pi sign-in other than Anthropic's, or Grok Build with leader mode off (A53). May be an earlier reading: when the vendor cannot answer just now, or the agent is too slow or fails, the device sends the windows of its last good read while that read is under 30 minutes old, without any window whose `resets_at` has passed, and `limits_checked_at` is the time of that read |
 | `limits_error` | string | no | Why `limits` is missing after the device tried — the token expired, the shared daemon is down, the network failed — in the device's words, one line |
@@ -955,10 +957,32 @@ the group's name in `agy`'s words (`Gemini Models`), `used_percent` (1 − `rema
 100, and `resets_at` the window's `reset_time`, left out for a window none of which is used, whose
 reset time `agy` gives only as the query's time plus the window. Groups come in `agy`'s order, each
 with its five-hour window first. The account is `provider` `google` and `method` `account`, with no
-`plan`, `tier` or `email`, which the query does not name. When the query fails and nothing can
-stand in, the account carries `limits_error`; when `agy` last answered the device's list of its
-conversations (4.4) with `Authentication required`, the reply carries `accounts: []`, signed in
-nowhere, and the device runs no query.
+`plan`, which nothing `agy` says names. When the query fails and nothing can stand in, the account
+carries `limits_error`; when `agy` last answered the device's list of its conversations (4.4) with
+`Authentication required`, the reply carries `accounts: []`, signed in nowhere, and the device runs
+no query and reads no log.
+
+**Antigravity's tier and email (A68).** `agy` names the account's tier in its answers to
+`session/new`, `session/load` and `session/resume`, as `_meta.antigravity.tier` (`name`, `id`,
+`upgradeUri`), without any `_meta` from the client, and nowhere else the device reads: the usage
+query and `session/list` carry none. The account's `tier` is the `name` such an answer last gave a
+session the device opened, verbatim (`Antigravity Starter Quota` for a free account). The device
+keeps it in its own state, so a restart or an update keeps it, and replaces it with every answer
+that names one; an answer without it leaves it as it is, and an `agy` that never names one leaves
+`tier` out. A list that `agy` answers with `Authentication required` forgets it, so an account
+signed in again has no `tier` until a session opens. The device opens no conversation only to learn
+the tier, because `agy` keeps one even when it never took a prompt. `plan` stays absent: the device
+does not make a plan word of `agy`'s tier id. The account's `email` comes from `agy`'s own debug
+logs, the one place `agy` writes it, and never from its credentials: the device looks at the five
+newest `.log` files of `~/.gemini/antigravity-cli/log` (under the home folder on every system), at
+most the last 2 MiB of each, newest first, and takes the last line of the newest log that has one
+that reads `OAuth: authenticated successfully as <email>` or `applyAuthResult: email=<email>`.
+`email` is that address when it has a plain email's shape, and is left out otherwise, or when the
+folder or such a line is missing, or when the logs cannot be read in time; a log is read again only
+once its size or modification time changed. It is best effort: logs that are gone, or a format
+`agy` changes, leave the account without an email, and the windows never wait for it. Nothing else
+under `~/.gemini` is read, and the device's own log never carries the address or any line of
+`agy`'s. `hello` and `agents.updated` still carry no Antigravity account.
 
 Capabilities gate the UI. `steer` decides whether a message sent during a running turn is steered or
 queued; `takeover` decides whether a terminal-controlled session offers "Take over"; `history`
@@ -6366,3 +6390,23 @@ stays the mode `agy` started its newest session on. A session a terminal holds s
 whatever its mode (4.4). Nothing changes in the gateway or the apps, which show the mode by the
 label the device sends; `fixtures/objects/agent.antigravity.json` stays the example of A64, before
 the device's mode. See 4.3, 4.4, 5.7 and 9.2.
+
+**2026-12-03 A68 — the Antigravity account's tier and email.** A64's account had no `plan`, `tier`
+or `email`, because `agy`'s usage query names none. `agy` names the account's tier in its answers
+to `session/new`, `session/load` and `session/resume`, as `_meta.antigravity.tier`, whose `name` is
+the tier in its own words. A `device.agents` reply carries, verbatim as the account's `tier`, the
+name such an answer last gave a session the device opened; the device keeps it in its own state
+across restarts and updates, replaces it with every answer that names one, keeps it through an
+answer that names none, and forgets it when `agy`'s list reports nobody signed in. The device opens
+no conversation only to learn the tier, because `agy` keeps one even when it never took a prompt,
+and it still sends no `_meta` of its own. The account's `email` is read, best effort, from `agy`'s
+own logs, never from its credentials: the last line naming it (`OAuth: authenticated successfully
+as <email>` or `applyAuthResult: email=<email>`) in the newest of the five newest logs of
+`~/.gemini/antigravity-cli/log` that has one, reading at most the last 2 MiB of each, and only when
+the address has a plain email's shape; logs that are gone or a format `agy` changes leave it out,
+and the windows never wait for it. Nothing else under `~/.gemini` is read, and the device never
+logs the address. `plan` stays absent, since the device does not turn `agy`'s tier id into a plan
+word. `hello` and `agents.updated` still carry no Antigravity account, and the signed-out reply,
+`limits` and `limits_error` are unchanged. The apps already show `tier` and `email` as they come,
+beside a missing `plan`, so nothing changes in the gateway or the apps;
+`fixtures/objects/agent.antigravity.json` stays the example of a device with neither. See 4.2.

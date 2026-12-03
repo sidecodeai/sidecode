@@ -11,6 +11,7 @@ import pytest
 
 from rc_client import daemon as daemon_module
 from rc_client.agents import anthropic_usage, registry
+from rc_client.agents.antigravity import account_email as antigravity_email
 from rc_client.agents.antigravity import plugin as antigravity_plugin
 from rc_client.agents.antigravity import presence as antigravity_presence
 from rc_client.agents.antigravity import runtime as antigravity_runtime
@@ -144,6 +145,13 @@ def no_real_agents(
     attempts = list(agent_guard.VIOLATIONS)
     agent_guard.VIOLATIONS.clear()
     assert not attempts, "\n".join(attempts)
+
+
+@pytest.fixture(autouse=True)
+def agy_logs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point `agy`'s log folder, which a `device.agents` reply reads for the account's email
+    (A68), at a scratch path: a test never reads a person's own `~/.gemini`."""
+    monkeypatch.setattr(antigravity_email, "log_dir", lambda: tmp_path / "agy-logs")
 
 
 @pytest.fixture(autouse=True)

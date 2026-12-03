@@ -2,9 +2,10 @@
 
 It starts `agy acp` with no other argument, names itself `sidecode`, declares form questions and
 nothing else, sends no `_meta`, no MCP server and no words but the person's, never calls
-`authenticate`, never reads `agy`'s files or credentials and never calls Google itself. The suite's
-own guard fails any test that touches `~/.gemini` (`tests/agent_guard.py`); these tests check the
-rest, statically and while a whole session runs against the fake.
+`authenticate`, reads no file of `agy`'s but its logs, for the account's email (A68), never its
+credentials, and never calls Google itself. The suite's own guard fails any test that touches
+`~/.gemini` (`tests/agent_guard.py`); these tests check the rest, statically and while a whole
+session runs against the fake.
 """
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ FORBIDDEN_IMPORTS = frozenset(
     }
 )
 FORBIDDEN_WORDS = (".gemini", "keychain", "security", "authenticate", "googleapis", "cloudcode")
+# A68: the one module that reads `agy`'s logs names their folder and the sign-in lines it looks for.
+ALLOWED_WORDS = {"account_email.py": frozenset({".gemini", "authenticate"})}
 ALLOWED_METHODS = frozenset(
     {
         "initialize",
@@ -111,8 +114,10 @@ def test_no_string_the_package_uses_names_agy_s_home_a_credential_or_google() ->
                 and id(node) not in skipped
             ):
                 lowered = node.value.lower()
+                allowed = ALLOWED_WORDS.get(path.name, frozenset())
                 for word in FORBIDDEN_WORDS:
-                    assert word not in lowered, f"{path.name}: {node.value!r}"
+                    if word not in allowed:
+                        assert word not in lowered, f"{path.name}: {node.value!r}"
 
 
 async def test_a_whole_session_starts_only_agy_and_dials_nothing(

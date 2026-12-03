@@ -121,8 +121,8 @@ Anthropic subscription and an *OpenAI API key · api.relay.example* — and on t
 Claude Code signed in nowhere, a Codex account whose windows failed to read, and a Grok Build the
 machine's older client never looked at. Antigravity's Google account, with the four windows `agy`'s
 usage query reports — five hours and a week for each model group — is in the reply alone, since the
-device reads nothing of `agy`'s sign-in and its `hello` carries no account (A64). For the others
-`withoutLimits` in `mock/fixtures.ts` is what divides them:
+device reads nothing of `agy`'s sign-in for `hello`, which carries no account (A64, A68). For the
+others `withoutLimits` in `mock/fixtures.ts` is what divides them:
 the device list and `hello` carry the accounts alone, and only the reply to `device.agents` carries
 `limits`, `limits_error` and `limits_checked_at`, 900 ms later, so the page's *Checking…* state is
 really seen. The mock and the tests share

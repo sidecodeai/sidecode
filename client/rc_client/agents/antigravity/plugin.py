@@ -41,10 +41,11 @@ def service() -> AntigravityService:
 
 
 async def detect(context: DetectContext) -> AgentInfo:
-    """What `agy` offers, with no process of its started and nothing of its files read.
+    """What `agy` offers, with no process of its started and none of its files read.
 
     The models and the defaults are what the newest session the device opened was offered. Only a
-    `device.agents` reply carries the account, from `agy`'s own usage query (4.2).
+    `device.agents` reply carries the account: its windows from `agy`'s own usage query, the tier
+    `agy` last named for a session the device opened, and the email `agy`'s logs name (4.2, A68).
     """
     path = runtime.resolve_binary()
     version: str | None = None
@@ -72,10 +73,10 @@ async def detect(context: DetectContext) -> AgentInfo:
 
 
 async def _accounts(path: str) -> list[AgentAccount]:
-    """The Google account and its windows; none when `agy` last said nobody is signed in."""
+    """The Google account; none, and nothing read for it, when nobody is signed in to `agy`."""
     if SERVICE.signed_out:
         return []
-    return [await SERVICE.usage.account(path)]
+    return [await SERVICE.account(path)]
 
 
 async def commands(session: Session) -> list[Command]:

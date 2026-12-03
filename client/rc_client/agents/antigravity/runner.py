@@ -80,7 +80,8 @@ class AntigravityRunner:
         self._session_id = opening.session_id
         self._commands: list[Command] = []
         self._closed = False
-        # Whether the conversation has taken a prompt: until then `agy` keeps nothing of it.
+        # Whether the conversation has taken a prompt: until then `agy` saves it but leaves it out
+        # of its list, and the device opens again only what `agy` lists.
         self._prompted = opening.kind != "new"
         self._translator = Translator()
         self._dialogs = Dialogs(
@@ -123,7 +124,8 @@ class AntigravityRunner:
         """Whether the device may stop this process once nobody has used it for a while (A58).
 
         Not while `agy` still runs a command in the background or keeps a scheduled wake, and not
-        before the conversation took its first prompt: until then a new process could not open it.
+        before the conversation took its first prompt: until then `agy` leaves it out of its list,
+        and the device opens no conversation `agy` does not list (`opening`).
         """
         return self._prompted and not self._translator.lingering()
 
@@ -153,7 +155,9 @@ class AntigravityRunner:
         try:
             await agy.start()
             opening.refuse_old(agy.agent_version)
-            started = options.running(await self._open(agy))
+            opened = await self._open(agy)
+            self._service.opened(opened)
+            started = options.running(opened)
             await self._service.options_seen(started)
             await self._settings.start(agy, self._require_id(), started)
         except AgyError as exc:
