@@ -1215,11 +1215,19 @@ terminal is gone the thread keeps its `origin` and becomes what the rows above s
 the device holds it, otherwise `remote` while a turn the device started is still running and `none`
 when not; `none` is resumable, so the next `session.send` drives the same loaded thread. A later
 message typed in a terminal makes it `shared` again, and a process scan that cannot be completed
-changes nothing. A Close from an app ends the TUI of a `shared` thread only when the device can name
-it (6.3, A61): the TUI whose command line resumes the thread by its id, or else the one such process
-in the thread's directory when it names no other thread; with several there it cannot tell which
-one is in the thread. Apps need no Codex-specific logic here; they read `control` and the agent's
-attachment fields (4.2) and nothing else.
+changes nothing. A thread the device created counts a `codex` in its `cwd` only after a message
+typed in a terminal has been seen in it, and only until a complete check finds no `codex` in that
+directory at all; every thread the device is subscribed to is checked, whether or not the daemon
+lists it as loaded, and what Codex says about a thread the device has just started or is resuming —
+the thread itself, its status, a setting changed on it — is the device's own thread speaking, never
+a terminal (A70). A Close from an app ends the TUI of a `shared` thread only when the device can
+name it (6.3, A61): the TUI whose command line resumes the thread by its id, or else, for a thread a
+terminal started, the one such process in the thread's directory when it names no other thread;
+with several there it cannot tell which one is in the thread. A thread the device created is in a
+TUI only when a terminal is known to be in it now and one TUI's command line names it; otherwise the
+Close ends nothing in a terminal and closes the thread as the device closes its own (A70). Apps need
+no Codex-specific logic here; they read `control` and the agent's attachment fields (4.2) and nothing
+else.
 
 Not every thread the daemon's history lists is a session. Codex keeps one history for the whole
 machine, and the desktop app's chats and scheduled automations, an IDE extension's threads and the
@@ -3788,10 +3796,18 @@ the one publish is the whole story. Each agent's CLI is ended its own way:
 - **Codex.** A `terminal` thread's TUI, which runs its own app-server, gets SIGTERM when it is the
   one process writing the rollout; several writers, or none known, is `unsupported`. On the shared
   daemon the device ends the Codex TUI whose command line resumes the thread by its id (`codex
-  resume <id>`), wherever it runs, or else the one Codex TUI in the thread's directory when that
-  names no other thread; with none, several, or a lone one resuming another thread there it answers
-  `unsupported`. It first interrupts the turn, which runs in the daemon (at most 3 s), and archives
-  in Codex only a thread it created, as above.
+  resume <id>`), wherever it runs, or else, for a thread whose `origin` is `terminal`, the one Codex
+  TUI in the thread's directory when that names no other thread; with none, several, or a lone one
+  resuming another thread there it answers `unsupported`. A thread whose `origin` is `remote` is in
+  a TUI only on positive identification: a terminal known to be in it now and one TUI whose command
+  line names it, which gets SIGTERM; otherwise the device ends no process and closes the thread as it
+  closes a `remote` one, archiving it in Codex (A70). It first interrupts a running turn, which runs
+  in the daemon (at most 3 s), TUI or none, and archives in Codex only a thread it created, as
+  above. A command line is what the TUI was started with: a TUI started with `codex resume <id>` can
+  move to another thread with `/new`, `/resume` or `/fork` and still carry the id. So a thread an app
+  launched that a person reopened through the `codex resume` picker, whose command line names no
+  thread, is closed and archived while that TUI runs on; and a thread a terminal started keeps A61's
+  rules, the id on a command line or the one TUI in the directory, with the same limit.
 - **Grok Build.** `session/cancel` for a running turn, SIGTERM to the one pid Grok's registry names
   for the session (none, or several, is `unsupported`), and, once that process is gone,
   `session/close` on the leader for a session the device has joined there.
@@ -4989,7 +5005,9 @@ with A65: the words carry `%@` for the gateway's name.
       `attach_ready: false` when there is no daemon.
 - [ ] Derives Codex `origin` and `control` as 4.4 describes, keeps a thread `shared` while a
       terminal is in it and one it holds `remote` otherwise, loaded or not (A58), and reports
-      `terminal` for a rollout held by a Codex process that is not the daemon.
+      `terminal` for a rollout held by a Codex process that is not the daemon. Checks every thread
+      it is subscribed to on each scan, and never takes what Codex says about a thread it has just
+      started or is resuming for a terminal (A70).
 - [ ] Resolves a Codex approval it did not answer with `decision: {option_id: "elsewhere",
       by: "terminal"}`.
 - [ ] Sets `attach_ready` for Grok Build from the person's configuration (`[cli] use_leader` on and
@@ -5065,7 +5083,10 @@ with A65: the words carry `%@` for the gateway's name.
       `unsupported`, changing nothing, for an agent without the capability or a CLI it cannot end
       precisely, and `conflict`, publishing nothing, when the CLI is still there at the deadline;
       holds back what the CLI's going away says of the session meanwhile; never archives in Codex a
-      thread a terminal started (A61).
+      thread a terminal started (A61). On a Codex thread it created, ends a TUI only while a
+      terminal is known to be in the thread and that TUI's command line names it, and otherwise
+      interrupts a running turn and closes the thread as a `remote` one, never `unsupported` for
+      want of a TUI (A70).
 - [ ] On a `shared` Claude session, applies `session.set` for `model` and `effort`, and
       `session.command` for `compact`, by typing into the CLI's terminal; types only when the
       terminal is idle and nobody is typing there, answers `conflict` otherwise and queues nothing;
@@ -5359,6 +5380,8 @@ session_final, frames}`. Feed `frames` into a timeline reducer and the result mu
 
 Changes made after the contract was first frozen, each part of it. This document carries the
 amended wording; the list is here so a reader who knows the original text can see what moved.
+Numbers follow one sequence shared with components that are not in this repository, so a number
+whose change lies wholly outside it, such as A69, is not listed.
 
 **2026-09-09 A1 — `tool_kind`.** The tool-category field inside `tool_call` and `approval` events is
 named `tool_kind`, with values unchanged:
@@ -6410,3 +6433,27 @@ word. `hello` and `agents.updated` still carry no Antigravity account, and the s
 `limits` and `limits_error` are unchanged. The apps already show `tier` and `email` as they come,
 beside a missing `plan`, so nothing changes in the gateway or the apps;
 `fixtures/objects/agent.antigravity.json` stays the example of a device with neither. See 4.2.
+
+**2026-12-08 A70 — a Codex thread an app launched is closed as the device's own.** A Codex thread an
+app had launched read `shared` with no terminal in it, so every app asked whether to quit Codex in
+its terminal, and Close answered `unsupported` because no TUI was in the thread's directory; had one
+`codex` been running there, the device would have ended it, whatever thread it was in. Three
+changes, all on the device. What Codex says about a thread the device has just started or is
+resuming — the thread itself, its status, a setting such as the speed tier set on it, which can
+arrive before the device has the answer to its own request — reaches the runner starting or
+resuming it and is never taken for a terminal. Each scan checks every thread the device is
+subscribed to, whether or not the daemon lists it as loaded, and a complete scan that finds no
+`codex` in a thread's directory unsays the terminal seen in it, so a thread the device created
+counts a `codex` there again only after a message typed in a terminal; a claim lost to another
+thread in the same directory, or a scan that could not finish, unsays nothing. On Close, a thread
+whose `origin` is `remote` is in a TUI only on positive identification, a terminal known to be in it
+now and one TUI whose command line names it, and that TUI is ended as before; otherwise the device
+ends no process and closes the thread as it closes a `remote` one, interrupting a running turn
+while its runner still hears the turn end and archiving it in Codex, and never answers
+`unsupported` for want of a TUI. A process table it cannot read is still `conflict`. A command line
+is only what the TUI was started with, so two limits stay: a thread an app launched that a person
+reopened through the `codex resume` picker is closed and archived while that TUI runs on, and a
+thread a terminal started keeps A61's rules, the id on a command line or the one TUI in the
+directory, which a TUI that moved on with `/new`, `/resume` or `/fork` can still mislead. Nothing
+changes on the wire, in the gateway or in the apps, which read `control` as before. Fixtures are
+unchanged. See 4.4, 6.3 and 9.

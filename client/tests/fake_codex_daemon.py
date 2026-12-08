@@ -67,6 +67,11 @@ class FakeDaemon:
         # Codex replays what is pending on a thread to the connection that has
         # just resumed it.
         self.replays: list[tuple[Any, str, dict[str, Any]]] = []
+        # Notifications sent with the answer to a method, right before it or right
+        # behind it: Codex announces a thread it has just started, and a setting
+        # it has just changed, to every client, the one that asked included.
+        self.after: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+        self.before: dict[str, list[tuple[str, dict[str, Any]]]] = {}
         self.answers: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.connections = 0
         # What the real daemon stamps on the echo of a prompt. `None` is what it
@@ -129,11 +134,15 @@ class FakeDaemon:
             return
         if method:
             result = self._result(method, params)
+            for name, announced in self.before.get(method, []):
+                await self.notify(name, announced)
             await connection.send(
                 json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result})
             )
             if method == "thread/resume":
                 await self._replay()
+            for name, announced in self.after.get(method, []):
+                await self.notify(name, announced)
             return
         await self.answers.put(message)
 

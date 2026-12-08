@@ -14,7 +14,7 @@ import json
 import os
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from typing import TYPE_CHECKING, Any
 
 from ....errors import RcError
@@ -160,6 +160,9 @@ class CodexDaemonService:
         # sessions themselves (A18); their work is their parent's.
         self._children = ChildIndex()
         self._attaching: set[str] = set()
+        # Runners that have just started a thread, by its id, until the hub has
+        # their session under that id (A70).
+        self._starting: dict[str, CodexDaemonSession] = {}
         # Threads the device is closing on the person's word, and when each
         # window expires (A39). Nothing a thread says while it is in here
         # adopts it, revives it or republishes it as alive.
@@ -457,13 +460,16 @@ class CodexDaemonService:
         directory with one live `codex` therefore hands its claim to one
         thread: the one that already had it, else the one used most recently.
         Everything else in that directory is a thread the user finished with.
-        An incomplete scan changes nothing.
+        An incomplete scan changes nothing. A thread is watched whenever
+        `publish_control` would call it loaded — listed by the daemon or
+        subscribed to — so a `shared` it was given is always one scan from
+        being taken back (A70).
         """
         watched = [
             entry
             for entry in list(self.hub.entries.values())
             if isinstance(entry.runner, CodexDaemonSession)
-            and entry.session.session_id in self._loaded
+            and (entry.session.session_id in self._loaded or entry.runner.subscribed)
         ]
         if not watched:
             return
@@ -486,6 +492,8 @@ class CodexDaemonService:
                 eligible = runner.terminal_seen or not self._created_here(entry)
                 if runner.terminal_present(claims > 0 and eligible):
                     claims -= 1
+                elif not scan.holds(cwd):
+                    runner.terminal_left()
                 await self.publish_control(entry)
 
     async def _history(self) -> dict[str, Any]:
@@ -874,7 +882,25 @@ class CodexDaemonService:
             on_control_change=on_control_change,
             on_thread_id=on_thread_id,
             on_closing=on_closing,
+            starting=self._filing,
         )
+
+    @contextlib.contextmanager
+    def _filing(self, runner: CodexDaemonSession, thread_id: str) -> Iterator[None]:
+        """Know `runner` as the one starting `thread_id` while the hub files its session (A70).
+
+        Codex announces a thread it has started, and a setting changed on it, to
+        every client, the one that asked included, and may do so before that
+        client has its answer. Those words are this device's own thread
+        speaking, never a terminal's. Rekeyed or abandoned, the runner is
+        forgotten here.
+        """
+        self._starting[thread_id] = runner
+        try:
+            yield
+        finally:
+            if self._starting.get(thread_id) is runner:
+                del self._starting[thread_id]
 
     def _claim_order(self, entry: SessionEntry) -> tuple[int, int, str]:
         """Which threads in one directory a terminal is most likely to be in.
@@ -933,7 +959,9 @@ class CodexDaemonService:
 
     def _session(self, thread_id: str) -> CodexDaemonSession | None:
         entry = self.hub.entries.get(thread_id)
-        if entry is None or not isinstance(entry.runner, CodexDaemonSession):
+        if entry is None:
+            return self._starting.get(thread_id)
+        if not isinstance(entry.runner, CodexDaemonSession):
             return None
         return entry.runner
 

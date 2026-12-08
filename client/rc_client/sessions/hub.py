@@ -1034,9 +1034,18 @@ class SessionHub:
         if not info.available:
             raise RcError("agent_unavailable", f"{entry.session.agent} is not installed")
         runner = await self._build_runner(entry, info, resume=entry.session.session_id)
+        # A Codex thread speaks the moment it is resumed, and the daemon service
+        # finds the session for its words through the entry: the runner goes
+        # there first, as the service's own attach puts it, or a word in that
+        # window starts a second runner and is taken for a terminal (A70).
+        filed_first = isinstance(runner, CodexDaemonSession)
+        if filed_first:
+            entry.runner = runner
         try:
             await runner.start()
         except Exception as exc:
+            if filed_first and entry.runner is runner:
+                entry.runner = None
             raise RcError("agent_unavailable", f"could not resume the session: {exc}") from exc
         entry.runner = runner
         entry.active_at = time.monotonic()

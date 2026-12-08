@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -531,6 +532,109 @@ async def test_a_message_typed_in_the_terminal_makes_a_remote_thread_shared(
     )
     await settle(lambda: harness.hub.entry(THREAD).session.control == "shared")
     assert [event["source"] for event in harness.events("user_message")] == ["terminal"]
+
+
+async def test_a_thread_the_device_starts_is_not_a_terminal_s_while_it_is_being_filed(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A70: Codex announces a thread it has just started, and a tier set on it, to every client.
+
+    The tier's announcement can come before the answer to the request that set it, while
+    the device has not yet filed the new session under the thread's id. Neither is a
+    terminal in the thread: the session stays the device's, `remote`, and no terminal is
+    on record for it.
+    """
+    await started(harness, loaded=[])
+    harness.terminals.cwds = set()
+    made = thread_row("t-made", cwd=str(tmp_path), preview="")
+    # `thread/start` takes a tier and ignores it, answering the standard one.
+    harness.daemon.replies["thread/start"] = {"thread": {"id": "t-made"}, "serviceTier": None}
+    harness.daemon.replies["thread/read"] = {"thread": made}
+    harness.daemon.after["thread/start"] = [("thread/started", {"thread": made})]
+    harness.daemon.before["thread/settings/update"] = [
+        ("thread/settings/updated", {"threadId": "t-made", "threadSettings": {}})
+    ]
+    info = replace(agents()[0], path="", speeds=[Choice("priority", "Fast")])
+    monkeypatch.setattr(harness.hub, "_agents", lambda: [info])
+
+    await harness.hub.create({"agent": "codex", "cwd": str(tmp_path), "speed": "priority"})
+    await asyncio.sleep(0.2)
+
+    entry = harness.hub.entry("t-made")
+    assert (entry.session.origin, entry.session.control) == ("remote", "remote")
+    assert isinstance(entry.runner, CodexDaemonSession)
+    assert entry.runner.terminal_seen is False
+    assert harness.daemon.sent("thread/read") == []
+
+
+async def test_a_launched_thread_that_speaks_while_it_is_reopened_is_not_a_terminal_s(
+    harness: Harness, tmp_path: Path
+) -> None:
+    """A70: Codex speaks the moment a thread is resumed, and the runner resuming it hears it.
+
+    Before, the hub filed the runner only once it had started, so the word found no runner,
+    a second one was attached for it, and the thread was taken to be in a terminal.
+    """
+    await started(harness, loaded=[])
+    harness.terminals.cwds = set()
+    harness.daemon.replies["thread/start"] = {"thread": {"id": "t-made"}}
+    await harness.hub.create({"agent": "codex", "cwd": str(tmp_path)})
+    await harness.daemon.notify("thread/closed", {"threadId": "t-made"})
+    await settle(lambda: harness.hub.entry("t-made").runner is None)
+    assert harness.hub.entry("t-made").session.control == "remote"
+
+    made = thread_row("t-made", cwd=str(tmp_path))
+    harness.daemon.replies["thread/resume"] = {
+        "thread": made,
+        "model": "gpt-5.4-codex",
+        "reasoningEffort": "medium",
+        "approvalPolicy": "on-request",
+    }
+    harness.daemon.after["thread/resume"] = [
+        ("thread/status/changed", {"threadId": "t-made", "status": {"type": "idle"}})
+    ]
+    resumed = len(harness.daemon.sent("thread/resume"))
+
+    await harness.hub.send({"id": "req-1", "session_id": "t-made", "text": "carry on"})
+    await asyncio.sleep(0.2)
+
+    assert len(harness.daemon.sent("thread/resume")) == resumed + 1
+    session = harness.hub.entry("t-made").session
+    assert (session.origin, session.control) == ("remote", "remote")
+
+
+async def test_a_launched_thread_with_no_terminal_left_is_remote_after_one_scan(
+    harness: Harness, tmp_path: Path
+) -> None:
+    """A70: a `shared` the scan no longer confirms is taken back, listed as loaded or not.
+
+    And the terminal seen before is unsaid with it: a `codex` that turns up later in the
+    directory is not taken to be in a thread this device started.
+    """
+    await started(harness, loaded=[])
+    harness.daemon.replies["thread/start"] = {"thread": {"id": "t-made"}}
+    await harness.hub.create({"agent": "codex", "cwd": str(tmp_path)})
+    entry = harness.hub.entry("t-made")
+    runner = entry.runner
+    assert isinstance(runner, CodexDaemonSession)
+    # The index lists the thread; the daemon's list of loaded threads does not name it,
+    # and the device's own subscription is what says it is loaded.
+    harness.daemon.replies["thread/list"] = {"data": [thread_row("t-made", cwd=str(tmp_path))]}
+    harness.daemon.replies["thread/loaded/list"] = {"data": []}
+    runner.claim_terminal()
+    await harness.service.publish_control(entry)
+    harness.terminals.cwds = {str(tmp_path)}
+    await harness.service.refresh()
+    assert harness.hub.entry("t-made").session.control == "shared"
+
+    harness.terminals.cwds = set()
+    await harness.service.refresh()
+    assert harness.hub.entry("t-made").session.control == "remote"
+    assert runner.terminal_seen is False
+
+    harness.terminals.cwds = {str(tmp_path)}
+    await harness.service.refresh()
+    assert harness.hub.entry("t-made").session.control == "remote"
 
 
 # ------------------------------------------------------------ terminal exits

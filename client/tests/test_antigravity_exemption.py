@@ -7,6 +7,7 @@ holder refused, a session continued after the person closed it — never exempts
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,9 @@ from rc_client.registry import Registry
 from rc_client.sessions.hub import SessionEntry, SessionHub
 from tests.agy_helpers import SESSION, agent_info, fake_agy, wait_for
 
-UPDATED = "2026-11-22T11:19:33Z"
+# A day before the test runs: inside the window `agy`'s list is read for (`[mirror]
+# max_age_days`) on whatever day that is.
+UPDATED = (datetime.now(UTC) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class Bench:

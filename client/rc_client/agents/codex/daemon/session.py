@@ -55,6 +55,8 @@ TURN_BOUNDARIES = frozenset({"turn/started", "turn/completed", "thread/status/ch
 ControlCallback = Callable[[], Awaitable[None]]
 TurnEndCallback = Callable[[], Awaitable[None]]
 ThreadIdCallback = Callable[[str], Awaitable[None]]
+# Files the runner as the one starting a thread, until the hub has it under the thread's id (A70).
+StartingCallback = Callable[["CodexDaemonSession", str], contextlib.AbstractContextManager[None]]
 
 
 def archived_refusal(message: str) -> bool:
@@ -103,6 +105,7 @@ class CodexDaemonSession:
         on_control_change: ControlCallback | None = None,
         on_thread_id: ThreadIdCallback | None = None,
         on_closing: ThreadIdCallback | None = None,
+        starting: StartingCallback | None = None,
     ) -> None:
         self.channel = channel
         self._client = client
@@ -119,6 +122,7 @@ class CodexDaemonSession:
         self._on_control_change = on_control_change
         self._on_thread_id = on_thread_id
         self._on_closing = on_closing
+        self._starting = starting
         self._translator = CodexTranslator(cwd=cwd, mirror_user_messages=True)
         self._turn_id: str | None = None
         self._completed_turn_ids: deque[str] = deque(maxlen=COMPLETED_TURNS)
@@ -165,7 +169,7 @@ class CodexDaemonSession:
 
     @property
     def terminal_seen(self) -> bool:
-        """Whether a terminal has ever been seen in this thread. Never unsaid."""
+        """Whether a terminal was seen in this thread since `terminal_left` last unsaid it."""
         return self._terminal_seen
 
     @property
@@ -223,6 +227,17 @@ class CodexDaemonSession:
             self._terminal_holds = present
         return self._terminal_holds
 
+    def terminal_left(self) -> None:
+        """A complete scan found no TUI in this thread's directory: unsay the terminal seen (A70).
+
+        Only that: a claim lost to another thread in the same directory, or a
+        scan that could not finish, says nothing about whether the terminal
+        left. A TUI that comes back to a thread this device started proves
+        itself again, as the first one had to.
+        """
+        if not self._terminal_holds:
+            self._terminal_seen = False
+
     async def _control_changed(self) -> None:
         if self._on_control_change is not None:
             await self._on_control_change()
@@ -253,6 +268,19 @@ class CodexDaemonSession:
             raise RcError("agent_unavailable", "the codex daemon did not return a thread id")
         self._thread_id = thread_id
         self._subscribed = True
+        # Until the hub has the session under the thread's id, what Codex says
+        # about the thread must still reach this runner (A70).
+        filing = (
+            self._starting(self, thread_id)
+            if self._starting is not None
+            else contextlib.nullcontext()
+        )
+        with filing:
+            await self._settle_new_thread(result, thread_id, wanted_speed)
+
+    async def _settle_new_thread(
+        self, result: dict[str, Any], thread_id: str, wanted_speed: str | None
+    ) -> None:
         self._adopt_settings(result)
         if wanted_speed is not None and wanted_speed != self._speed:
             # `thread/start` accepts `serviceTier` and ignores it: the tier is a

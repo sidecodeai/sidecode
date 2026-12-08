@@ -22,6 +22,7 @@ import pytest
 from rc_client import procscan
 from rc_client.agents.claude import live
 from rc_client.agents.claude import runtime as claude_runtime
+from rc_client.agents.codex.daemon.session import CodexDaemonSession
 from rc_client.agents.codex.daemon.terminals import TerminalScan
 from rc_client.errors import RcError
 from rc_client.models import AgentInfo, Choice
@@ -29,7 +30,7 @@ from rc_client.procscan import Proc
 from rc_client.registry import Registry
 from rc_client.sessions import ending
 from rc_client.sessions.attach import Attachment
-from rc_client.sessions.hub import SessionHub
+from rc_client.sessions.hub import SessionEntry, SessionHub
 from rc_client.sessions.ptys import PtyLink, TerminalState
 from tests.test_codex_daemon_sessions import THREAD, Harness, harness, started
 from tests.test_grok_service import SESSION as GROK_SESSION
@@ -311,6 +312,168 @@ async def test_a_shared_codex_thread_closes_only_with_one_tui_in_its_directory(
         assert "thread/unsubscribe" in asked
     finally:
         await stop(process)
+
+
+async def launched_and_shared(
+    harness: Harness,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    terminal_in_it: bool = True,
+) -> SessionEntry:
+    """A thread an app launched that the device holds `shared`, rightly or not.
+
+    Without `terminal_in_it` the row still reads `shared` while the device no
+    longer knows of a terminal in the thread, as between a scan and its publish.
+    """
+    closes_terminals(harness.hub, monkeypatch)
+    await started(harness, loaded=[])
+    harness.daemon.replies["thread/start"] = {"thread": {"id": "t-made"}}
+    await harness.hub.create({"agent": "codex", "cwd": str(tmp_path)})
+    entry = harness.hub.entry("t-made")
+    assert isinstance(entry.runner, CodexDaemonSession)
+    if terminal_in_it:
+        entry.runner.claim_terminal()
+        await harness.service.publish_control(entry)
+    else:
+        entry.session.control = "shared"
+    assert (entry.session.origin, entry.session.control) == ("remote", "shared")
+    return entry
+
+
+class Tuis:
+    """The Codex TUIs a scan finds, and the ones the device sent SIGTERM to."""
+
+    def __init__(
+        self, monkeypatch: pytest.MonkeyPatch, cwd: Path, *tuis: Proc, complete: bool = True
+    ) -> None:
+        self.signalled: list[int] = []
+        from rc_client.agents.codex.daemon import terminals
+
+        where = os.path.realpath(cwd)
+        scan = TerminalScan(
+            cwds={where: len(tuis)} if tuis else {},
+            complete=complete,
+            tuis={where: tuis} if tuis else {},
+        )
+
+        async def scanned() -> TerminalScan:
+            return scan
+
+        async def found(pid: int | None, expect: Any) -> Proc | None:
+            return next((tui for tui in tuis if tui.pid == pid), None)
+
+        async def terminate(pid: int, identity: tuple[int, str], **kwargs: Any) -> bool:
+            self.signalled.append(pid)
+            return True
+
+        monkeypatch.setattr(terminals, "scan_terminals", scanned)
+        monkeypatch.setattr(ending, "the_process", found)
+        monkeypatch.setattr(procscan, "terminate", terminate)
+
+
+async def test_a_launched_thread_no_tui_names_closes_as_the_device_closes_its_own(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A70: no terminal to end is no reason to refuse; the thread is closed and archived."""
+    await launched_and_shared(harness, tmp_path, monkeypatch)
+    tuis = Tuis(monkeypatch, tmp_path)
+
+    result = await harness.hub.archive({"session_id": "t-made", "archived": True})
+
+    session = result["session"]
+    assert (session["archived"], session["control"], session["state"]) == (True, "none", "stopped")
+    assert tuis.signalled == []
+    asked = [
+        method
+        for method, _ in harness.daemon.calls
+        if method in {"thread/archive", "thread/unsubscribe"}
+    ]
+    assert asked == ["thread/archive", "thread/unsubscribe"]
+
+
+async def test_a_lone_tui_in_a_launched_thread_s_directory_is_left_alone(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one `codex` in the directory may be in any thread there: never ended for this one."""
+    await launched_and_shared(harness, tmp_path, monkeypatch)
+    tuis = Tuis(monkeypatch, tmp_path, Proc(pid=4100, ppid=1, start="s", command="codex"))
+
+    result = await harness.hub.archive({"session_id": "t-made", "archived": True})
+
+    assert (result["session"]["archived"], result["session"]["control"]) == (True, "none")
+    assert tuis.signalled == []
+
+
+async def test_a_tui_naming_a_launched_thread_is_ended(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await launched_and_shared(harness, tmp_path, monkeypatch)
+    resuming = Proc(pid=4200, ppid=1, start="s", command="codex resume t-made")
+    elsewhere = Proc(pid=4300, ppid=1, start="s", command="codex")
+    tuis = Tuis(monkeypatch, tmp_path, resuming, elsewhere)
+
+    result = await harness.hub.archive({"session_id": "t-made", "archived": True})
+
+    assert (result["session"]["archived"], result["session"]["control"]) == (True, "none")
+    assert tuis.signalled == [4200]
+
+
+async def test_a_tui_still_naming_a_launched_thread_no_terminal_is_in_is_left_alone(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A70: a command line is no proof. `codex resume <id>` then `/new` still carries the id."""
+    await launched_and_shared(harness, tmp_path, monkeypatch, terminal_in_it=False)
+    moved_on = Proc(pid=4200, ppid=1, start="s", command="codex resume t-made")
+    tuis = Tuis(monkeypatch, tmp_path, moved_on)
+
+    result = await harness.hub.archive({"session_id": "t-made", "archived": True})
+
+    assert (result["session"]["archived"], result["session"]["control"]) == (True, "none")
+    assert tuis.signalled == []
+    assert harness.daemon.sent("thread/archive")[-1] == {"threadId": "t-made"}
+
+
+async def test_closing_a_launched_thread_mid_turn_stops_the_turn_and_hears_it_end(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A70: with no TUI to end, the turn is interrupted while the runner is still the session's."""
+    await launched_and_shared(harness, tmp_path, monkeypatch)
+    Tuis(monkeypatch, tmp_path)
+    await harness.hub.send({"id": "req-1", "session_id": "t-made", "text": "go"})
+    entry = harness.hub.entry("t-made")
+    assert entry.runner is not None and entry.runner.busy
+
+    began = asyncio.get_running_loop().time()
+    closing = asyncio.create_task(harness.hub.archive({"session_id": "t-made", "archived": True}))
+    await harness.daemon.wait_for_call("turn/interrupt")
+    await harness.daemon.notify(
+        "turn/completed",
+        {"threadId": "t-made", "turn": {"id": "turn-1", "status": "interrupted"}},
+    )
+    result = await closing
+
+    assert asyncio.get_running_loop().time() - began < 2.0
+    assert (result["session"]["archived"], result["session"]["state"]) == (True, "stopped")
+    assert len(harness.events("turn_completed")) == 1
+
+
+async def test_an_unreadable_process_table_leaves_a_launched_thread_as_it_was(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await launched_and_shared(harness, tmp_path, monkeypatch)
+    tuis = Tuis(monkeypatch, tmp_path, complete=False)
+    before = len(harness.frames)
+
+    with pytest.raises(RcError) as refused:
+        await harness.hub.archive({"session_id": "t-made", "archived": True})
+
+    assert refused.value.code == "conflict"
+    assert tuis.signalled == []
+    assert (entry.session.archived, entry.session.control) == (False, "shared")
+    assert entry.runner is not None
+    assert [f for f in harness.frames[before:] if f.get("type") == "session.updated"] == []
+    assert harness.daemon.sent("thread/archive") == []
 
 
 # ------------------------------------------------------------------------ pi

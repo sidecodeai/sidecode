@@ -793,7 +793,7 @@ publish is the whole story.
 Every process is checked the same way before anything is sent to it (`ending.the_process`). Its
 pid comes from what the device knows of that session — the bridge's registration, the holder scan,
 the rollout's one writer, Grok's registry, the pi extension's `hello`, or, on the Codex daemon, the
-one TUI in the thread's directory (the table below) — and it must be in a process table that could
+TUI naming the thread or the one TUI in a terminal-started thread's directory (the table below) — and it must be in a process table that could
 be read whole (one that could not is `conflict`, "the process table could not be read"), on a
 terminal, this user's, and running the agent's program (`looks_like_claude`, `looks_like_a_tui` for
 a Codex TUI on the daemon, otherwise `runs_one_of` the agent's programs: `codex`; `grok` and
@@ -804,7 +804,7 @@ sends SIGKILL; the wait for the end is the kernel's (`exits.ended`, below).
 | Agent | How the CLI is ended |
 | --- | --- |
 | Claude Code (`agents/claude/ending.py`) | The pid the bridge registered, or for a `terminal` session the holder the scan paired with it. A CLI with no terminal, or whose Claude Code record (`~/.claude/sessions/<pid>.json`, verified for that process) names an `entrypoint` other than `cli`, is one an IDE runs: `unsupported`. Attached through the shim's pseudo-terminal, a CLI that is idle — no turn, no dialog — with an empty prompt box gets `/exit` typed (`Typist.exit`) and is waited for; any other gets Escape for a running turn (`Typist.interrupt`, A42; a dialog on screen is not escaped) and then SIGTERM |
-| Codex (`agents/codex/ending.py`) | On the shared daemon: the Codex TUI whose command line resumes the thread by its id (`codex resume <id>`), wherever it runs; else the one Codex TUI running in the thread's real directory (`TerminalScan.only`), unless its command line resumes another thread; none, several, or two naming the thread is `unsupported`. A running turn is interrupted first (`turn/interrupt`, up to 3 s), because it runs in the daemon and ending the TUI would not stop it; then SIGTERM. A TUI with its own app-server: the one process writing the rollout, which the mirror's writer scan remembered with its start time (below); several writers, none, or a process that is no longer the one remembered is `unsupported` |
+| Codex (`agents/codex/ending.py`) | On the shared daemon, for a thread whose `origin` is `terminal` (A61): the Codex TUI whose command line resumes the thread by its id (`codex resume <id>`), wherever it runs; else the one Codex TUI running in the thread's real directory (`TerminalScan.only`), unless its command line resumes another thread; none, several, or two naming the thread is `unsupported`. For a thread whose `origin` is `remote` (one the device created, A70): a TUI only while the runner's `terminal_holds` is true and exactly one TUI's command line names the thread; otherwise the hook ends nothing and answers that the CLI is gone, so the session is filed as A39 closes one and the runner's `shutdown` archives the thread in Codex. Either way a process table that cannot be read is `conflict`, and a running turn is interrupted first (`turn/interrupt`, up to 3 s), TUI or none, while the runner is still on the entry and hears the turn end; then SIGTERM to the TUI there is. A command line is only what the TUI was started with — `/new`, `/resume` or `/fork` move a TUI started with `codex resume <id>` on and leave the id — so a thread a terminal started can still be misnamed that way, and a launched thread reopened through the `codex resume` picker is archived while its TUI runs on. A TUI with its own app-server: the one process writing the rollout, which the mirror's writer scan remembered with its start time (below); several writers, none, or a process that is no longer the one remembered is `unsupported` |
 | Grok Build (`agents/grok/ending.py`) | The pid `~/.grok/active_sessions.json` names for the session, when it names exactly one. A running turn on the leader gets `session/cancel` (up to 3 s), then the TUI gets SIGTERM; once it is gone, the leader runner's `shutdown` sends `session/close` |
 | pi (`agents/pi/ending.py`) | The extension's `shutdown` command, which answers and then calls `ctx.abort()` and `ctx.shutdown()`; the device waits for the pid the `hello` gave. An extension from before A61 answers `unknown command shutdown`, or nothing within 3 s, and the device sends SIGTERM to that pid; a link that drops while it asks counts as pi going. A session pi runs that is not a terminal's is `unsupported` |
 
@@ -2121,7 +2121,7 @@ A shared Codex session can do everything a remote one can, which is more than a 
 | Attachments | Yes, steered messages included. Images become image inputs; other files are written to disk and named in the prompt |
 | Run a slash command | Yes, for the nine the device maps to app-server methods; see "Slash commands" below |
 | Take over | No, `conflict`: the session is already attached |
-| Close | Yes since A61, when the device can name the TUI: the one resuming the thread by its id, or else the one Codex TUI in the thread's directory that names no other thread. The turn is interrupted, then that TUI gets SIGTERM, and the thread stays in `codex resume` unless the device created it. Otherwise `unsupported`; see "Closing a session a terminal holds" |
+| Close | Yes since A61, when the device can name the TUI: the one resuming the thread by its id, or else, for a thread a terminal started, the one Codex TUI in the thread's directory that names no other thread. The turn is interrupted, then that TUI gets SIGTERM, and the thread stays in `codex resume` unless the device created it. A thread the device created is in a TUI only while a terminal is known to be in it and that TUI names it; otherwise it is closed as the device's own, never `unsupported` (A70). Otherwise `unsupported`; see "Closing a session a terminal holds" |
 
 ### The speed tier
 
@@ -2335,7 +2335,20 @@ carries `originator: "codex-tui"` and `source: "vscode"`. On top of the connecti
   processes running in each `cwd` and hands out that many claims, to the thread that already had one
   first and then to whichever the daemon saw used most recently. A thread this device started is
   never handed a claim that way — it is not a thread a terminal opened — until somebody has been
-  seen typing in it, after which a `codex resume` on it is as ordinary as any other terminal. A
+  seen typing in it, after which a `codex resume` on it is as ordinary as any other terminal, until
+  a complete scan finds no `codex` in its directory at all: `terminal_left` then unsays the terminal
+  seen (A70), and the next TUI proves itself the same way. A claim lost to another thread in the
+  same directory, or an incomplete scan, unsays nothing. Every thread `publish_control` would call
+  loaded — listed by the daemon or subscribed to — is scanned, so a `shared` the scan no longer
+  confirms is always one scan from `remote`. Codex announces a thread it has just started, and a
+  setting changed on it (`thread/settings/updated` for the speed tier), to every client, the one that
+  asked included, and may do so before that client has its answer: the runner is filed in the
+  service's `_starting`, by the thread's id, from the answer to `thread/start` until the hub has
+  rekeyed the session or abandoned it (`_filing`), and `_session` finds it there. A thread the hub
+  resumes (`SessionHub._resume`) speaks the moment it is resumed, so a `CodexDaemonSession` goes on
+  the entry before it starts, as the service's own `_attach` puts it. Either way those words reach
+  the runner that asked and never pass for a terminal through `_retry_attach`, which would attach a
+  second runner and `claim_terminal` (A70). A
   thread with no claim becomes `remote` when the device holds it (A58), and so does one the device
   created before A58 while it is loaded; any other becomes `remote` while a turn this device started
   is running and `none` when it is idle. `origin` never changes, the subscription is kept, and the
