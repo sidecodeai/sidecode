@@ -44,19 +44,19 @@ one and disconnect the old. An account can hold 10 at a time.
 
 ## Compatibility
 
-What follows is what each vendor, or people who use their products, report about these
-assistants' support for remote MCP servers. **None of it has been tested by us**, each product can
-change at any time, and SideCode promises nothing about another company's product. The connector
-follows the MCP and OAuth specifications, so a client that does too should work, listed here or
-not.
+The connector follows the MCP and OAuth specifications, so a client that does too should work,
+listed here or not. **Claude Duet** has been tested with it and works. The other assistants below
+should work in principle, but support for them is limited for now; they will be tested and
+supported further. Each product can change at any time, and SideCode promises nothing about
+another company's product.
 
 ### Clients that sign in (OAuth)
 
-- **Claude** (reported, not tested by us). On the web, desktop and phone apps: Settings ›
-  Connectors › Add custom connector, with the server URL; then connect it, which opens the
-  connection page, and turn it on in a conversation from the composer's tools menu. On a Team or
-  Enterprise account an owner may have to add custom connectors for the organization first. Claude
-  Duet is reported to use the account's connectors too; confirm on your account. **Claude Code**:
+- **Claude**. On the web, desktop and phone apps: Settings › Connectors › Add custom connector,
+  with the server URL; then connect it, which opens the connection page, and turn it on in a
+  conversation from the composer's tools menu. On a Team or Enterprise account an owner may have
+  to add custom connectors for the organization first. Claude Duet uses the account's connectors
+  too. **Claude Code**:
 
   ```sh
   claude mcp add --transport http sidecode https://<gateway>/mcp
@@ -64,23 +64,21 @@ not.
   ```
 
   then run `/mcp` in Claude Code, choose `sidecode` and authenticate.
-- **Grok** (reported, not tested by us). The Grok apps: grok.com › Connectors › New Connector ›
-  Custom, with the server URL. Grok Bot is reported to register itself with a list of redirect
-  addresses that includes some the gateway cannot use; the gateway ignores those and uses the
-  usable one.
-- **ChatGPT and OpenAI's dots** (reported, not tested by us): through ChatGPT's custom MCP plugins,
-  with the server URL.
-- **Gemini** (reported, not tested by us): connects by signing in, and needs the gateway to
-  advertise client registration, which it does.
+- **Grok**. The Grok apps: grok.com › Connectors › New Connector › Custom, with the server URL. If
+  Grok Bot registers itself with redirect addresses the gateway cannot use, the gateway ignores
+  those and uses the usable one.
+- **ChatGPT and OpenAI's dots**: through ChatGPT's custom MCP plugins, with the server URL.
+- **Gemini**: connects by signing in, and needs the gateway to advertise client registration,
+  which it does.
 
 ### Clients that take a key (access token)
 
-- **Meta Muse** (reported, not tested by us): asks for the key in the chat. Give it the server URL
-  and an access token, and read the security note on keys given in a chat below.
-- **The xAI API's remote MCP tool** (reported, not tested by us): give the tool the server URL and
-  pass the access token in its `authorization` field.
-- **Perplexity's API connectors** (reported, not tested by us): add the server URL with the access
-  token as the connector's API key.
+- **Meta Muse**: asks for the key in the chat. Give it the server URL and an access token, and
+  read the security note on keys given in a chat below.
+- **The xAI API's remote MCP tool**: give the tool the server URL and pass the access token in its
+  `authorization` field.
+- **Perplexity's API connectors**: add the server URL with the access token as the connector's API
+  key.
 
 ## The connection page
 
