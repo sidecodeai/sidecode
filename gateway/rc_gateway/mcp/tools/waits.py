@@ -26,7 +26,7 @@ Frame = dict[str, Any]
 #: States in which a turn is still going; every other one ends a wait.
 BUSY_STATES = frozenset({"starting", "running"})
 WAIT_MESSAGES = 10
-#: Addendum 4: a wait lasts at most 50 s and the whole call ends within 55 s, well inside a
+#: A wait lasts at most 50 s and the whole call ends within 55 s, well inside a
 #: reverse proxy's default 60 s read timeout; the history read after the wait gets what is left.
 WAIT_DEFAULT_SECONDS = 45
 WAIT_MAX_SECONDS = 50

@@ -1,4 +1,4 @@
-"""With ``MCP_ENABLED=false`` every connector path answers 404 (A71, Addendum 1).
+"""With ``MCP_ENABLED=false`` every connector path answers 404 (A71, §3.10).
 
 The ``/api`` paths answer in the gateway's own error envelope, as every unknown ``/api`` path does;
 the OAuth, MCP and discovery paths with ``{"error": "not_found"}``.

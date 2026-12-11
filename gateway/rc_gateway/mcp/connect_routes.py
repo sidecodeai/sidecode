@@ -3,7 +3,7 @@
 Both take a session (the web app's cookie, with the Origin rule for the decision, or a session
 bearer); a connector token is no session. An invalid client or redirect URI is answered 400 for the
 page to show and is never redirected to. Each account may load 30 requests and make 10 decisions a
-minute (Addendum 5).
+minute (§3.10).
 """
 
 from __future__ import annotations

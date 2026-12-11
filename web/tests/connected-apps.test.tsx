@@ -48,7 +48,7 @@ const HELPER: ConnectedApp = {
   last_used_at: null,
   expires_at: null,
 };
-/** Addendum 2: an access token, which has no host, is never verified, and expires. */
+/** An access token, which has no host, is never verified, and expires. */
 const TOKEN: ConnectedApp = {
   id: 'grant-3',
   kind: 'token',
@@ -283,7 +283,7 @@ describe('a row with large text', () => {
   });
 });
 
-/** Addendum 2: access tokens, for assistants that take a key instead of a sign-in page. */
+/** Access tokens, for assistants that take a key instead of a sign-in page. */
 describe('access tokens in Connected apps', () => {
   const NEW_TOKEN = 'sco_pat_3q2-7wEXAMPLEexampleEXAMPLEexampleEXAMPLE0';
   let created: Reply = () =>

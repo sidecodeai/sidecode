@@ -1,7 +1,7 @@
 /**
  * A71: what a connected app will be able to do, M4 over M5–M8 as a list the
  * sentence names. The connection page and Settings' Create access token say
- * the same words (Addendum 2).
+ * the same words (PROTOCOL.md 8.1).
  */
 import { useId } from 'react';
 import { Check } from 'lucide-react';

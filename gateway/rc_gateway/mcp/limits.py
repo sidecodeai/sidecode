@@ -13,7 +13,7 @@ TICKET_SECONDS = 600
 GRANT_IDLE_SECONDS = 90 * DAY_SECONDS
 #: An account keeps its 20 most recently used OAuth grants; a 21st removes the least recent one.
 MAX_OAUTH_GRANTS = 20
-#: Access tokens for assistants that take a static key (Addendum 2): no renewal.
+#: Access tokens for assistants that take a static key: no renewal.
 ACCESS_KEY_SECONDS = 90 * DAY_SECONDS
 MAX_ACCESS_KEYS = 10
 ACCESS_KEY_NAME_CHARS = 60
@@ -22,14 +22,14 @@ PRUNE_INTERVAL_SECONDS = 3600.0
 #: A grant's `last_used_at` is written at most this often, not on every request.
 TOUCH_INTERVAL_SECONDS = 60.0
 
-#: Rate limits (Addendum 3): never keyed on a client_id, which every user of a client shares, and
+#: Rate limits (§3.10): never keyed on a client_id, which every user of a client shares, and
 #: authenticated traffic never on the caller's address, which a vendor's users share.
 REGISTRATIONS_PER_ADDRESS_PER_HOUR = 300
 TOKEN_REQUESTS_PER_GRANT_PER_MINUTE = 30
 TOKEN_REQUESTS_PER_ADDRESS_PER_MINUTE = 60
 REVOCATIONS_PER_ADDRESS_PER_MINUTE = 60
 MCP_REQUESTS_PER_GRANT_PER_MINUTE = 120
-#: Addendum 5: per account on the connection page's API; a grant's requests at once.
+#: Per account on the connection page's API; a grant's requests at once.
 CONNECT_REQUESTS_PER_ACCOUNT_PER_MINUTE = 30
 CONNECT_DECISIONS_PER_ACCOUNT_PER_MINUTE = 10
 MCP_CONCURRENT_PER_GRANT = 4

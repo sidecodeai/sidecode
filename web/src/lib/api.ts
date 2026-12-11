@@ -171,7 +171,7 @@ export type ConnectRequestAnswer =
 /**
  * A71: one app connected to the account, as Settings lists it: one that
  * connected through `/connect` (`oauth`), or an access token the person
- * created for an assistant that takes a key (`token`, Addendum 2), which has
+ * created for an assistant that takes a key (`token`), which has
  * no host, is never verified and expires.
  */
 export interface ConnectedApp {
@@ -187,7 +187,7 @@ export interface ConnectedApp {
   expires_at: number | null;
 }
 
-/** A71 Addendum 2: a new access token, the one time the gateway hands it out. */
+/** A71: a new access token, the one time the gateway hands it out. */
 export interface CreatedToken {
   id: string;
   name: string;

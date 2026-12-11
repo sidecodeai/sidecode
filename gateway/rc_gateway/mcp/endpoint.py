@@ -65,7 +65,7 @@ class McpEndpoint:
     async def _refusal(self, scope: Scope) -> Caller | JSONResponse:
         """The caller, or the answer that turns the request away before the MCP server sees it.
 
-        POST only (Addendum 5): the SDK would hold a GET open as a stream that never ends.
+        POST only: the SDK would hold a GET open as a stream that never ends.
         """
         if scope.get("method") != "POST":
             response = _json({"error": "method_not_allowed"}, 405)
@@ -78,7 +78,7 @@ class McpEndpoint:
         token, kinds = presented(headers)
         caller = await self._caller(token, kinds)
         if caller is None:
-            # Always the challenge, never a limit (Addendum 6): a discovery probe or an expired
+            # Always the challenge, never a limit: a discovery probe or an expired
             # token from a vendor's shared address must learn where to authorize.
             return self._unauthorized(bool(token))
         if self.limiter.limited(caller.grant_id):
@@ -117,8 +117,7 @@ class McpEndpoint:
 
 def presented(headers: Headers) -> tuple[str, tuple[str, ...]]:
     """The credential a request carries and the kinds it may be: a bearer token of either kind, or
-    in ``X-API-Key`` only a person's access token, for an assistant that sends its key there
-    (Addendum 2)."""
+    in ``X-API-Key`` only a person's access token, for an assistant that sends its key there."""
     bearer = bearer_token(headers.get("authorization"))
     if bearer:
         return bearer, (ACCESS_PREFIX, ACCESS_KEY_PREFIX)

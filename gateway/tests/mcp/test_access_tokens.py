@@ -1,4 +1,4 @@
-"""A71 Addendum 2: access tokens for assistants that take a static key instead of a sign-in page."""
+"""A71: access tokens for assistants that take a static key instead of a sign-in page."""
 
 from __future__ import annotations
 

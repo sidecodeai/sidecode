@@ -1,4 +1,4 @@
-"""Access tokens for assistants that take a static key instead of a sign-in page (Addendum 2).
+"""Access tokens for assistants that take a static key instead of a sign-in page (§3.10).
 
 A person names one in Settings, Connected apps, and sees it once. It is a grant of kind
 ``token``: consent version 1, valid for 90 days with no renewal, revoked by Disconnect and by

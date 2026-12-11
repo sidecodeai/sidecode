@@ -41,7 +41,7 @@ class ClientInfo:
 
     def shown_host(self, redirect_uri: str) -> str:
         """The host a person is shown: a registered client's is that of the redirect URI in use,
-        where the code will go, not of whichever URI it listed first (Addendum 5)."""
+        where the code will go, not of whichever URI it listed first (§3.10)."""
         return self.host if self.verified else redirects.host_of(redirect_uri)
 
 

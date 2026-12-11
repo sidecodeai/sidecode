@@ -1,4 +1,4 @@
-"""A71 Addendum 5: a redirect URI is usable only when every parser reads it alike."""
+"""A71: a redirect URI is usable only when every parser reads it alike."""
 
 from __future__ import annotations
 

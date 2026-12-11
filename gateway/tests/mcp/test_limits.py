@@ -1,4 +1,4 @@
-"""A71 Addendum 5: limits one tenant cannot exhaust for the others."""
+"""A71: limits one tenant cannot exhaust for the others."""
 
 from __future__ import annotations
 

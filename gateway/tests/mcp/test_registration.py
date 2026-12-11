@@ -1,4 +1,4 @@
-"""A71: Dynamic Client Registration for public clients, with nothing stored (Addendum 3)."""
+"""A71: Dynamic Client Registration for public clients, with nothing stored."""
 
 from __future__ import annotations
 

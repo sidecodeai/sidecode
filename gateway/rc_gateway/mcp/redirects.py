@@ -1,9 +1,9 @@
 """Redirect URIs: which may be registered, how one matches, and how a reply is added (A71).
 
 A redirect URI is https, or http on a loopback host (RFC 8252), that every parser reads alike; a
-client's list may hold others, which are ignored (Addendum 2). The one used must be usable itself
+client's list may hold others, which are ignored. The one used must be usable itself
 and match a usable registered one exactly, except that a loopback URI matches with any port, since
-a native client listens wherever it can (Addendum 5).
+a native client listens wherever it can (§3.10).
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 def allowed(uri: object) -> bool:
     """https, or http on a loopback host, written so that every parser reads the same host.
 
-    Refused (Addendum 5): userinfo, a backslash anywhere (a browser ends an http authority at one,
+    Refused: userinfo, a backslash anywhere (a browser ends an http authority at one,
     so ``http://evil.example\\@127.0.0.1/`` goes to evil.example), a fragment, whitespace,
     control or non-ASCII characters, and anything that does not come back unchanged from the
     parser.

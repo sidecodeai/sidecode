@@ -5,7 +5,7 @@
  * port, anything else wrong goes back to the app, Allow connects (replacing an
  * earlier connection) and Cancel refuses, a ticket is the account's and is
  * used once, Connected apps lists and disconnects per account, and an access
- * token is made once, named, for 90 days, ten at most (Addendum 2).
+ * token is made once, named, for 90 days, ten at most.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import {

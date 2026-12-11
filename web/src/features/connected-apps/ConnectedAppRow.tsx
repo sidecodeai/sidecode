@@ -2,7 +2,7 @@
  * One connected app: its name, marked Unverified when the gateway could not
  * read who publishes it, then its host and when it was connected and last
  * used, in the interface language; Disconnect at the trailing edge. An access
- * token (Addendum 2) has no host and is never verified: it is marked Access
+ * token has no host and is never verified: it is marked Access
  * token instead, and says when it expires.
  */
 import { useId } from 'react';

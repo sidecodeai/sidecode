@@ -686,7 +686,7 @@ export const en = {
     disconnectConfirm: (client: string) =>
       `Disconnect ${client}? It will no longer be able to use your account.`,
     /**
-     * Addendum 2 (M25–M32): an access token, for an assistant that takes a key
+     * M25–M32: an access token, for an assistant that takes a key
      * instead of a sign-in page. Copy (M33) and Done (M34) are `common`'s.
      */
     createToken: 'Create access token',

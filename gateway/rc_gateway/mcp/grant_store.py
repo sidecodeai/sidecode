@@ -52,7 +52,7 @@ class GrantStore:
 
     async def replace(self, grant: GrantRecord) -> None:
         """Store an OAuth ``grant``, deleting the account's earlier grant to the same client with
-        its tokens, and its least recently used ones past 20 (Addendum 5)."""
+        its tokens, and its least recently used ones past 20."""
         await asyncio.to_thread(self._replace, grant)
 
     def _replace(self, grant: GrantRecord) -> None:
@@ -112,7 +112,7 @@ class GrantStore:
 
     async def refresh_grant(self, refresh_hash: str) -> str | None:
         """The grant a refresh token was issued under, spent or not: what a token request with it
-        is counted against (Addendum 3)."""
+        is counted against."""
         return await asyncio.to_thread(self._refresh_grant, refresh_hash)
 
     def _refresh_grant(self, refresh_hash: str) -> str | None:

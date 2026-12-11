@@ -28,7 +28,7 @@ from .text import line
 Frame = dict[str, Any]
 
 #: A tool's request to a computer ends within this, so no call outlasts a reverse proxy's default
-#: 60 s read timeout (Addendum 4); the hub alone would wait up to 65 s.
+#: 60 s read timeout; the hub alone would wait up to 65 s.
 REQUEST_SECONDS = 50.0
 #: A device's refusal message, kept to one line.
 MESSAGE_CHARS = 300
@@ -83,7 +83,7 @@ class Account:
 
 
 def refusal(answer: InternalReply, not_found: str) -> ToolFailure:
-    """What a refused request ends the call with (Addendum 6).
+    """What a refused request ends the call with (§3.10).
 
     A fixed sentence for what both sides may say (not found, offline, a timeout, unsupported, a
     payload too large); otherwise the gateway's own refusal as ``SideCode refused: ...``, or the

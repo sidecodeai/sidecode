@@ -1,4 +1,4 @@
-"""Dynamic Client Registration with nothing stored (RFC 7591, A71 Addendum 3).
+"""Dynamic Client Registration with nothing stored (RFC 7591, A71, §3.10).
 
 A registered client's id carries its own metadata: ``scd_`` + base64url of the canonical JSON of
 its usable redirect URIs, its name and when it was issued, then ``.`` and an HMAC-SHA256 of that

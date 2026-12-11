@@ -38,7 +38,7 @@ class Issuer:
 
     async def subject(self, form: Mapping[str, str]) -> str | None:
         """The grant a token request is counted against: the one behind a live code or a known
-        refresh token. None counts it against the caller's address (Addendum 3)."""
+        refresh token. None counts it against the caller's address."""
         grant_type = form.get("grant_type")
         if grant_type == "authorization_code":
             code = self.codes.peek(form.get("code", ""))

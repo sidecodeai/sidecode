@@ -1,5 +1,5 @@
 /**
- * A71 Addendum 2 — Create access token, for an assistant that asks for a key
+ * A71 — Create access token, for an assistant that asks for a key
  * instead of a sign-in page. First the form, in the order the contract gives:
  * M26, the name (1–60 characters), what the assistant will be able to do and
  * where what it sends and reads goes, named by that name as the connection

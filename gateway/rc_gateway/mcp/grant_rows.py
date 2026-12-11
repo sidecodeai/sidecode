@@ -2,7 +2,7 @@
 
 A grant of kind ``oauth`` is what Allow on the connection page makes; its tokens are access and
 refresh pairs, each in the family of the authorization code it descends from. A grant of kind
-``token`` is an access token a person made for an assistant that takes a static key (Addendum 2):
+``token`` is an access token a person made for an assistant that takes a static key (§3.10):
 one ``key`` row in its own family, expiring with the grant.
 """
 

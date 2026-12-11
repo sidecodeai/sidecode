@@ -4,7 +4,7 @@
  * own site and so shows as verified, and "Example Helper", which registered
  * itself and shows as unverified — the request `/connect` reads, Allow and
  * Cancel, the account's connected apps, and the access tokens Settings
- * creates for assistants that take a key (Addendum 2). No OAuth server stands
+ * creates for assistants that take a key. No OAuth server stands
  * behind it: Allow returns a made-up code and records the connection Settings
  * lists, and a token is a random value nothing checks.
  * Besides their own addresses, both apps return to `/api/mock-client/callback`
@@ -74,7 +74,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** Addendum 2: a token lives 90 days, an account holds at most 10, and a name is 1 to 60 characters. */
+/** A token lives 90 days, an account holds at most 10, and a name is 1 to 60 characters. */
 const TOKEN_LIFETIME = 90 * DAY;
 const MAX_TOKENS = 10;
 const NAME_MAX = 60;

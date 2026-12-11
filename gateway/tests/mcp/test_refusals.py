@@ -1,4 +1,4 @@
-"""A71 Addendum 6: whose words a refusal is, and how a tool result says so."""
+"""A71: whose words a refusal is, and how a tool result says so."""
 
 from __future__ import annotations
 

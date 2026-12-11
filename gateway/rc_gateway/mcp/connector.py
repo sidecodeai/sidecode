@@ -63,10 +63,9 @@ class McpConnector:
         self.tickets = Tickets(state.config.secret)
         self.authorizer = Authorizer(self.clients, state.grants, codes, origin)
         self.issuer = Issuer(state.grants, codes, state.users, f"{origin}/mcp")
-        # Addendum 3: a token request is counted against its grant when it names a live code or a
-        # known refresh token, and against the caller's address otherwise. Addendum 5: a full table
-        # forgets its stalest key rather than refusing a new one, and an IPv6 address counts by
-        # its /64.
+        # A token request is counted against its grant when it names a live code or a known
+        # refresh token, and against the caller's address otherwise. A full table forgets its
+        # stalest key rather than refusing a new one, and an IPv6 address counts by its /64.
         self.registration_limiter = _per_address(REGISTRATIONS_PER_ADDRESS_PER_HOUR, 3600.0)
         self.grant_token_limiter = EvictingLimiter(
             window=60.0, max_per_key=TOKEN_REQUESTS_PER_GRANT_PER_MINUTE

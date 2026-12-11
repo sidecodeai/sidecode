@@ -1,8 +1,8 @@
 /**
  * A71 — Settings › Connected apps: what the section is for, then the apps the
  * account connected through MCP and its access tokens on one surface, each
- * with Disconnect, which asks first, and under them Create access token
- * (Addendum 2). Until the gateway has answered, the app's spinner; a list it
+ * with Disconnect, which asks first, and under them Create access token.
+ * Until the gateway has answered, the app's spinner; a list it
  * could not read is said in the app's words, with Retry.
  */
 import { useState } from 'react';
