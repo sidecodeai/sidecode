@@ -33,6 +33,7 @@ from .users import UserStore
 
 if TYPE_CHECKING:
     from .board.service import BoardService
+    from .mcp.grant_store import GrantStore
 
 VERSION = __version__
 
@@ -52,6 +53,8 @@ class GatewayState:
     pairing_limiter: RateLimiter
     polish_limiter: RateLimiter
     stt_limiter: RateLimiter
+    #: A71: the apps connected through MCP and their hashed tokens, beside the login sessions.
+    grants: GrantStore
     hub: Hub = field(init=False)
     push: PushService = field(init=False)
     transcriber: Transcriber | None = None

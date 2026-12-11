@@ -296,13 +296,28 @@ the web, which has no version of its own. There is no About group. In 中文 the
 语音 · 账户, the group captions 阅读 · 你不在时 · 安全 · 登录方式, the versions line reads
 `随码 1.5.1 · 网关 1.5.0 · 协议 v1`, and only the numbers stay as they are.
 
-**Sections.** Settings is General, Voice and Account — 通用 · 语音 · 账户 — in that order. On the
-web each section is at `/settings/<section>`, and an address that names no section leads to
-`/settings`.
+**Sections.** Settings is General, Voice and Account — 通用 · 语音 · 账户 — in that order. The web
+alone adds **Connected apps** (已连接应用, A71) between Voice and Account wherever the gateway
+offers the MCP connector. On the web each section is at `/settings/<section>`, and an address that
+names no section of this gateway leads to `/settings`.
 
 - **General**: **Reading** (Language, Detail, Task board), then **While you're away** (Notify me, Resume after
   the limit resets).
 - **Voice**: the Voice rows on one surface under no caption, since the section's title says Voice.
+- **Connected apps** (the web only, A71): the assistants connected to the account through the MCP
+  connector ([MCP.md](MCP.md)), under the section's sentence, "Apps you connected to your SideCode
+  account through MCP. They can use your computers and sessions as the connection page said." The
+  section is drawn only while `GET /api/connected-apps` succeeds, and not at all while the gateway
+  answers `404`. A row per connection, both kinds together: a client that signed in shows its name,
+  its host, an **Unverified** badge where that applies, "Connected" and "Last used" with their dates
+  (or "Not used yet"); an access token shows its name, "Access token" in place of a host and never
+  the badge, "Expires" with its date, and the same Connected and Last used dates. Each row ends with
+  **Disconnect**, which asks "Disconnect *name*? It will no longer be able to use your account."
+  first. With none, "No apps are connected." **Create access token** opens its page: its sentence, a
+  Name field, the connection page's list of what the token will allow and its two paragraphs, then
+  **Create** and Cancel. Created, the page shows the token once, "Copy this token now. You won't be
+  able to see it again.", with Copy, then the Server URL with Copy, and **Done**. The words are
+  PROTOCOL.md 8.1's M lines; the other apps have no such section.
 - **Account**: the identity header, then **Sign-in** (登录方式), which holds how the account signs
   in and nothing else: **Change password**, the only one in Settings, for every account but the
   built-in `admin`, which therefore has no Sign-in. Then a surface with no caption: **Users** for

@@ -79,6 +79,17 @@ import { emptyPreferences, patchPreferences } from './preferences';
 import { FakeShell } from './shell';
 import { clearMark, moveState } from './unseen';
 import { CURRENT, OFF, RUN_MS, UPDATING, answerGet, forgetBoard, refusal, run } from './board';
+import {
+  CALLBACK_PATH,
+  appsOf,
+  callbackPage,
+  createToken,
+  decide,
+  disconnect,
+  forgetConnections,
+  readRequest,
+  seedConnections,
+} from './connect';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const PASSWORD = process.env.RC_PASSWORD ?? 'dev';
@@ -103,6 +114,17 @@ const STT = {
   streaming: process.env.RC_MOCK_STT !== 'batch',
   provider_name: PROVIDER,
 };
+
+/**
+ * A71: the MCP connector's pages (`mock/connect.ts`). `RC_MOCK_MCP=off` answers
+ * as a gateway whose operator turned it off: its routes are 404, and Settings
+ * has no Connected apps.
+ */
+const MCP_ENABLED = process.env.RC_MOCK_MCP !== 'off';
+
+/** The connector's API paths, which a gateway with it off answers 404. */
+const isConnectorPath = (path: string): boolean =>
+  path.startsWith('/api/connect/') || path === '/api/connected-apps' || path.startsWith('/api/connected-apps/');
 
 /** A62: this mock keeps task boards (`mock/board.ts`), for every account. */
 const BOARD = { enabled: true, provider_name: PROVIDER };
@@ -146,6 +168,7 @@ const state = {
 
 seedAccounts(PASSWORD);
 for (const device of state.devices) state.deviceOwner.set(device.device_id, 'admin');
+seedConnections('admin');
 
 for (const session of state.sessions) {
   const history = historyFor(session.session_id);
@@ -653,6 +676,18 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
     return;
   }
 
+  // A71: where the mock apps return to on the browser's own origin.
+  if (path === CALLBACK_PATH && method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(callbackPage(url.searchParams));
+    return;
+  }
+
+  if (!MCP_ENABLED && isConnectorPath(path)) {
+    json(res, 404, failure('not_found', 'not found'));
+    return;
+  }
+
   const account = caller(req);
   if (!account) {
     unauthorized(res);
@@ -714,6 +749,11 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
 
   if (path.startsWith('/api/users') || path === '/api/registration') {
     await handleAccountRoutes(req, res, account, path, method);
+    return;
+  }
+
+  if (isConnectorPath(path)) {
+    await handleConnectorRoutes(req, res, account, url, method);
     return;
   }
 
@@ -965,9 +1005,68 @@ function signOutEverywhere(username: string): void {
   }
 }
 
+/**
+ * A71: the request `/connect` reads, Allow and Cancel, the account's
+ * connected apps and its access tokens (`mock/connect.ts`). The page names the
+ * account by its username; the Settings routes refuse in the gateway's usual
+ * envelope, the connection page's in OAuth's.
+ */
+async function handleConnectorRoutes(
+  req: IncomingMessage,
+  res: ServerResponse,
+  account: Account,
+  url: URL,
+  method: string,
+): Promise<void> {
+  const path = url.pathname;
+  const origin = appOrigin(req);
+  if (path === '/api/connect/request' && method === 'GET') {
+    const { status, body } = readRequest(url.searchParams, account.username, account.username, origin);
+    json(res, status, body);
+    return;
+  }
+  if (path === '/api/connect/decision' && method === 'POST') {
+    const { status, body } = decide(await readBody(req), account.username, origin);
+    json(res, status, body);
+    return;
+  }
+  if (path === '/api/connected-apps' && method === 'GET') {
+    json(res, 200, { apps: appsOf(account.username) });
+    return;
+  }
+  if (path === '/api/connected-apps/tokens' && method === 'POST') {
+    const { status, body } = createToken(account.username, await readBody(req));
+    json(res, status, body);
+    return;
+  }
+  const one = /^\/api\/connected-apps\/([^/]+)$/.exec(path);
+  if (one && method === 'DELETE') {
+    if (disconnect(account.username, decodeURIComponent(one[1] ?? ''))) {
+      res.writeHead(204);
+      res.end();
+    } else {
+      json(res, 404, failure('not_found', 'no such connected app'));
+    }
+    return;
+  }
+  json(res, 404, failure('not_found', 'not found'));
+}
+
+/**
+ * The page the browser came from — Vite's dev server, which proxies `/api`
+ * here with the original Host — so an app's return address is checked against
+ * the origin the page was opened on.
+ */
+function appOrigin(req: IncomingMessage): string {
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.length > 0) return origin;
+  return `http://${req.headers.host ?? '127.0.0.1:5173'}`;
+}
+
 /** A24: deleting takes the devices, their sessions and the pairing codes too. */
 function removeAccount(username: string): void {
   signOutEverywhere(username);
+  forgetConnections(username);
   for (const device of devicesOf(username)) {
     state.deviceOwner.delete(device.device_id);
     state.sessions = state.sessions.filter((s) => s.device_id !== device.device_id);

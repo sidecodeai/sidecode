@@ -22,12 +22,18 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// The MCP connector's endpoints and its discovery documents (A71), which a
+// person may open in the browser to check the address, are left to the network.
 function isBypassed(url) {
   return (
     url.pathname.startsWith('/api') ||
     url.pathname.startsWith('/ws') ||
     url.pathname.startsWith('/install.sh') ||
-    url.pathname.startsWith('/dist/')
+    url.pathname.startsWith('/dist/') ||
+    url.pathname === '/mcp' ||
+    url.pathname.startsWith('/mcp/') ||
+    url.pathname.startsWith('/oauth/') ||
+    url.pathname.startsWith('/.well-known/')
   );
 }
 

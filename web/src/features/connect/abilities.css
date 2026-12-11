@@ -1,0 +1,25 @@
+/* What a connected app will be able to do: a check before each line, in ink. */
+
+.connect-abilities {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connect-abilities li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  color: var(--ink);
+  font-size: var(--fs-14);
+  line-height: 1.5;
+}
+
+.connect-abilities svg {
+  flex: none;
+  margin-top: 0.2em;
+  color: var(--ink-secondary);
+}

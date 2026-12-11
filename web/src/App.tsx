@@ -11,6 +11,8 @@ import { SessionsPage } from './features/sessions/SessionsPage';
 import { ChatPage } from './features/chat/ChatPage';
 import { SettingsPage } from './features/settings/SettingsPage';
 import { UsersPage } from './features/users/UsersPage';
+import { ConnectPage } from './features/connect/ConnectPage';
+import { CONNECT_PATH } from './features/connect/connectPath';
 import { useLiveHost } from './features/live/useLiveHost';
 import { usePageTop } from './lib/usePageTop';
 import { useAppBadge } from './push/useAppBadge';
@@ -116,6 +118,8 @@ export function App() {
   return (
     <Routes key={language}>
       <Route path="/login" element={<LoginPage />} />
+      {/* A71: an app asking to connect to the account. */}
+      <Route path={CONNECT_PATH} element={<ConnectPage />} />
       <Route path="/sessions/:deviceId/:sessionId" element={<ChatPage />} />
       {/* A38: a shell on one device, full screen — the emulator wants the page. */}
       <Route
@@ -132,8 +136,8 @@ export function App() {
         <Route path="/devices/:deviceId" element={<DevicePage />} />
         <Route path="/pair" element={<PairPage />} />
         <Route path="/sessions" element={<SessionsPage />} />
-        {/* General, Voice and Account, each at `/settings/<section>`
-            (`features/settings/SettingsPage.tsx`). */}
+        {/* General, Voice, Connected apps and Account, each at
+            `/settings/<section>` (`features/settings/SettingsPage.tsx`). */}
         <Route path="/settings/*" element={<SettingsPage />} />
         <Route path="/users" element={<UsersPage />} />
       </Route>

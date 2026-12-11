@@ -25,6 +25,7 @@ GATEWAY_ORIGIN_PLACEHOLDER = "__GATEWAY_ORIGIN__"
 IMMUTABLE = "public, max-age=31536000, immutable"
 NO_STORE = "no-store, must-revalidate"
 _SAFE_NAME = re.compile(r"[A-Za-z0-9._+-]{1,128}")
+_NOT_THE_APP = ("api/", "ws/", "mcp/", "oauth/", ".well-known/oauth-")
 
 PLACEHOLDER_PAGE = """<!doctype html>
 <title>SideCode</title>
@@ -88,7 +89,7 @@ async def client_wheel(filename: str, request: Request) -> Response:
 @router.get("/{path:path}")
 async def web_app(path: str, request: Request) -> Response:
     state = state_of(request)
-    if path.startswith(("api/", "ws/")):
+    if _never_the_app(path):
         # A mistyped or retired endpoint must read as an error, not as the app shell with a 200.
         raise HTTPException(status_code=404, detail={"code": "not_found"})
     root = state.config.web_dist_dir
@@ -105,6 +106,12 @@ async def web_app(path: str, request: Request) -> Response:
         # plainly that the file is gone, and the web app turns that into a reload notice.
         raise HTTPException(status_code=404, detail={"code": "not_found"})
     return FileResponse(index, headers={"Cache-Control": NO_STORE})
+
+
+def _never_the_app(path: str) -> bool:
+    """The API, the sockets, and the MCP connector's paths (A71): an OAuth client or an MCP
+    client that is handed the app shell would take it for a document."""
+    return path == "mcp" or path.startswith(_NOT_THE_APP)
 
 
 def _resolve(root: Path, path: str) -> Path | None:

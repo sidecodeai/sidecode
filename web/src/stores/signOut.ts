@@ -15,6 +15,7 @@ import { useAnswers } from './answers';
 import { useBoards } from './board';
 import { useChat } from './chat';
 import { useCommands } from './commands';
+import { useConnectedApps } from './connectedApps';
 import { useConnection } from './connection';
 import { useDevices } from './devices';
 import { useDictationJobs } from './dictationJobs';
@@ -42,6 +43,8 @@ export function signOut(): void {
   usePreferences.getState().reset();
   // A62: the task boards this tab heard of, which are the account's conversations in brief.
   useBoards.getState().reset();
+  // A71: the apps connected to this account.
+  useConnectedApps.getState().reset();
   // A38: the ids of this account's detached shells, so the next person in the
   // browser attaches to none of them.
   resetTerminals();

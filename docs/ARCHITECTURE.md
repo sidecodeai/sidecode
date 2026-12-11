@@ -7,13 +7,14 @@ do. `protocol/PROTOCOL.md` is the normative contract; this document explains the
 
 | Component | Runs on | Owns |
 | --- | --- | --- |
-| `rc_gateway` | Your VPS, in Docker | Authentication, device enrollment, routing between apps and devices, the session index, a bounded replay buffer, the speech-to-text proxy, dictation polish, push, and serving the web app and the installer |
+| `rc_gateway` | Your VPS, in Docker | Authentication, device enrollment, routing between apps and devices, the session index, a bounded replay buffer, the speech-to-text proxy, dictation polish, push, the MCP connector and its OAuth server (A71), and serving the web app and the installer |
 | `rc-client` | Every developer machine | Agent discovery, session lifecycle, the Claude, Codex, Grok Build and pi adapters, terminal-session mirroring and attaching, the full event history, and the local `seq` counter |
 | `web` | A browser | The four screens, live rendering of the block timeline, voice capture, Web Push |
 | SideCode apps | iPhone, Android, Mac, Windows | Distributed separately, not in this repository. The same screens natively, speaking the same `WS /ws/app` and `/api` surface as the web app to any gateway, the official one or yours; on-device or gateway dictation; their own notifications (§ "Push") |
 
 Two WebSocket endpoints carry everything: `WS /ws/device` for daemons and `WS /ws/app` for apps.
-Everything else is a small HTTP surface under `/api`, plus `GET /install.sh` and `GET /dist/*.whl`.
+Everything else is a small HTTP surface under `/api`, plus `GET /install.sh` and `GET /dist/*.whl`,
+and the MCP connector's `/mcp`, `/oauth/*` and discovery documents for connected apps (A71).
 
 ## Data flow
 
@@ -761,6 +762,49 @@ it, unless a socket is watching it; an update still running when its board goes 
 nothing more. `board.updated` reaches only the owner's sockets that opened the board and are still
 subscribed to the session, through the hub's own send.
 
+## The MCP connector
+
+An assistant the person uses — any client that speaks remote MCP: a chat assistant, an IDE, a
+command-line agent — can drive their sessions through the gateway (A71, PROTOCOL 3.10). It lives in
+`gateway/rc_gateway/mcp/`, and the web app adds the connection page `/connect` and Settings ›
+Connected apps; `rc-client`, the other apps and the device socket did not change.
+
+*Who it is.* The gateway is its own OAuth 2.1 authorization server on the existing accounts, with
+`PUBLIC_ORIGIN` as the issuer and `/mcp` as the one protected resource. Clients are public: one that
+publishes a client ID metadata document is fetched only from public addresses, and one that
+registers itself gets a `client_id` that carries its redirect URIs and name, signed with a key
+derived from the gateway's secret, so registering stores nothing and cannot fill a table; it is
+shown as unverified. The person signs in on the web as usual and allows the client on `/connect`,
+which makes the account's grant for that client: its name and host as the page showed them, and the
+version of the page's words, which is also the permission to send to coding agents. An assistant
+that takes only a key gets an access token instead, made in the web's Settings after the same words:
+a grant of its own kind that lasts 90 days. Tokens are opaque, short-lived for access and rotating
+for refresh, and only their hashes are stored. Limits count against a grant, or against the caller's
+address only for requests that prove no grant, never against a client ID: one client ID and a few
+cloud addresses are shared by every person who uses the same assistant. A token is accepted at
+`/mcp` alone, and `/mcp` accepts nothing else, so a connected app can never reach `/api`, a socket
+or an admin route, and a login session's token can never call tools.
+
+*What it does.* `/mcp` is a stateless Streamable HTTP endpoint. Each request checks the token, the
+grant and the account, nothing is billed, and each tool turns into the request an app would send,
+through the hub, under the grant's account: `session.create`, `session.send`, `session.answer`, `session.approve`,
+`session.stop`, `device.dirs` and the brief `session.history`, or a read of the hub's own device and
+session index. Another account's ids are not found, as on the app socket. `wait_for_session` holds
+its request open until the session's turn ends or it needs the person, at most 50 seconds (the call
+ends within 55, inside a proxy's usual 60-second read timeout), so a client can follow a turn
+without polling hard. `/mcp` is a plain `POST` route on the `mcp` Python SDK (2.3), not a mounted
+app; every other method answers `405`. Nothing is pushed to the client.
+
+*What it keeps.* Grants (`mcp_grants`, of the kind `oauth` or `token`) and token hashes
+(`mcp_tokens`: access, refresh and key tokens, SHA-256 only), in `auth.sqlite3` beside the login
+sessions; no table of clients, since a registered client's id carries it, signed with a key derived
+from `RC_SECRET` for that alone; client ID metadata documents in a cache, 24 hours for a document
+and 60 seconds for a failure; authorization codes and the page's tickets in memory only. It keeps no
+session content, and its log line per tool call holds the tool, the grant, the account, the outcome
+and the time taken. Agent-written text goes back to the client marked untrusted, as the voice
+assistant marks it for its model, because a client that follows instructions found in a session
+could act on them.
+
 ## A terminal on a device
 
 A device row opens a shell on that machine (A38, `docs/DESIGN.md` § "The terminal"). It is not
@@ -953,7 +997,7 @@ sessions delivered to that person's phone.
 
 | Where | What |
 | --- | --- |
-| Gateway `DATA_DIR` | `auth.sqlite3` (issued login sessions), `devices.sqlite3` (devices, pairing codes — both hashed — and, between a clean stop and the next start, the ids of the devices that were online and when, A56), `sessions.sqlite3` (the latest summary per session, with its `unseen` mark in a column of its own, A47), `push.sqlite3` (Web Push subscriptions, APNs tokens, a delivery journal), `users.sqlite3` (the accounts and their hashed passwords), `preferences.sqlite3` (one row of preferences per account, A35, A41), `boards.sqlite3` (one task board per session an app opened with the account's board on, A62), `session_secret` and `vapid_private.pem`. The databases and both secrets are created at 0600 |
+| Gateway `DATA_DIR` | `auth.sqlite3` (issued login sessions and the MCP connector's grants and token hashes, A71), `devices.sqlite3` (devices, pairing codes — both hashed — and, between a clean stop and the next start, the ids of the devices that were online and when, A56), `sessions.sqlite3` (the latest summary per session, with its `unseen` mark in a column of its own, A47), `push.sqlite3` (Web Push subscriptions, APNs tokens, a delivery journal), `users.sqlite3` (the accounts and their hashed passwords), `preferences.sqlite3` (one row of preferences per account, A35, A41), `boards.sqlite3` (one task board per session an app opened with the account's board on, A62), `session_secret` and `vapid_private.pem`. The databases and both secrets are created at 0600 |
 | Gateway memory | Live connections, the per-session replay buffer, and a cache in front of the login-session store that also holds the event which closes a socket the moment its session is signed out |
 | Device `~/.rc-client` | `config.toml` at 0600 (gateway origin, device id, device token, name), `state/rc-client.sqlite3` (sessions, events, a key-value table, and request ids for `session.send` idempotency), `state/attachments/`, `state/channel.sock` and `state/claude-mcp.json` for the attachment, `state/daemon.lock` (the single-instance lock), `bin/claude` when the shim is installed, `logs/` |
 | Browser | The session cookie, plus whatever the service worker caches of the built app |

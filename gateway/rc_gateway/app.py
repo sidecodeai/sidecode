@@ -27,6 +27,8 @@ from .hub import Hub
 from .index import SessionIndex
 from .live import mount_live
 from .logging import logger
+from .mcp import mount_mcp
+from .mcp.grant_store import GrantStore
 from .polish import PolishClient, Polisher
 from .preference_store import PreferenceStore
 from .push import PushService
@@ -100,6 +102,7 @@ def build_state(
         pairing_limiter=RateLimiter(max_per_ip=PAIRING_MAX_PER_IP),
         polish_limiter=RateLimiter(max_per_ip=POLISH_MAX_PER_IP),
         stt_limiter=RateLimiter(max_per_ip=STT_MAX_PER_IP),
+        grants=GrantStore(config.db_path("auth.sqlite3")),
     )
     state.apns = apns if apns is not None else _build_apns(config)
     state.push = PushService(
@@ -134,6 +137,9 @@ def create_app(state: GatewayState | None = None) -> FastAPI:
         await resolved.sessions.start()
         await resolved.hub.start()
         await resolved.push.start()
+        connector = getattr(app.state, "mcp", None)
+        if connector is not None:
+            await connector.start()
         # Before the boards are followed again: a new provider's boards start from no consent.
         await renew_board_consent(resolved)
         if resolved.board is not None:
@@ -155,6 +161,9 @@ def create_app(state: GatewayState | None = None) -> FastAPI:
         try:
             yield
         finally:
+            if connector is not None:
+                # Its waits and tool calls ask the hub, so it stops while the hub still answers.
+                await connector.stop()
             live = getattr(app.state, "live", None)
             if live is not None:
                 # Calls first: each closes both of its sockets while the hub can still answer.
@@ -195,6 +204,8 @@ def create_app(state: GatewayState | None = None) -> FastAPI:
     app.include_router(stt_ws.router)
     mount_live(app, resolved, provider_name=resolved.config.provider_names.live)
     mount_board(app, resolved)
+    # A71, ahead of the SPA fallback, which must never answer the connector's paths.
+    mount_mcp(app, resolved)
     app.include_router(static_routes.router)
 
     # Ahead of routing: FastAPI would otherwise spool the whole multipart body before the route's

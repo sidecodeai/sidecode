@@ -8,6 +8,7 @@ import type { ComponentType } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { Link } from 'react-router';
 import { strings } from '../../strings';
+import { ConnectedAppsSection } from '../connected-apps/ConnectedAppsSection';
 import { AccountSection } from './AccountSection';
 import { ReadingGroup } from './ReadingGroup';
 import { sectionLabel, type SectionId } from './sections';
@@ -27,6 +28,7 @@ function GeneralSection() {
 const CONTENT: Record<SectionId, ComponentType> = {
   general: GeneralSection,
   voice: VoiceGroup,
+  'connected-apps': ConnectedAppsSection,
   account: AccountSection,
 };
 

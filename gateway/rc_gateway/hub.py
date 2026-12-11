@@ -265,6 +265,16 @@ class _GatewayRequest:
 
 
 @dataclass(frozen=True)
+class InternalReply:
+    """The reply to ``Hub.request_as``, and whether the device wrote it (A71)."""
+
+    frame: Frame
+    #: False for one the gateway made: an ownership refusal, ``device_offline``, a timeout, a
+    #: payload it would not forward.
+    from_device: bool
+
+
+@dataclass(frozen=True)
 class _Subscribe:
     """A `session.subscribe` that passed its checks, with what its log line needs (A56)."""
 
@@ -337,6 +347,9 @@ class Hub:
     ) -> None:
         #: The task board's hooks, when this gateway keeps boards (A62).
         self.board: BoardHooks | None = None
+        #: A71: told of every summary the gateway indexes, on the device's read loop, so they must
+        #: only touch memory. The MCP connector's ``wait_for_session`` listens here.
+        self.session_listeners: list[Callable[[IndexedSession], None]] = []
         self.index = index
         self.device_store = device_store
         self.request_timeout = request_timeout
@@ -359,8 +372,9 @@ class Hub:
         self._queues: dict[str, Frame] = {}
         self._pending: dict[tuple[str, str], _Pending] = {}
         self._gateway_pending: dict[str, _GatewayRequest] = {}
-        #: Internal requesters (``send_session_as``) waiting for a reply, by origin id.
-        self._sinks: dict[str, Callable[[Frame], Awaitable[None]]] = {}
+        #: Internal requesters (``request_as``) waiting for a reply, by origin id. The flag says
+        #: whether the device wrote the reply or the gateway made it (A71).
+        self._sinks: dict[str, Callable[[Frame, bool], Awaitable[None]]] = {}
         #: A56: what a device's hello fetches from it for the apps that are behind, and the live
         #: events of a session that wait while it does.
         self._catchups = CatchUps(
@@ -1126,31 +1140,47 @@ class Hub:
     async def send_session_as(self, username: str, session_id: str, text: str) -> Frame:
         """Send ``text`` to a session as the account's own app would, and return the reply.
 
-        The same checks and side effects as an app's ``session.send`` (mode ``auto``) through
-        ``_forward_from``, but with no socket behind it: the reply comes back by an internal id,
-        so no app connection is attached, evicted or fanned out to. Used by the live assistant.
+        An app's ``session.send`` with mode ``auto``, through ``request_as``. Used by the live
+        assistant.
         """
+        answer = await self.request_as(
+            username,
+            {"type": "session.send", "session_id": session_id, "text": text, "mode": "auto"},
+        )
+        return answer.frame
+
+    async def request_as(self, username: str, request: Frame) -> InternalReply:
+        """Forward one request as the account's own app would, and return the reply.
+
+        ``request`` is any forwarded type (``FORWARDED_TYPES``) without its ``id``. The same checks
+        and side effects as an app's request through ``_forward_from``, ownership included, but
+        with no socket behind it: the reply comes back by an internal id, so no app
+        connection is attached, evicted or fanned out to. The answer says whether the device
+        wrote the reply or the gateway made it (a refusal, ``device_offline``, a timeout), which the
+        MCP connector needs to tell the computer's own words from the gateway's (A71). Used by the
+        live assistant and the MCP connector.
+        """
+        if frame_type(request) not in FORWARDED_TYPES:
+            raise ValueError(f"not a forwarded request: {frame_type(request)!r}")
         origin_id = f"internal:{uuid.uuid4().hex}"
         identifier = str(uuid.uuid4())
-        waiter: asyncio.Future[Frame] = asyncio.get_running_loop().create_future()
+        waiter: asyncio.Future[InternalReply] = asyncio.get_running_loop().create_future()
 
-        async def reply(frame: Frame) -> None:
+        async def reply(frame: Frame, from_device: bool) -> None:
             if not waiter.done():
-                waiter.set_result(frame)
+                waiter.set_result(InternalReply(frame, from_device))
+
+        async def refuse(frame: Frame) -> None:
+            await reply(frame, False)
 
         self._sinks[origin_id] = reply
-        frame: Frame = {
-            "type": "session.send",
-            "id": identifier,
-            "session_id": session_id,
-            "text": text,
-            "mode": "auto",
-        }
+        frame: Frame = {**request, "id": identifier}
         try:
-            await self._forward_from(_Origin(origin_id, username, reply, lambda: True), frame)
+            await self._forward_from(_Origin(origin_id, username, refuse, lambda: True), frame)
             return await asyncio.wait_for(waiter, timeout=self.request_timeout + 5)
         except TimeoutError:
-            return error_reply(identifier, ERROR_TIMEOUT, "device did not reply in time")
+            made = error_reply(identifier, ERROR_TIMEOUT, "device did not reply in time")
+            return InternalReply(made, False)
         finally:
             self._sinks.pop(origin_id, None)
             pending = self._pending.pop((origin_id, identifier), None)
@@ -1398,7 +1428,7 @@ class Hub:
         if connection is not None:
             await self._send_app(connection, reply)
         elif sink is not None:
-            await sink(reply)
+            await sink(reply, True)
 
     async def _deliver(self, origin_id: str, frame: Frame) -> None:
         """Hand a gateway-made frame to whoever the request came from, if they are still there."""
@@ -1409,7 +1439,7 @@ class Hub:
             return
         sink = self._sinks.get(origin_id)
         if sink is not None:
-            await sink(frame)
+            await sink(frame, False)
 
     async def _fail_pending_for_device(self, device_id: str, code: str) -> None:
         for key in [key for key, item in self._pending.items() if item.device_id == device_id]:
@@ -1767,6 +1797,8 @@ class Hub:
         self._cue_transition(previous, indexed, owner, closing=closing)
         if self.board is not None:
             self.board.on_session_change(previous, indexed, owner)
+        for listener in self.session_listeners:
+            listener(indexed)
         return None if previous is None else previous.last_seq
 
     def _cue_transition(

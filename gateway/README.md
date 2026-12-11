@@ -30,7 +30,7 @@ SQLite files, each created 0600 in a directory created 0700, alongside the gener
 
 | File | Contents |
 | --- | --- |
-| `auth.sqlite3` | issued logins (`jti`, username, expiry, revocation), so a restart does not sign everyone out |
+| `auth.sqlite3` | issued logins (`jti`, username, expiry, revocation), so a restart does not sign everyone out; and the MCP connector's tables (A71): `mcp_grants` (one per account and connected app, or per access token a person made: its kind, name, host, whether it is verified, the consent version, when it was connected, last used and, for an access token, expires) and `mcp_tokens` (the SHA-256 of each access, refresh and personal access token, never the token). A client registered with Dynamic Client Registration is stored nowhere: its id is signed and carries its own metadata |
 | `devices.sqlite3` | enrolled devices and pairing codes, as hashes only; between a clean stop and the next start, the ids of the devices that were online (A56) |
 | `sessions.sqlite3` | the last known summary of every agent session, and the gateway's own `unseen` mark on it (A47) |
 | `push.sqlite3` | Web Push subscriptions, APNs tokens and the delivery journal, badge-only deliveries included |
@@ -55,7 +55,9 @@ uv run pytest -q
 ```
 
 The tests exercise the real ASGI app through Starlette's `TestClient`, including WebSockets. They
-never reach the network: the STT backend, the Live API, Web Push and APNs senders are injected fakes.
+never reach the network: the STT backend, the Live API, Web Push and APNs senders are injected fakes,
+and so is the host of an MCP client's metadata document. The MCP tools are driven by the MCP SDK's
+own client over an in-process transport.
 
 ## Layout
 
@@ -79,6 +81,8 @@ never reach the network: the STT backend, the Live API, Web Push and APNs sender
 | `rc_gateway/stt.py` | OpenAI-compatible transcription client |
 | `rc_gateway/provider_names.py` | the name the apps show for each AI feature's provider (A65), read from `*_PROVIDER_NAME` and reported in `GET /api/config`, `hello` and `GET /api/live/status` |
 | `rc_gateway/live/` | the experimental voice assistant: `WS /ws/live`, the one WebSocket to the Live API, its tools, limits and policy (`docs/LIVE_ASSISTANT.md`) |
+| `rc_gateway/mcp/` | the MCP connector (A71): the OAuth 2.1 authorization server on the gateway's accounts (discovery documents, client metadata documents and registration, the connection page's API, tokens), the Streamable HTTP MCP server at `/mcp` and its tools; `MCP_ENABLED=false` answers its paths with 404 |
+| `rc_gateway/signins.py` | signing an account out everywhere: its login sessions and its connected apps |
 | `rc_gateway/board/` | the task board (A62): `board.get` and `board.refresh`, the boards followed for seven days, the updates that read a session's history from its device and ask the operator's model, their pacing and policy, `boards.sqlite3`, and every account's board turned off when `BOARD_PROVIDER_NAME` changes (A65) (`docs/ARCHITECTURE.md` § "The task board") |
 
 ## Docker

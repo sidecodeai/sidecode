@@ -643,6 +643,64 @@ export const en = {
   },
 
   /**
+   * A71 — the page an app sends the person to, to connect it to their account
+   * through MCP, in the words the protocol fixes (PROTOCOL.md 8.1, M1–M13 and
+   * M24). The app's name, its host and the account are the gateway's.
+   */
+  connect: {
+    title: (client: string) => `Connect ${client} to SideCode?`,
+    asking: (client: string, host: string, account: string) =>
+      `${client} (${host}) is asking to use your SideCode account ${account}.`,
+    unverified:
+      "SideCode can't verify who runs this app. Continue only if you started this connection from an app you trust.",
+    ableTo: 'It will be able to:',
+    see: 'See your computers and sessions, and what your coding agents wrote in them',
+    start: 'Start sessions and send messages to your coding agents',
+    answer: "Answer your agents' questions and approval requests, including Always allow",
+    stop: 'Stop a running turn',
+    where: (client: string) =>
+      `What it sends goes through this gateway to your computer, where the coding agent works with it and sends it to the AI service it is set up to use. What it reads from your sessions goes to ${client}.`,
+    nothingSent:
+      'Nothing is sent to an agent until you allow this. You can disconnect it at any time in Settings › Connected apps.',
+    allow: 'Allow',
+    cancel: 'Cancel',
+    invalid: "This connection request isn't valid. Go back to the app you were connecting and start again.",
+    otherAccount: 'Use another account',
+  },
+
+  /**
+   * A71 — Settings › Connected apps, in the words the protocol fixes
+   * (PROTOCOL.md 8.1, M14–M22): the apps connected through MCP, each with its
+   * host, when it was connected and last used, and Disconnect, asked first.
+   */
+  connectedApps: {
+    title: 'Connected apps',
+    intro:
+      'Apps you connected to your SideCode account through MCP. They can use your computers and sessions as the connection page said.',
+    empty: 'No apps are connected.',
+    connected: (date: string) => `Connected ${date}`,
+    lastUsed: (date: string) => `Last used ${date}`,
+    notUsed: 'Not used yet',
+    unverified: 'Unverified',
+    disconnect: 'Disconnect',
+    disconnectConfirm: (client: string) =>
+      `Disconnect ${client}? It will no longer be able to use your account.`,
+    /**
+     * Addendum 2 (M25–M32): an access token, for an assistant that takes a key
+     * instead of a sign-in page. Copy (M33) and Done (M34) are `common`'s.
+     */
+    createToken: 'Create access token',
+    createTokenNote:
+      "For assistants that ask for an API key instead of a sign-in page. It works only for this gateway's MCP server and expires in 90 days.",
+    tokenName: 'Name',
+    create: 'Create',
+    copyTokenNow: "Copy this token now. You won't be able to see it again.",
+    accessToken: 'Access token',
+    expires: (date: string) => `Expires ${date}`,
+    serverUrl: 'Server URL',
+  },
+
+  /**
    * `docs/DESIGN.md` § "The Settings screen": sections of groups, and every row
    * a title with one sentence under it. A row whose state has something to say
    * says it in place of that sentence, so none of these is a footnote.

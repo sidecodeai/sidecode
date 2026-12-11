@@ -11,6 +11,7 @@ These documents go deeper.
 | [WEB.md](WEB.md) | Build, run or change the browser app, including its mock gateway |
 | [ANTIGRAVITY.md](ANTIGRAVITY.md) | Understand how the device drives Antigravity (`agy`) without terminal takeover, what it offers and what it does not, and how to remove it |
 | [LIVE_ASSISTANT.md](LIVE_ASSISTANT.md) | Run, change or remove the experimental voice assistant: what it does, what leaves the gateway, its call protocol, limits and removal steps |
+| [MCP.md](MCP.md) | Connect an MCP client such as Claude or Claude Code to an account on your gateway: the address, the connection page, access tokens, the tools, managing connected apps, what the gateway needs, and the security notes |
 | [DESIGN.md](DESIGN.md) | Change the interface: the screens, composer semantics, approval rules, status vocabulary, design tokens |
 | [VALIDATION.md](VALIDATION.md) | Run the checks every change needs, and the end-to-end smoke flow before a release |
 

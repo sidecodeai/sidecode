@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { Modal } from '../../components/Modal';
 import { api, type PairingResponse } from '../../lib/api';
+import { copyText } from '../../lib/clipboard';
 import { clock } from '../../lib/format';
 import { strings } from '../../strings';
 import { useConnection } from '../../stores/connection';
@@ -172,19 +173,4 @@ function AddDevice({ onClose }: { onClose: () => void }) {
       ) : null}
     </Modal>
   );
-}
-
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.append(area);
-    area.select();
-    document.execCommand('copy');
-    area.remove();
-  }
 }

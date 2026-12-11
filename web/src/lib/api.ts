@@ -150,6 +150,52 @@ export interface PreferencesResponse {
  */
 export type PreferencesPatch = Partial<Preferences>;
 
+/** A71: the app asking to connect, as the connection page names it. */
+export interface ConnectClient {
+  name: string;
+  /** The host of its published address, or of its first return address when it has none. */
+  host: string;
+  /** Whether the gateway read the app's published address, rather than a registration anyone can make. */
+  verified: boolean;
+}
+
+/**
+ * A71: what `GET /api/connect/request` answers once the return address is
+ * trusted: a request to ask about, or where to send the browser back with the
+ * reason the request was refused.
+ */
+export type ConnectRequestAnswer =
+  | { redirect: string }
+  | { request: string; client: ConnectClient; account: string };
+
+/**
+ * A71: one app connected to the account, as Settings lists it: one that
+ * connected through `/connect` (`oauth`), or an access token the person
+ * created for an assistant that takes a key (`token`, Addendum 2), which has
+ * no host, is never verified and expires.
+ */
+export interface ConnectedApp {
+  id: string;
+  kind: 'oauth' | 'token';
+  name: string;
+  host: string | null;
+  verified: boolean;
+  created_at: number;
+  /** Null for an app that has not used the connection yet. */
+  last_used_at: number | null;
+  /** When an access token stops working; null for an app that connected through `/connect`. */
+  expires_at: number | null;
+}
+
+/** A71 Addendum 2: a new access token, the one time the gateway hands it out. */
+export interface CreatedToken {
+  id: string;
+  name: string;
+  token: string;
+  expires_at: number;
+  created_at: number;
+}
+
 export const api = {
   health: () => get<HealthResponse>('/api/health'),
   config: () => get<ConfigResponse>('/api/config'),
@@ -208,6 +254,15 @@ export const api = {
       body: JSON.stringify(body),
       ...(signal ? { signal } : {}),
     }),
+
+  /** A71: the request an app sent the browser with, read under the signed-in account. */
+  connectRequest: (search: string) => get<ConnectRequestAnswer>(`/api/connect/request${search}`),
+  /** A71: Allow or Cancel; either way the answer is where the browser goes back to. */
+  connectDecision: (request: string, allow: boolean) =>
+    post<{ redirect: string }>('/api/connect/decision', { request, allow }),
+  connectedApps: () => get<{ apps: ConnectedApp[] }>('/api/connected-apps'),
+  disconnectApp: (id: string) => del<void>(`/api/connected-apps/${encodeURIComponent(id)}`),
+  createAccessToken: (name: string) => post<CreatedToken>('/api/connected-apps/tokens', { name }),
 
   vapidKey: () => get<{ public_key: string }>('/api/push/web/vapid'),
   subscribePush: (subscription: unknown) =>

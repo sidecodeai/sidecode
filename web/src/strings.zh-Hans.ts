@@ -519,6 +519,45 @@ export const zhHans: StringTable = {
     },
   },
 
+  connect: {
+    title: (client: string) => `将 ${client} 连接到随码？`,
+    asking: (client: string, host: string, account: string) =>
+      `${client}（${host}）请求使用你的随码账号 ${account}。`,
+    unverified: '随码无法核实这个应用由谁运营。只有当你是从信任的应用发起这次连接时，才继续。',
+    ableTo: '连接后，它可以：',
+    see: '查看你的电脑和会话，以及 Coding Agent 在其中写下的内容',
+    start: '新建会话，并给你的 Coding Agent 发消息',
+    answer: '回答 Agent 的提问和审批请求，包括“总是允许”',
+    stop: '停止正在进行的一轮',
+    where: (client: string) =>
+      `它发送的内容经由此网关发到你的电脑，由 Coding Agent 处理，再发送给该 Agent 所设置的 AI 服务。它从会话中读取的内容会发给 ${client}。`,
+    nothingSent: '你允许之前，不会向 Agent 发送任何内容。你可以随时在“设置 › 已连接应用”中断开它。',
+    allow: '允许',
+    cancel: '取消',
+    invalid: '这个连接请求无效。请回到你正在连接的应用，重新开始。',
+    otherAccount: '使用其他账号',
+  },
+
+  connectedApps: {
+    title: '已连接应用',
+    intro: '你通过 MCP 连接到随码账号的应用。它们可以按连接时页面所述使用你的电脑和会话。',
+    empty: '还没有已连接的应用。',
+    connected: (date: string) => `连接于 ${date}`,
+    lastUsed: (date: string) => `上次使用于 ${date}`,
+    notUsed: '尚未使用',
+    unverified: '未验证',
+    disconnect: '断开',
+    disconnectConfirm: (client: string) => `断开 ${client}？它将无法再使用你的账号。`,
+    createToken: '创建访问令牌',
+    createTokenNote: '适用于要求填写 API 密钥、而不是通过登录页连接的助手。它只能用于此网关的 MCP 服务，90 天后过期。',
+    tokenName: '名称',
+    create: '创建',
+    copyTokenNow: '请现在复制此令牌，之后将无法再次查看。',
+    accessToken: '访问令牌',
+    expires: (date: string) => `到期于 ${date}`,
+    serverUrl: '服务器地址',
+  },
+
   settings: {
     title: '设置',
     general: '通用',

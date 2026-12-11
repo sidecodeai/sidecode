@@ -1,0 +1,140 @@
+/*
+ * A71 — Settings › Connected apps: the section's sentence on the canvas, then
+ * one surface of rows in the Settings row's own type (settings.css). A name
+ * and a host keep to the column however long they are, wrapping anywhere
+ * rather than widening the page.
+ */
+
+.connected-apps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.connected-apps-intro {
+  margin: 0;
+  padding: 0 var(--sp-1);
+  color: var(--ink-secondary);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}
+
+.connected-apps-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The name, then the Unverified badge beside it or, without room, under it. */
+.connected-apps-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  min-width: 0;
+}
+
+.connected-apps-name,
+.connected-apps-host {
+  overflow-wrap: anywhere;
+}
+
+/* The badge and Disconnect grow with large text rather than spill out of their
+   pill; where there is room they keep the height they always had. */
+.connected-apps-title .badge {
+  height: auto;
+  min-height: 20px;
+}
+
+.connected-apps-disconnect.btn.small {
+  height: auto;
+  min-height: 28px;
+  white-space: normal;
+}
+
+/* The host and the two dates, each kept whole, parted by dots that belong to
+   the part after them, so a line never starts on a dot. */
+.connected-apps-facts {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--sp-3);
+}
+
+.connected-apps-facts > span {
+  position: relative;
+  min-width: 0;
+}
+
+.connected-apps-facts > span + span::before {
+  content: '·';
+  position: absolute;
+  left: calc(var(--sp-3) / -2);
+  transform: translateX(-50%);
+}
+
+/* What the surface says instead of rows: waiting, a failure with Retry, or none. */
+.connected-apps-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--row-h-setting);
+  margin: 0;
+  padding: var(--sp-3) var(--sp-5);
+  color: var(--ink-secondary);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+}
+
+/* Create access token: the form's sentences in the dialog's quiet ink, one
+   under another, the name field growing with large text. */
+.connected-apps-token-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.connected-apps-token-form p {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--fs-14);
+  line-height: 1.55;
+}
+
+.connected-apps-token-form .field {
+  height: auto;
+  min-height: 40px;
+  padding-block: var(--sp-2);
+  font-size: var(--fs-14);
+}
+
+/* The token, and the server URL, each whole on a sunken box with Copy beside
+   it, or under it where the line has no room. */
+.connected-apps-copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.connected-apps-copy-value {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.connected-apps-copy .btn.small {
+  height: auto;
+  min-height: 28px;
+  white-space: normal;
+}

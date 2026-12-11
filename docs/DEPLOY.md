@@ -144,6 +144,7 @@ names the missing one.
 | `POLISH_PROVIDER_NAME` | empty | The same for dictation polish, reported as `polish.provider_name` |
 | `BOARD_PROVIDER_NAME` | empty | The same for the task board, reported as `board.provider_name`. Setting, changing or clearing it turns every account's task board off at the next start |
 | `LIVE_PROVIDER_NAME` | empty | The same for the voice assistant, reported as `provider_name` by `GET /api/live/status` |
+| `MCP_ENABLED` | `true` | The MCP connector (A71): `/mcp`, its OAuth routes, the `/connect` page's API and Settings › Connected apps. `false` answers all of them `404` and keeps the connections already made, unusable until it is `true` again. It needs no other setting: [MCP.md](MCP.md) |
 | `IOS_MIN_APP_VERSION` | the build's own constant | Overrides the oldest iOS app this gateway supports (`major.minor.patch`, A31). Normally left unset: the constant `IOS_MINIMUM_APP_VERSION` in `rc_gateway/compat.py` is raised in the release that breaks compatibility |
 | `IOS_UPDATE_URL` | empty | Where the iPhone app's "Update required" screen sends people, such as the app's App Store page, `https://` only |
 | `MACOS_MIN_APP_VERSION` | the build's own constant | Overrides the oldest Mac app this gateway supports (`major.minor.patch`, A45). Normally left unset: the constant `MACOS_MINIMUM_APP_VERSION` in `rc_gateway/compat.py` is raised in the release that breaks the Mac app's compatibility, apart from the iOS one |
@@ -198,7 +199,8 @@ attachments — the protocol's eight 6 MiB attachments travel as WebSocket frame
 which `client_max_body_size` does not apply to; the gateway caps those itself at 72 MiB.
 
 The gateway pings every WebSocket every 25 seconds, so nginx's default 60 second
-`proxy_read_timeout` never fires on an idle session.
+`proxy_read_timeout` never fires on an idle session. The MCP connector (A71) needs no setting of its
+own: its longest request, `wait_for_session`, ends within 55 seconds.
 
 **Connections.** Every online user holds two WebSockets, a device's `/ws/device` and an app's
 `/ws/app`, and the proxy spends two connections on each, one to the client and one to the gateway.

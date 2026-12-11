@@ -2,13 +2,17 @@
 
 Adapted from cc-remote's ``LoginRateLimiter`` (MIT). Three caps matter: per IP (the actual limit),
 per number of tracked IPs and a global attempt ceiling, so a distributed guessing run cannot turn
-the limiter itself into unbounded memory.
+the limiter itself into unbounded memory. ``EvictingLimiter`` forgets its stalest key when the
+table is full instead of refusing a new one, for limits that must not become a lock-out of their
+own; ``address_bucket`` counts an IPv6 address by its /64.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import time
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
+from collections.abc import Callable
 
 WINDOW_SECONDS = 60.0
 MAX_PER_IP = 5
@@ -85,3 +89,53 @@ class RateLimiter:
         attempts.append(current)
         self._total += 1
         return False
+
+
+def address_bucket(address: str) -> str:
+    """The key an address is counted under: an IPv6 address's /64, any other as it is."""
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if isinstance(parsed, ipaddress.IPv6Address):
+        if parsed.ipv4_mapped is not None:
+            return str(parsed.ipv4_mapped)
+        return str(ipaddress.IPv6Network((parsed, 64), strict=False))
+    return str(parsed)
+
+
+class EvictingLimiter(RateLimiter):
+    """At most ``max_per_key`` attempts per key in ``window``; a full table forgets the key
+    whose latest attempt is oldest rather than refusing a new one.
+
+    The table is kept in the order of each key's latest attempt, so that key is its first and is
+    forgotten in constant time.
+    """
+
+    def __init__(
+        self,
+        *,
+        window: float,
+        max_per_key: int,
+        max_keys: int = MAX_IPS,
+        key: Callable[[str], str] = str,
+    ) -> None:
+        super().__init__(
+            window=window,
+            max_per_ip=max_per_key,
+            max_ips=max_keys,
+            max_total_attempts=max_keys * max_per_key,
+        )
+        self.key = key
+        self._recency: OrderedDict[str, list[float]] = OrderedDict()
+        self._attempts = self._recency
+
+    def limited(self, ip: str, *, now: float | None = None) -> bool:
+        bucket = self.key(ip)
+        if bucket not in self._recency and len(self._recency) >= self.max_ips:
+            _, stalest = self._recency.popitem(last=False)
+            self._total -= len(stalest)
+        refused = super().limited(bucket, now=now)
+        if not refused:
+            self._recency.move_to_end(bucket)
+        return refused

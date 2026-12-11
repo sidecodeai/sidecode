@@ -143,6 +143,9 @@ class Config:
     windows_update_url: str = ""
     #: A65: the name the apps show for each AI feature's provider (``provider_names.py``).
     provider_names: ProviderNames = field(default_factory=ProviderNames)
+    #: A71: the MCP connector (``/mcp``) and its OAuth endpoints. Off, they answer 404 and every
+    #: stored connection is kept but unusable.
+    mcp_enabled: bool = True
 
     @property
     def https_origin(self) -> bool:
@@ -404,7 +407,18 @@ def load_config(*, load_env_file: bool = True) -> Config:
         windows_minimum_version=windows_minimum_version,
         windows_update_url=windows_update_url,
         provider_names=provider_names,
+        mcp_enabled=_mcp_enabled(_env("MCP_ENABLED")),
     )
+
+
+def _mcp_enabled(raw: str) -> bool:
+    """``MCP_ENABLED``: on unless set to false (A71); anything else stops the gateway."""
+    lowered = raw.lower()
+    if lowered in ("", "1", "true", "yes", "on"):
+        return True
+    if lowered in ("0", "false", "no", "off"):
+        return False
+    raise ConfigError(f"MCP_ENABLED must be true or false: {raw!r}")
 
 
 def _trusted_proxies(raw: str) -> tuple[str, ...]:

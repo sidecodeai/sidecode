@@ -13,9 +13,10 @@ hand-written CSS with no framework. It talks only to the gateway and follows
 | `/devices` | Device list: a computer glyph, the name, a status line of online state, platform, session count and reach, the agents as logos, and — only while an update runs or has failed — "Updating…" or "Update failed · <reason>"; Rename and Revoke on every row, **Retry update** on a failed one; **Add device** with the line on where messages go (A65), the copyable one-liner, the pairing code, its expiry, live handshake steps, and the scan flow beside them. The row itself opens the device |
 | `/devices/:deviceId` | One device: the machine's own facts, including the hostname and the architecture the row drops, then a card per agent it found, how each is signed in, and a meter per rate-limit window (A33) |
 | `/pair` | Claims the token a host printed as a QR code and shows the same handshake (A23) |
+| `/connect` | The page an app sends the browser to when it connects to the account through MCP (A71), one light card that asks Allow or Cancel and sends the browser back to the app; signed out, the login card comes back to it with the app's query unchanged (§ "Connecting an app through MCP (A71)") |
 | `/sessions` | Every session across every device: one collapsible group per device, its active rows and then its own collapsed **Archive**, a search, a status filter, an agent filter and a device filter, and **New session** in a right-hand drawer; a right-click on a row offers **Rename** (A55) |
 | `/sessions/:deviceId/:sessionId` | The chat: sidebar, timeline, composer, status line; the title renames the session (A55) |
-| `/settings`, `/settings/<section>` | Settings (`docs/DESIGN.md` § "The Settings screen"), one page of sections, each at its own address: **General** (`general`: Reading — language, timeline detail, the task board (A62); While you're away — Notify me, "Resume after the limit resets", A35), **Voice** (`voice`: Dictation, the permission to send the audio to the gateway's speech service; polish and its model and strength; the voice assistant — A44, A65) and **Account** (`account`: the identity header — initials, name, `role · connection dot · host` — then Sign-in: Change password for every account but `admin`; then, under no caption, Users for the admin role and Sign out, which asks first). Wider than 760 px a nav of the sections sits beside the one on show, with the footer caption under it — the gateway and protocol versions — and `/settings` shows General; at 760 px and below `/settings` is the list of sections, which a section replaces, with a way back. An address that names no section leads to `/settings` |
+| `/settings`, `/settings/<section>` | Settings (`docs/DESIGN.md` § "The Settings screen"), one page of sections, each at its own address: **General** (`general`: Reading — language, timeline detail, the task board (A62); While you're away — Notify me, "Resume after the limit resets", A35), **Voice** (`voice`: Dictation, the permission to send the audio to the gateway's speech service; polish and its model and strength; the voice assistant — A44, A65), **Connected apps** (`connected-apps`, A71: only where the gateway serves the list — the apps connected through MCP and the access tokens, each with Disconnect, then Create access token) and **Account** (`account`: the identity header — initials, name, `role · connection dot · host` — then Sign-in: Change password for every account but `admin`; then, under no caption, Users for the admin role and Sign out, which asks first). Wider than 760 px a nav of the sections sits beside the one on show, with the footer caption under it — the gateway and protocol versions — and `/settings` shows General; at 760 px and below `/settings` is the list of sections, which a section replaces, with a way back. An address that names no section of the gateway leads to `/settings` |
 | `/users` | The admin's accounts screen: the registration switch, one row per account, Reset password / Disable / Delete, and **Add user** (A24). A member who types it lands on Sessions |
 
 ## Commands
@@ -27,7 +28,7 @@ cd web && npm ci
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Vite on 5173, proxying `/api` and `/ws` to `http://127.0.0.1:8787` |
-| `npm run dev:mock` | The same server plus the bundled mock gateway. Sign in as `admin` / `dev`, or as the member `alice` / `devdevdev`. `RC_MOCK_STT=batch` answers as a gateway whose speech backend transcribes the recording afterwards (`stt.streaming: false`, A57), so batch dictation can be watched |
+| `npm run dev:mock` | The same server plus the bundled mock gateway. Sign in as `admin` / `dev`, or as the member `alice` / `devdevdev`. `RC_MOCK_STT=batch` answers as a gateway whose speech backend transcribes the recording afterwards (`stt.streaming: false`, A57), so batch dictation can be watched. `RC_MOCK_MCP=off` answers as a gateway whose MCP connector is off (A71): its routes are 404 and Settings has no Connected apps |
 | `npm run mock` | Only the mock gateway, on 8787 |
 | `npm run build` | Typecheck, then build to `web/dist` |
 | `npm test` | Vitest |
@@ -159,6 +160,39 @@ a tab kept open across a restart of the mock never sees one go back. A socket wa
 asked for while subscribed to the session, until it unsubscribes, and turning the board off sends
 every watching socket `board.updated` with no board and `off`.
 
+The mock serves the MCP connector's web half (A71, `mock/connect.ts`) with no OAuth server behind
+it. It knows two apps: **Example Assistant**, `client_id`
+`https://assistant.example/oauth/client.json`, which shows as verified with the host
+`assistant.example`, and **Example Helper**, `client_id` `scd_example_helper`, which shows as
+unverified with the host `helper.example`. Besides their own `https` return addresses both accept
+`http://localhost/api/mock-client/callback` and `http://127.0.0.1/api/mock-client/callback` on any
+port (RFC 8252), and the mock answers that path itself with a plain page listing the parameters the
+app would have received, so the whole flow runs offline. `GET /api/connect/request` answers 400 for
+an unknown `client_id` or an unregistered `redirect_uri`, a `redirect` carrying `error`, `state` and
+`iss` for a wrong `response_type`, a missing `code_challenge`, a method other than `S256`, a scope
+other than `sidecode` or a foreign `resource`, and otherwise a ticket that lives 10 minutes, the
+app and the account (its username). `POST /api/connect/decision` honours a ticket once and only for
+its own account (400 otherwise), and Allow records the connection, replacing an earlier one for the
+same app. `GET /api/connected-apps` starts `admin` with both apps, the assistant last used two
+hours ago and the helper never, and an access token, "Research assistant", used yesterday; `alice`
+starts with none. Rows carry `kind` (`oauth` or `token`) and `expires_at` (a token's, 90 days after
+it was made; null otherwise), and a token's `host` is null. `POST /api/connected-apps/tokens
+{"name"}` answers 201 with the token (`sco_pat_` and 256 random bits) this once, 400 for a name
+outside 1 to 60 characters, and 409 "You can have at most 10 access tokens." for an eleventh live
+one; nothing checks a token, since the mock has no `/mcp`. `DELETE /api/connected-apps/{id}`
+answers 204 for the account's own and 404 otherwise, and deleting an account takes its
+connections. The Settings routes refuse in the gateway's usual envelope
+(`{"ok":false,"error":{"code","message"}}`), the connection page's in OAuth's
+(`{"error","error_description"}`). With `RC_MOCK_MCP=off` every one of these paths answers 404 in
+the usual envelope. To walk it, sign in and open (one line):
+
+```text
+http://localhost:5173/connect?response_type=code&client_id=https%3A%2F%2Fassistant.example%2Foauth%2Fclient.json&redirect_uri=http%3A%2F%2Flocalhost%3A5173%2Fapi%2Fmock-client%2Fcallback&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=demo&scope=sidecode
+```
+
+`client_id=scd_example_helper` shows the unverified app, and
+`client_id=https%3A%2F%2Funknown.example%2Fclient.json` the request that is not valid.
+
 ## Structure
 
 ```
@@ -168,7 +202,7 @@ src/
   stores/      zustand stores; timeline.ts is the pure event -> renderable-items reducer
   components/  buttons, modal, drawer, popover, context menu, tooltip, segmented control, status dots
   layout/      the signed-in shell, the mark, and the landing rule
-  features/    login, devices, sessions, chat, voice, live, consent, settings, users, account-menu
+  features/    login, devices, sessions, chat, voice, live, consent, settings, connect, connected-apps, users, account-menu
   push/        Web Push subscription and service worker registration
   styles/      tokens.css and base.css
 mock/          the mock gateway
@@ -644,6 +678,62 @@ of `tests/SettingsPage.test.tsx`, the named board in `tests/board-settings.test.
 line in `tests/AddDeviceModal.test.tsx` and the status's name in `tests/live/api.test.ts`. The suites about what dictation and polish do once
 allowed start from an account that agreed to both (`tests/voiceConsent.ts`).
 
+## Connecting an app through MCP (A71)
+
+An app such as an AI assistant connects to the account through the gateway's MCP connector, whose
+OAuth authorization endpoint is this app's `/connect` (`protocol/PROTOCOL.md`, the connector). The
+web owns two screens of it and says them in the words the contract freezes (M1–M34, M23 unused,
+`connect` and `connectedApps` in the string tables); the other apps have neither.
+
+- **`/connect`** (`features/connect/`) is a route of its own outside the app's shell. The
+  navigation that arrives from the app's site carries no session cookie (SameSite=Strict), but the
+  page's own requests do, so whether anyone is signed in is the answer to
+  `GET /api/connect/request` with the query exactly as it arrived: a 401 signs the tab out, and
+  the app takes the browser to the login card with `from`, which returns to `/connect` with the same
+  query after a sign-in or a registration. While the request is read the page shows the app's
+  spinner. A 400, or the 404 of a gateway whose connector is off, is M13 alone on the card. A
+  `redirect` (a refusal the gateway sends back to the app) is followed at once with
+  `window.location.assign`. A request is the card: the mark, M1 as the heading, M2, M3 only for an
+  unverified app, M4 over M5–M8 as a list, M9, M10, then Cancel (M12) and Allow (M11, primary), and
+  M24, which signs out and comes back through the login card. Nothing is focused for the person.
+  Allow and Cancel post `POST /api/connect/decision` and follow the `redirect` it answers; both
+  hold while it is out, a 400 or 404 (a ticket the gateway no longer honours) is M13, a 401 signs
+  out, and any other failure says the app's generic sentence and gives the buttons back. Only an
+  `http` or `https` address is ever followed (`leaveTo.ts`); any other is M13. The card is at most
+  460 px wide, breaks a long name, host or account anywhere, and its buttons wrap and grow with
+  large text.
+- **Settings › Connected apps** (`features/connected-apps/`, `stores/connectedApps.ts`) is a
+  section between Voice and Account, shown once `GET /api/connected-apps` has answered; a 404 hides
+  it, and its address then leads to `/settings`, while until the answer it waits rather than
+  leading away. Its title is M14, its sentence (and the narrow list's) M15. Each app is a row: its
+  name with an Unverified badge (M20) for an unverified one, then its host, M17 and M18 or M19, the
+  dates long and in the interface language, and Disconnect (M21), which asks with M22 in a
+  confirm whose title and button are M21; the row goes once the gateway answers 204, or 404 for an
+  app it no longer knew. No app is M16. Any other failure is the app's generic sentence with Retry.
+  The list is read each time Settings opens and forgotten at sign-out.
+- **Access tokens**, for an assistant that asks for a key instead of a sign-in page. An access
+  token's row (`kind: "token"`) has the Access token badge (M30) instead of Unverified and no host,
+  and says M17, M18 or M19, then when it expires (M31). Under the list, on a surface of its own,
+  **Create access token** (M25, with M26 as its sentence) opens a dialog (`CreateTokenDialog.tsx`):
+  M25 as its title, M26, the name (M27, 1–60 characters, focused), M4 over M5–M8
+  (`connect/Abilities.tsx`, the connection page's own list), M9 naming the typed name (an ellipsis
+  while it is empty), M10, then Cancel (M12) and Create (M28), which waits for a name.
+  `POST /api/connected-apps/tokens` answers with the token this once: the dialog then says M29 and
+  shows the token and the server URL (M32, the gateway's `public_origin`, or this page's origin
+  where it reports none, with `/mcp`), each whole with its own Copy (M33, which reads Copied for a
+  moment; the token's is focused), and Done (M34). The list is read again at once. A 409 (ten live
+  tokens) is said in the gateway's own sentence, anything else in the app's generic one, and the
+  form stays as it was. Copy and Done are `common`'s words, which read the same as M33 and M34.
+
+Tests: `tests/connect-page.test.tsx` (spinner, verified and unverified, M13, Allow, Cancel, a
+refusal sent back, only http and https, signed out and back with the same query, a 401 from the
+request, Use another account, 中文, the large-text rules), `tests/connected-apps.test.tsx` (hidden
+on 404, place in the nav, rows and dates in both languages, empty, failure and Retry, Disconnect and
+its confirm, sign-out, token rows, Create access token and its one-time view, Copy, the server URL,
+the limit of ten), `tests/connect-words.test.ts` (every M word in both languages) and
+`tests/mock-connect.test.ts`. Every other suite opens Settings on a gateway without the connector:
+`tests/setup.ts` mocks `fetchConnectedApps`, which `connected-apps.test.tsx` unmocks.
+
 ## No dictation language on the web (A44)
 
 The ruling is `docs/DESIGN.md` § "The control row" and the Voice row of § "The Settings screen";
@@ -818,9 +908,11 @@ conversation in front forgotten) and `tests/protocol-fixtures.test.ts` (the A47 
 ## Push and the service worker
 
 `public/sw.js` is registered in production builds only. It is network-first for navigations,
-cache-first for hashed assets under `/assets/`, and bypasses `/api`, `/ws`, `/install.sh` and
-`/dist/`. Only successful same-origin responses are cached, so a gateway error page never becomes
-the offline shell, and neither does the 404 for a hashed asset a deploy removed. A push payload carries only a device name and a reason; clicking the notification
+cache-first for hashed assets under `/assets/`, and bypasses `/api`, `/ws`, `/install.sh`,
+`/dist/` and the MCP connector's `/mcp`, `/oauth/` and `/.well-known/` (A71), which a person may
+open in the browser to check the address. `/connect` is one of the app's pages and is not bypassed.
+Only successful same-origin responses are cached, so a gateway error page never becomes the
+offline shell, and neither does the 404 for a hashed asset a deploy removed. A push payload carries only a device name and a reason; clicking the notification
 focuses an open tab or opens `/sessions/<device_id>/<session_id>`.
 
 The line the notification shows is `rc.title`, which the gateway writes in full; the worker's own

@@ -36,6 +36,7 @@ from ..security import (
     require_user,
     state_of,
 )
+from ..signins import revoke_sign_ins
 from ..state import GatewayState
 from ..users import UserRecord
 from ..views import user_record_view
@@ -194,7 +195,7 @@ async def _delete_account(state: GatewayState, account: UserRecord) -> None:
     await state.preference_store.remove_for_user(account.username)
     if state.board is not None:
         await state.board.forget_account(account.username)
-    await state.sessions.revoke_for_user(account.username)
+    await revoke_sign_ins(state, account.username)
     await state.users.delete(account.username)
     log.info("account deleted", username=account.username)
 
@@ -215,7 +216,7 @@ async def patch_registration(
 
 async def _lock_out(state: GatewayState, username: str) -> None:
     """Disabling takes effect now: every token is revoked and every device socket closes (§3.9)."""
-    await state.sessions.revoke_for_user(username)
+    await revoke_sign_ins(state, username)
     for record in await state.devices.list_for_user(username):
         await state.hub.disconnect_device(
             record.device_id, reason="account disabled", code=CLOSE_FORBIDDEN

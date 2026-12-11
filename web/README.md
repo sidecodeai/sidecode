@@ -37,6 +37,12 @@ approval and the question drives the turn to completion. `POST /api/devices/pair
 pairing that walks `waiting → enrolled → online → agents` over about six seconds, and the STT
 socket returns scripted partials and a final transcript. `RC_MOCK_STT=batch` makes it a gateway
 whose speech backend transcribes afterwards (`stt.streaming: false`), which sends no partials.
+The MCP connector's web half (A71) is mocked too (`mock/connect.ts`): `/connect` asks about the
+verified "Example Assistant" or the unverified "Example Helper", Allow returns to
+`/api/mock-client/callback`, which shows what the app received, and Settings › Connected apps
+lists the admin's two apps and one access token and makes new tokens; `RC_MOCK_MCP=off` answers as
+a gateway with the connector off.
+`docs/WEB.md` § "The mock gateway" has the address to open.
 
 The mock and the tests share `mock/fixtures.ts`, so a fixture change shows up in both.
 
@@ -61,6 +67,8 @@ src/
     voice/        Mic capture, 16 kHz PCM16 conversion, live transcription panel
     live/         Voice assistant: the entry, the panel, the call and its saved history
     settings/     Account, web push, voice, about
+    connect/      `/connect`, where an app asks to connect to the account through MCP (A71)
+    connected-apps/ Settings' Connected apps section and Disconnect (A71)
   push/           Web Push subscription and service worker registration
   styles/         tokens.css (design tokens) and base.css
 mock/             Mock gateway, fixtures, scripted turn

@@ -26,6 +26,8 @@ interface Worker {
   /** A47: every notification one push showed, which may be none. */
   deliver: (payload: unknown) => Promise<Notification[]>;
   click: (rc: Record<string, unknown>) => Promise<{ navigated: string[]; opened: string[] }>;
+  /** Whether the worker answers a GET for `url` itself, rather than leaving it to the network. */
+  answers: (url: string, mode: string) => boolean;
 }
 
 /** A47: the worker's own `navigator`, with or without the Badging API. */
@@ -73,10 +75,15 @@ function load(navigator?: BadgeNavigator): Worker {
     },
   };
 
-  // `caches` is only reached from the fetch and install handlers, which this
-  // suite does not drive; the stub is there so evaluation does not need it.
-  const caches = { open: () => Promise.resolve({}), keys: () => Promise.resolve([]) };
-  new Function('self', 'caches', SOURCE)(self, caches);
+  // `caches` and `fetch` are reached from the fetch handler, which this suite
+  // drives only to see whether it answers; nothing is ever stored.
+  const caches = {
+    open: () => Promise.resolve({ put: () => Promise.resolve() }),
+    keys: () => Promise.resolve([]),
+    match: () => Promise.resolve(undefined),
+  };
+  const network = () => Promise.resolve(new Response(''));
+  new Function('self', 'caches', 'fetch', SOURCE)(self, caches, network);
 
   const fire = async (type: string, event: Record<string, unknown>): Promise<void> => {
     const handler = listeners.get(type);
@@ -105,6 +112,18 @@ function load(navigator?: BadgeNavigator): Worker {
         notification: { close: vi.fn(), data: { rc } },
       });
       return { navigated, opened };
+    },
+    answers: (url, mode) => {
+      const handler = listeners.get('fetch');
+      if (!handler) throw new Error('sw.js registered no fetch handler');
+      let answered = false;
+      handler({
+        request: { method: 'GET', url, mode },
+        respondWith: () => {
+          answered = true;
+        },
+      });
+      return answered;
     },
   };
 }
@@ -242,5 +261,28 @@ describe('the deep link a notification opens', () => {
   it('falls back to the session list when the payload names none', async () => {
     const result = await worker.click({ kind: 'resumed' });
     expect(result.navigated).toEqual(['/sessions']);
+  });
+});
+
+describe('what the service worker leaves to the network', () => {
+  const at = (path: string) => `https://rc.example.com${path}`;
+
+  it('leaves the MCP connector and its discovery documents to the network, opened like a page or fetched (A71)', () => {
+    for (const mode of ['navigate', 'cors']) {
+      for (const path of [
+        '/mcp',
+        '/oauth/token',
+        '/oauth/register',
+        '/.well-known/oauth-authorization-server',
+        '/.well-known/oauth-protected-resource/mcp',
+      ]) {
+        expect(worker.answers(at(path), mode), path).toBe(false);
+      }
+    }
+  });
+
+  it('still answers for the site’s own pages, the connection page included', () => {
+    expect(worker.answers(at('/connect?response_type=code'), 'navigate')).toBe(true);
+    expect(worker.answers(at('/'), 'navigate')).toBe(true);
   });
 });
