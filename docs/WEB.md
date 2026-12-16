@@ -2006,6 +2006,25 @@ with a menu draws a More button (`SidebarItem.tsx`) that opens the row's context
 sidebar is not drawn, folded or not, the chat runs full width with a back button, and the composer
 sticks above the keyboard.
 
+**Narrow windows and large text.** A dialog's footer (`.modal-foot`, `components/overlay.css`)
+puts its buttons on more lines when they do not fit, and a label too long for the width wraps
+inside its button, which grows to hold it; its least height is the button's usual one, so where
+there is room nothing changes. The top bar's tabs give way first: each label (`.tab-label`) is cut
+short with an ellipsis, and `.topbar-right` keeps its own width, so the account button is never
+covered and the page never scrolls sideways. A page's head (`.page-head`, `layout/layout.css`) gives
+its title the room the actions leave, and only when not even the title's longest word fits beside
+them do the actions go under it, a button's label wrapping inside it — so at the usual sizes no
+page's head moves, and with large text Add device or New session never widens the page. On the
+Sessions page every toolbar control may be narrower than its content, so the search field stays
+inside the page. A session row's height (`--row-h-three`), like a device row's, is a floor: with
+large text its lines wrap onto lines of their own and the row grows to hold them, as does the agent
+chip in it. A device's name in its row is drawn in full, never cut short: it wraps at its spaces
+and after "-", "_" and "." (`components/BreakableName.tsx` puts a `<wbr>` there, which adds no
+text, so the name is read and named as it came), and inside a word only where that word alone is
+wider than the line. The conversation header's title takes up to two lines, then ends in an
+ellipsis, at every size (`.chat-title-text` inside the Rename button), while its chips and Stop keep
+their own width and grow from their 28 px (`tests/large-text.test.tsx`).
+
 ## Known gaps
 
 - Real Web Push delivery, speech to text and attachments have not been exercised in a browser

@@ -35,14 +35,25 @@
   flex: 1;
 }
 
+/*
+ * The title takes up to two lines and then ends in an ellipsis, at every size,
+ * so large text shows more of it without pushing the header's controls out: they
+ * keep their own width beside it (`.chat-header-actions`).
+ */
+.chat-heading h1,
+.chat-title-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 .chat-heading h1 {
   font-size: var(--fs-17);
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: -0.015em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /*
@@ -50,9 +61,10 @@
  * as the title and nothing else until the pointer or the keyboard is on it; the
  * wash is pulled out into the margin by the padding it adds, so the letters
  * stay where they were over the path beneath. The heading then stops clipping,
- * and the button truncates its own text.
+ * and the button's text (`.chat-title-text`) takes the two lines itself.
  */
 .chat-heading h1.chat-title-editable {
+  display: block;
   overflow: visible;
 }
 
@@ -67,9 +79,6 @@
   background: transparent;
   letter-spacing: inherit;
   text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   transition: background var(--dur-fast) var(--ease);
 }
 
@@ -171,6 +180,18 @@
   align-items: center;
   gap: var(--sp-2);
   flex: none;
+}
+
+/*
+ * The chips and Stop grow with their text from their usual height, so large
+ * text never spills out of them; a line of text at the usual sizes is shorter
+ * than the chip, so nothing changes there.
+ */
+.chat-header-actions .pill,
+.chat-header-actions .btn.small {
+  height: auto;
+  min-height: 28px;
+  padding-block: 2px;
 }
 
 .usage-chip {

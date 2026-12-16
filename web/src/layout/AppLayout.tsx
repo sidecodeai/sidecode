@@ -38,7 +38,7 @@ export function AppLayout() {
                 to={tab.to}
                 className={({ isActive }) => cx('tab', isActive && 'active')}
               >
-                {tab.label}
+                <span className="tab-label">{tab.label}</span>
               </NavLink>
             ))}
           </nav>

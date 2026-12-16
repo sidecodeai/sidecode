@@ -67,7 +67,7 @@ export function ChatHeader({
               aria-haspopup="dialog"
               onClick={() => setRenaming(session)}
             >
-              {sessionTitle(session)}
+              <span className="chat-title-text">{sessionTitle(session)}</span>
             </button>
           ) : (
             sessionTitle(session)

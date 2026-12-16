@@ -38,15 +38,22 @@
   flex: none;
 }
 
+/*
+ * The tabs give way before anything else in the bar: with too little room — a
+ * narrow window, large text — each label is cut short with an ellipsis rather
+ * than running under the account button or widening the page.
+ */
 .tabs {
   display: flex;
   align-items: center;
   gap: 2px;
+  min-width: 0;
 }
 
 .tab {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
   height: 30px;
   padding: 0 var(--sp-3);
   border-radius: var(--r-pill);
@@ -67,7 +74,15 @@
   font-weight: 500;
 }
 
+.tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .topbar-right {
+  flex: none;
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -111,12 +126,33 @@
   padding: var(--sp-8) var(--sp-6) var(--sp-10);
 }
 
+/*
+ * A page's title, then its actions. The title takes the room the actions leave,
+ * and only when not even its longest word fits beside them — large text on a
+ * narrow screen — do the actions go under it, a button's label wrapping inside
+ * it from its usual height, so nothing reaches past the page's edge. Where the
+ * longest word fits, which is every page at the usual sizes, nothing moves.
+ */
 .page-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--sp-4);
   margin-bottom: var(--sp-6);
+}
+
+.page-head > :first-child {
+  flex: 1 1 0;
+}
+
+.page-head > .btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding-block: var(--sp-1);
+  white-space: normal;
+  text-align: center;
 }
 
 .page-head h1 {

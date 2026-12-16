@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LaptopMinimal, MoreHorizontal } from 'lucide-react';
 import { Link } from 'react-router';
 import { AgentLogo } from '../../components/AgentLogo';
+import { BreakableName } from '../../components/BreakableName';
 import { Popover } from '../../components/Popover';
 import { OnlineDot } from '../../components/StatusDot';
 import { cx } from '../../lib/cx';
@@ -101,11 +102,11 @@ export function DeviceRow({
               nothing, so the row does not change shape between the two. */}
           {terminal ? (
             <Link className="device-open" to={`/devices/${device.device_id}/terminal`}>
-              {device.name}
+              <BreakableName name={device.name} />
             </Link>
           ) : (
             <button type="button" className="device-open" onClick={refuse}>
-              {device.name}
+              <BreakableName name={device.name} />
             </button>
           )}
         </div>

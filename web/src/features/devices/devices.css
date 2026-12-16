@@ -67,14 +67,15 @@
   min-width: 0;
 }
 
+/* The name in full: it wraps at its spaces and after "-", "_" and "." (the
+   <wbr> of `BreakableName`), and inside a word only where that word alone is
+   wider than the line. */
 .device-name {
   font-size: var(--fs-15);
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: -0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: break-word;
 }
 
 .device-meta {

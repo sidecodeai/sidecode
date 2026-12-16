@@ -506,11 +506,12 @@ span.agent-logo {
 /* Which agent a session runs. One quiet tint for every agent, no border, one
    per row: the logo and the name are what tell them apart, never a colour per
    vendor. */
+/* A floor rather than a fixed height, so large text stays inside the chip. */
 .agent-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 18px;
+  min-height: 18px;
   padding: 0 7px;
   border-radius: var(--r-pill);
   background: var(--surface-muted);

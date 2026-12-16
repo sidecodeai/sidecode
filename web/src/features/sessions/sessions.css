@@ -6,6 +6,15 @@
 }
 
 /*
+ * Each control may be narrower than its content, so a search field whose input
+ * is wide with large text stays inside the page (at 640 px and below it is the
+ * toolbar's whole first line, never more).
+ */
+.sessions-toolbar > * {
+  min-width: 0;
+}
+
+/*
  * What the dot colours mean, said once under the toolbar and nowhere else
  * (docs/DESIGN.md § "A legend, once, and quiet"): a caption line in the
  * secondary ink, no box, no border and no title, with the dots at the size the
@@ -71,12 +80,17 @@
   padding: 0;
 }
 
-/* Rows are parted by their own fixed height, never by a rule between them. */
+/*
+ * Rows are parted by their own height, never by a rule between them. It is a
+ * floor rather than a fixed height: with large text the three lines take more
+ * room, and the row grows to hold them instead of letting them run into the
+ * next row. Where they fit, every row is the height it always was.
+ */
 .session-row {
   position: relative;
   display: flex;
   align-items: center;
-  height: var(--row-h-three);
+  min-height: var(--row-h-three);
   /* The gutter the close action sits in, reserved by every row. */
   padding-right: 40px;
   transition: background var(--dur-fast) var(--ease);
@@ -94,7 +108,8 @@
   flex-direction: column;
   justify-content: center;
   gap: 3px;
-  padding: 0 var(--sp-5);
+  /* Only a row grown past its floor reaches this padding. */
+  padding: var(--sp-2) var(--sp-5);
   border: none;
   background: transparent;
   text-align: left;
@@ -105,17 +120,21 @@
 
 /* A line of the row: what it starts with at the leading edge, what it ends
    with at the trailing edge, and the leading part is what gives way. The
-   title's line is also where a red dot is placed from. */
+   title's line is also where a red dot is placed from. What still does not
+   fit — large text — goes on to a line of its own rather than past the row. */
 .session-line {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-3);
+  gap: 3px var(--sp-3);
   min-width: 0;
 }
 
+/* The title takes whatever its line leaves, so it is never what wraps. */
 .session-title {
+  flex: 1 1 0;
   font-size: var(--fs-15);
   font-weight: 600;
   line-height: 1.4;
@@ -461,12 +480,12 @@
   }
 
   .search-field {
-    max-width: none;
+    max-width: 100%;
     flex-basis: 100%;
   }
 
   .session-open {
-    padding: 0 var(--sp-4);
+    padding: var(--sp-2) var(--sp-4);
     --unseen-reach: calc(var(--sp-4) / 2);
   }
 

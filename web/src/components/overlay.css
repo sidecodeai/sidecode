@@ -63,11 +63,35 @@
 
 .modal-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
   padding: var(--sp-4) var(--sp-6);
   border-top: 1px solid var(--line);
+}
+
+/*
+ * A footer that runs out of room — a narrow window, large text — puts its
+ * buttons on more lines, and a label too long for the width wraps inside its
+ * button, which grows to hold it. Where there is room nothing of this shows: a
+ * one-line label is shorter than the button's own height.
+ */
+.modal-foot .btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding-block: var(--sp-1);
+  white-space: normal;
+  text-align: center;
+}
+
+.modal-foot .btn.small {
+  min-height: 28px;
+}
+
+.modal-foot .btn.block {
+  min-height: 44px;
 }
 
 .drawer-overlay {
