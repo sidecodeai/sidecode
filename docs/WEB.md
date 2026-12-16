@@ -1540,7 +1540,10 @@ dialog in the terminal, and as a card here (A20). Either can answer it and the f
 card is answerable on a `shared` session exactly as on a driven one, and a question the terminal
 answered first resolves with `by: "terminal"`, which the card reads as "Answered in the terminal" —
 the same wording an approval answered there uses. A resolved card shows what was answered: the
-options that were picked, and the free text that was typed, unless the question was `secret`.
+options that were picked, and the free text that was typed, unless the question was `secret`. An
+answer that arrives after the question ended is refused with `not_found`; it puts up no banner,
+since the card already says how the question ended, while every other refusal of an answer is
+reported as before (`tests/answer-refused.test.tsx`).
 
 ### A held message is a queue entry
 

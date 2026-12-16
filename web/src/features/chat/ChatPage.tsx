@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { errorText, queueRemoveText, refusalText } from '../../lib/errors';
 import { rpc } from '../../lib/gateway';
+import { RequestError } from '../../lib/ws';
 import { strings } from '../../strings';
 import { useChat } from '../../stores/chat';
 import { commandsOf, useCommands } from '../../stores/commands';
@@ -234,7 +235,12 @@ export function ChatPage() {
       try {
         await answerQuestion(key, requestId, answers);
       } catch (err) {
-        setActionError(errorText(err, strings.errors.answerFailed));
+        // `not_found` is a question that ended before the answer reached it,
+        // answered in the terminal or another app; its card says how, so the
+        // banner says nothing.
+        if (!(err instanceof RequestError && err.code === 'not_found')) {
+          setActionError(errorText(err, strings.errors.answerFailed));
+        }
         throw err;
       }
     },
