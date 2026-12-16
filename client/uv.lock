@@ -838,7 +838,7 @@ wheels = [
 
 [[package]]
 name = "rc-client"
-version = "1.22.2"
+version = "1.23.0"
 source = { editable = "." }
 dependencies = [
     { name = "claude-agent-sdk" },
