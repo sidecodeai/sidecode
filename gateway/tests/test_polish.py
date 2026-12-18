@@ -188,6 +188,10 @@ def mock_client(handler: Any) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 
+#: JSON answers to ``/models`` that are no model index.
+NO_INDEX_BODIES: list[Any] = [{"object": "list"}, {"data": None}, {"data": {"id": "x"}}, "x"]
+
+
 def listing_of(*ids: str) -> httpx.Response:
     return httpx.Response(200, json={"data": [{"id": item} for item in ids]})
 
@@ -295,8 +299,8 @@ async def test_a_failed_fetch_with_no_earlier_list_raises() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("body", [{"object": "list"}, {"data": None}, {"data": {"id": "x"}}, "x"])
-async def test_a_body_that_is_no_model_index_is_a_failure(body: Any) -> None:
+@pytest.mark.parametrize("body", NO_INDEX_BODIES)
+async def test_a_body_that_is_no_model_index_is_a_failure_without_an_allowlist(body: Any) -> None:
     clock = [0.0]
 
     def no_index() -> httpx.Response:
@@ -351,6 +355,16 @@ async def test_the_allowlist_filters_orders_and_stands_in_for_a_missing_index() 
             return httpx.Response(code)
 
         async with mock_client(no_index) as http:
+            served = await PolishClient(config, http).models()
+        assert [item.id for item in served] == ["gpt-4.1", "gpt-4.1-mini"]
+
+    # So does a provider that answers with something other than a model index.
+    for body in NO_INDEX_BODIES:
+
+        def other_body(request: httpx.Request, answer: Any = body) -> httpx.Response:
+            return httpx.Response(200, json=answer)
+
+        async with mock_client(other_body) as http:
             served = await PolishClient(config, http).models()
         assert [item.id for item in served] == ["gpt-4.1", "gpt-4.1-mini"]
 

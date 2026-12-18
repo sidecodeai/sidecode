@@ -162,7 +162,14 @@ class PolishClient:
         if response.status_code in _NO_MODELS_STATUSES and self.config.models:
             # A provider with no model index is usable as long as the operator named the models.
             return list(self.config.models)
-        return _model_ids(_decoded(response))
+        ids = _model_ids(_decoded(response))
+        if ids is not None:
+            return ids
+        if self.config.models:
+            # So is one that answers with something other than a model index.
+            return list(self.config.models)
+        log.warning("polish provider returned no model index")
+        raise PolishError("the polish provider returned no model index")
 
     def _allowed(self, ids: Sequence[str]) -> list[PolishModel]:
         """Filter and order by ``POLISH_MODELS``; an empty result falls back to the allowlist."""
@@ -198,12 +205,11 @@ def _decoded(response: httpx.Response) -> Any:
         raise PolishError("the polish provider returned a non-JSON body") from exc
 
 
-def _model_ids(payload: Any) -> list[str]:
-    """Read ``data[].id`` out of an OpenAI-compatible model index; any other body is a failure."""
+def _model_ids(payload: Any) -> list[str] | None:
+    """Read ``data[].id`` out of an OpenAI-compatible model index; ``None`` for any other body."""
     data = payload.get("data") if isinstance(payload, dict) else payload
     if not isinstance(data, list):
-        log.warning("polish provider returned no model index")
-        raise PolishError("the polish provider returned no model index")
+        return None
     ids: list[str] = []
     for item in data:
         identifier = item.get("id") if isinstance(item, dict) else None

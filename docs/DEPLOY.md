@@ -136,7 +136,7 @@ names the missing one.
 | `STT_MODEL` | `gpt-transcribe` | Model name the backend expects. The default is OpenAI's model for recorded speech; set it for any other backend |
 | `POLISH_BASE_URL` | empty | OpenAI-compatible base URL for dictation polish (A29); the gateway calls `{POLISH_BASE_URL}/models` and `{POLISH_BASE_URL}/chat/completions`. Empty leaves the feature off and the apps show the setting disabled |
 | `POLISH_API_KEY` | empty | Bearer token for that provider. Both this and the base URL are needed to enable polish |
-| `POLISH_MODELS` | empty | Optional comma-separated allowlist of model ids: it narrows and orders the list the apps offer, stands in for a provider that serves no `/models`, and makes `POST /api/polish` refuse any other model with `400` |
+| `POLISH_MODELS` | empty | Optional comma-separated allowlist of model ids: it narrows and orders the list the apps offer, stands in for a provider that serves no `/models` or answers it with no model list, and makes `POST /api/polish` refuse any other model with `400` |
 | `POLISH_TIMEOUT_SECONDS` | `20` | How long one polish request may take before the gateway answers `502` |
 | `BOARD_MODEL` | empty | The model task boards are made by (A62), on the polish provider above; with the provider and this set, `GET /api/config` reports `board.enabled: true`. Empty leaves the feature off |
 | `LIVE_ASSISTANT_ENABLED` | `false` | Switches on the experimental voice assistant, which also needs `LIVE_OPENAI_API_KEY`, and `LIVE_ALLOWED_USERS` to name who may use it; these and the other `LIVE_*` settings are described under [Voice assistant](#voice-assistant-experimental) |
@@ -499,7 +499,7 @@ provider that is down or slow answers the app with `502`, and the dictation stay
 more than thirty polish requests a minute from one address answer `429`.
 The gateway asks the provider for its model list each time an app's Settings asks for it (requests
 a few seconds apart share one fetch), so a model you add upstream is offered the next time Settings
-opens; while the provider fails or answers with no model list, the apps get the last list it gave.
+opens; while the provider fails, the apps get the last list it gave.
 Only polish and the task board below use this key: the gateway still runs no agent and holds no
 agent credential.
 
