@@ -121,15 +121,16 @@
   position: relative;
 }
 
-/* Rows are parted by their own fixed height, never by a rule between them.
-   The leading padding is the gutter a red dot sits in (A47), kept by every
-   row so the dot moves nothing when it comes or goes. */
+/* Rows are parted by their own height, never by a rule between them. The
+   height is a floor, not a clip: larger text makes a row taller rather than
+   run into the next one. The leading padding is the gutter a red dot sits in
+   (A47), kept by every row so the dot moves nothing when it comes or goes. */
 .sidebar-item {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   width: 100%;
-  height: 48px;
+  min-height: 48px;
   padding: 0 var(--sp-2) 0 var(--sp-5);
   border: none;
   border-radius: 10px;

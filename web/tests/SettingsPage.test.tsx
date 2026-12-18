@@ -758,6 +758,24 @@ describe('settings: the footer caption', () => {
     expect(narrow).toMatch(/\.settings-versions \{\s*justify-content: center;/);
   });
 
+  // Large text on a phone once left a centred line starting on "·Protocol v1".
+  it('stacks the versions without a dot where a narrow caption is too narrow for its row', () => {
+    const css = readFileSync(resolve('src/features/settings/settings.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const narrow = css.slice(css.indexOf('@media (max-width: 760px)'), css.indexOf('@container'));
+    const query = css.slice(css.indexOf('@container'), css.indexOf('@media (max-width: 640px)'));
+
+    // The narrow caption is the query's container, so the query's em is the caption's own type.
+    expect(narrow).toMatch(/\.settings-foot \{\s*container: settings-foot \/ inline-size;/);
+    // It takes the column's width rather than its own, which the container's size may not depend on.
+    expect(narrow).toMatch(/\.settings-foot \{[^}]*align-self: stretch;/);
+    expect(css).toMatch(/\.settings-foot \{[^}]*font-size: var\(--fs-12\);/);
+    expect(query).toMatch(/^@container settings-foot \(max-width: 23em\) \{/);
+    expect(query).toMatch(/\.settings-versions \{\s*flex-direction: column;\s*align-items: center;/);
+    expect(query).toMatch(/\.settings-versions-part \+ \.settings-versions-part::before \{\s*display: none;/);
+    // It comes after the narrow rules it overrides.
+    expect(css.indexOf('@container')).toBeGreaterThan(css.indexOf('@media (max-width: 760px)'));
+  });
+
   it('carries the versions alone, and no links', () => {
     renderSettings('/settings');
 

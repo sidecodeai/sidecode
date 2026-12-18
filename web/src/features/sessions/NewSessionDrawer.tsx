@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { AgentLogo } from '../../components/AgentLogo';
 import { Button } from '../../components/Button';
@@ -16,6 +16,7 @@ import type { AgentInfo, Choice, Device } from '../../protocol/types';
 import type { SessionOptions } from '../chat/sessionOptions';
 import { DirectoryPicker } from './DirectoryPicker';
 import { useDirectoryProbe, type DirStatus } from './useDirectoryProbe';
+import { useEndInView } from './useEndInView';
 
 /** The row id the picker uses for "no tier", which the wire spells as null. */
 const STANDARD_SPEED = 'standard';
@@ -113,6 +114,8 @@ function NewSessionForm({ devices, presetDeviceId, onClose }: FormProps) {
   }, [deviceId]);
 
   const probe = useDirectoryProbe(deviceId, cwd);
+  const pathRef = useRef<HTMLInputElement>(null);
+  useEndInView(pathRef, cwd);
   const canWorktree = agent?.capabilities.includes('worktree') ?? false;
   const canStart =
     !busy && device !== null && agent !== null && agent.available && cwd.trim().length > 0;
@@ -321,9 +324,13 @@ function NewSessionForm({ devices, presetDeviceId, onClose }: FormProps) {
             {strings.newSession.browse}
           </button>
         </div>
-        <div className="dir-field">
+        {/* One field, drawn around the path and whether it exists: the status
+            takes its own room at the trailing edge, and a click anywhere on
+            the field is the path's. */}
+        <label className="field dir-field">
           <input
-            className="field mono"
+            ref={pathRef}
+            className="mono"
             value={cwd}
             spellCheck={false}
             aria-label={strings.newSession.workingDirectory}
@@ -333,7 +340,7 @@ function NewSessionForm({ devices, presetDeviceId, onClose }: FormProps) {
             }}
           />
           <span className={`dir-status ${probe.status}`}>{dirStatusLabel(probe.status)}</span>
-        </div>
+        </label>
         {recent.length > 0 ? (
           <ul className="recent-list">
             {recent.slice(0, 4).map((entry) => (

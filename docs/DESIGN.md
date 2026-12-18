@@ -31,7 +31,10 @@ drive the same four progress steps.
 **New session.** A right-hand drawer on the web, a sheet on iOS. Fields in the order you decide
 them: device (with its latency), agent as a segmented control showing the detected version and
 default model, working directory with recent paths and a browser, and git status with an "Isolate in
-worktree" toggle. One primary button, "Start session". **The browser can make a folder**
+worktree" toggle. On the web the working directory's field says whether the path exists at its
+trailing edge, beside the path and never over it (under it where the field is too narrow for both,
+as with large text), and shows the path's end, the folder it names, whenever it is not being
+edited. One primary button, "Start session". **The browser can make a folder**
 (A37): starting a project used to need a terminal first, because the picker
 could only choose what existed. Wherever the picker shows a listing it offers **New folder**; it
 asks for one name, makes exactly that directory inside the one on screen, then stands in the new,
@@ -326,7 +329,8 @@ names no section of this gateway leads to `/settings`.
 **On a wide screen** (wider than 760 px, the top bar's own breakpoint) the page is two columns: a
 nav of about 200 px — each section a glyph and its name, tinted under the pointer, the one on
 show tinted a step more and marked current — that stays in view while the section scrolls, and the
-section in a column of up to 680 px. `/settings` shows General, marked current. The nav says which
+section in a column of up to 680 px. On the web the nav widens with larger text, so its names never
+run into the section. `/settings` shows General, marked current. The nav says which
 section is on show, so the section's title is kept for assistive technology alone. Under the nav,
 the **footer caption** in the tertiary ink: the versions line. It breaks only between its parts,
 `Gateway 1.5.0` and `Protocol v1`, each kept whole, and no line starts or ends on the dot between
@@ -334,7 +338,9 @@ them.
 
 **On a narrow screen** there is no room for both, so `/settings` is the list of sections: the
 identity header as a row on its own surface, leading to Account, then a row per section — its
-glyph, its name, one sentence, and a chevron — then the footer caption, centred. A section stands
+glyph, its name, one sentence, and a chevron — then the footer caption, centred, the versions in
+one row. A caption too narrow for that row (large text on a phone) puts the versions one under
+another with no dot, so no line starts or ends on a dot. A section stands
 alone: "‹ Settings" back to the list and the section's title take the page heading's place, with no
 nav and no caption. On the web, which of the two shapes a screen gets is the stylesheet's alone, and
 nothing measures the window.
@@ -681,7 +687,8 @@ The app is one canvas, not a stack of boxes. These rules hold on every screen in
   no border, and at most a very soft shadow. Never a border *and* a shadow *and* a divider on the
   same element.
 - **Lists, not tables.** Device and session rows are list rows: no column rules, no header row, and
-  no hairlines between rows. Every row has the same fixed height, so spacing alone separates them,
+  no hairlines between rows. Every row has the same height, a floor that larger text raises rather
+  than a clip, so spacing alone separates them,
   and the pointer resting on a row tints it one step off the surface (`--hover`, below); the selected
   row holds a slightly stronger tint. Settings rows follow the same rule (§ "The Settings screen");
   a hairline is a bar's edge, never a line between two rows.

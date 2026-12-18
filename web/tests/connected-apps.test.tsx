@@ -281,6 +281,20 @@ describe('a row with large text', () => {
     expect(rule('.connected-apps-copy-value')).toMatch(/overflow-wrap: anywhere/);
     expect(rule('.connected-apps-copy .btn.small')).toMatch(/white-space: normal/);
   });
+
+  // A wrapped date line once started on a "·" that hung left of the text.
+  it('starts and ends no wrapped line on a dot: each dot is in the gap before its part, and clipped at a line’s edge', () => {
+    expect(rule('.connected-apps-facts')).toMatch(/flex-wrap: wrap/);
+    expect(rule('.connected-apps-facts')).toMatch(/overflow: hidden/);
+    const dot = rule('.connected-apps-facts > span + span::before');
+    expect(dot).toMatch(/content: '·'/);
+    expect(dot).toMatch(/position: absolute/);
+    // Half the gap back from the part, so it takes no room at the end of a line.
+    expect(dot).toMatch(/left: calc\(var\(--sp-3\) \/ -2\)/);
+    expect(rule('.connected-apps-facts')).toMatch(/column-gap: var\(--sp-3\)/);
+    // A word wider than the line breaks inside rather than run under the clip.
+    expect(rule('.connected-apps-facts > span')).toMatch(/overflow-wrap: anywhere/);
+  });
 });
 
 /** Access tokens, for assistants that take a key instead of a sign-in page. */

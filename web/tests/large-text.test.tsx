@@ -60,6 +60,8 @@ const layout = stylesheet('layout', 'layout.css');
 const sessions = stylesheet('features', 'sessions', 'sessions.css');
 const devicesCss = stylesheet('features', 'devices', 'devices.css');
 const chat = stylesheet('features', 'chat', 'chat.css');
+const sidebar = stylesheet('features', 'chat', 'sidebar.css');
+const settingsCss = stylesheet('features', 'settings', 'settings.css');
 const tokens = stylesheet('styles', 'tokens.css');
 
 /** A token's value in px, from `tokens.css`. */
@@ -341,5 +343,53 @@ describe('the conversation header', () => {
     expect(grows.height).toBe('auto');
     expect(grows['min-height']).toBe(rule(ui, '.pill').height);
     expect(grows['min-height']).toBe(rule(ui, '.btn.small').height);
+  });
+});
+
+// With the --fs-* tokens doubled at 1440x900, the sidebar's rows ran into one another and a device
+// name widened the list into a sideways scroll, and "Connected apps" ran out of the Settings nav
+// into the section.
+describe('a sidebar row', () => {
+  it('has a floor rather than a height', () => {
+    const item = rule(sidebar, '.sidebar-item');
+    expect(item.height).toBeUndefined();
+    expect(item['min-height']).toBe('48px');
+  });
+
+  it('is the height it always was where its two lines fit', () => {
+    const title = px('--fs-14') * Number(rule(sidebar, '.sidebar-title')['line-height']);
+    const sub = px('--fs-12') * Number(rule(sidebar, '.sidebar-sub')['line-height']);
+    const gap = Number.parseFloat(rule(sidebar, '.sidebar-item-text').gap ?? '');
+    expect(title + gap + sub).toBeLessThanOrEqual(Number.parseFloat(rule(sidebar, '.sidebar-item')['min-height'] ?? ''));
+  });
+});
+
+describe("a device group's header", () => {
+  it('is never wider than its list, and cuts the name short with an ellipsis', () => {
+    expect(rule(ui, '.group-head')['max-width']).toBe('100%');
+    expect(rule(ui, '.device-head-name')).toMatchObject({
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+      'white-space': 'nowrap',
+    });
+  });
+});
+
+describe('the Settings nav', () => {
+  const navWidth = () => rule(settingsCss, '.settings')['--settings-nav-w'];
+
+  it('is the column beside the section', () => {
+    expect(rule(settingsCss, '.settings-layout')['grid-template-columns']).toBe(
+      'var(--settings-nav-w) minmax(0, var(--settings-content-max))',
+    );
+  });
+
+  it('widens with the text size and is 200 px at the app\'s own', () => {
+    const found = /^max\((\d+)px, calc\(var\(--fs-14\) \* (\d+(?:\.\d+)?)\)\)$/.exec(navWidth() ?? '');
+    expect(found, navWidth()).not.toBeNull();
+    const [floor, perPx] = [Number(found?.[1]), Number(found?.[2])];
+    expect(floor).toBe(200);
+    expect(px('--fs-14') * perPx).toBeLessThanOrEqual(floor);
+    expect(2 * px('--fs-14') * perPx).toBeGreaterThan(floor);
   });
 });

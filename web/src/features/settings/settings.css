@@ -11,8 +11,10 @@
  */
 
 .settings {
-  /* The nav column, the section's column and the space between them. */
-  --settings-nav-w: 200px;
+  /* The nav column, the section's column and the space between them. The nav
+     is 200 px at the app's own text size and widens with larger text, so its
+     names stay inside it rather than run into the section. */
+  --settings-nav-w: max(200px, calc(var(--fs-14) * 12));
   --settings-content-max: 680px;
   --settings-gap: var(--sp-8);
   /* How far under the top bar the nav stays while the section scrolls. */
@@ -310,15 +312,20 @@
     display: none;
   }
 
+  /* The caption takes the column's width, which its query measures, and
+     centres its lines in it. */
   .settings-foot {
+    container: settings-foot / inline-size;
     position: static;
+    align-self: stretch;
     align-items: center;
     margin-top: 0;
     padding: 0;
     text-align: center;
   }
 
-  /* Here the caption has the page's width: the versions make one centred row. */
+  /* Here the caption has the page's width: the versions make one centred row,
+     where the row fits (below). */
   .settings-versions {
     justify-content: center;
   }
@@ -379,6 +386,22 @@
     font-weight: 600;
     letter-spacing: -0.02em;
     line-height: 1.25;
+  }
+}
+
+/* A caption narrower than its row, as with large text on a phone, sets the
+   versions one under another with no dot: a centred line has no edge to hide
+   a dot past, so a row that wrapped would start or end a line on one. The query's em is the caption's own type, so the width grows
+   with the text; the row takes well under 23 em of it, which leaves room for a
+   longer version. */
+@container settings-foot (max-width: 23em) {
+  .settings-versions {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .settings-versions-part + .settings-versions-part::before {
+    display: none;
   }
 }
 

@@ -53,17 +53,23 @@
   white-space: normal;
 }
 
-/* The host and the two dates, each kept whole, parted by dots that belong to
-   the part after them, so a line never starts on a dot. */
+/* The host and the dates, parted by dots that belong to the part after them
+   and sit in the gap before it, as the Settings versions line does
+   (settings.css): a part that starts a line has its dot past the line's
+   leading edge, where the clip takes it, so no line starts or ends on a dot.
+   A part breaks between its words, and inside a word only when that word
+   alone is wider than the line, so the clip never takes its text. */
 .connected-apps-facts {
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--sp-3);
+  overflow: hidden;
 }
 
 .connected-apps-facts > span {
   position: relative;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .connected-apps-facts > span + span::before {

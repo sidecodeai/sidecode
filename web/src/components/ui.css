@@ -156,12 +156,15 @@
 
 /*
  * A group caption that doubles as its disclosure control. The chevron takes the
- * gutter, so the label keeps the indent a plain caption has.
+ * gutter, so the label keeps the indent a plain caption has. It is never wider
+ * than its list: a device name too long for the line ends in its ellipsis
+ * rather than widen the list into a sideways scroll.
  */
 .group-head {
   display: flex;
   align-items: center;
   gap: var(--sp-1);
+  max-width: 100%;
   padding: var(--sp-1) var(--sp-2) var(--sp-1) 0;
   border: none;
   background: transparent;

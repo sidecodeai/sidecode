@@ -4,8 +4,10 @@
  * than a descendant. It has to open, stay open, and not take the drawer down
  * with it when the user clicks inside it.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { NewSessionDrawer } from '../src/features/sessions/NewSessionDrawer';
@@ -231,5 +233,97 @@ describe('NewSessionDrawer options', () => {
 
     const call = vi.mocked(rpc).mock.calls.find(([method]) => method === 'session.create');
     expect(call?.[1]).not.toHaveProperty('speed');
+  });
+});
+
+/**
+ * The working directory at 390 px once showed its path cut off at the end, and its "checking…"
+ * over the path. The status now takes its own room in the field, beside the path, and the path keeps
+ * its end in view while it is not being edited. jsdom lays nothing out, so the room is read from the
+ * stylesheet and the scroll from what the field is told.
+ */
+describe('NewSessionDrawer working directory', () => {
+  const css = readFileSync(join(process.cwd(), 'src', 'features', 'sessions', 'sessions.css'), 'utf8').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  );
+  const rule = (selector: string): string => {
+    const at = css.search(new RegExp(`(^|})\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{`));
+    expect(at, `${selector} has no rule`).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf('}', css.indexOf('{', at)));
+  };
+
+  const scrollWidth = 480;
+  let scrolled: MockInstance<(value: number) => void>;
+
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(scrollWidth);
+    scrolled = vi.spyOn(Element.prototype, 'scrollLeft', 'set');
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  /** How many times the path was scrolled to its end. */
+  const toEnd = (path: HTMLElement) =>
+    scrolled.mock.calls.filter((call, index) => scrolled.mock.contexts[index] === path && call[0] === scrollWidth)
+      .length;
+
+  it('draws the path and whether it exists in one field, the status beside the path and not over it', async () => {
+    renderDrawer();
+    const path = screen.getByRole('textbox', { name: strings.newSession.workingDirectory });
+    await waitFor(() => expect(path).toHaveValue('/Users/me'));
+
+    const field = path.parentElement as HTMLElement;
+    // A label, so a click on the status or the field's edge is the path's.
+    expect(field.tagName).toBe('LABEL');
+    expect(field).toHaveClass('field', 'dir-field');
+    expect(path.nextElementSibling).toHaveClass('dir-status');
+    await waitFor(() => expect(path.nextElementSibling).toHaveTextContent(strings.newSession.dirExists));
+
+    expect(rule('.dir-status')).not.toMatch(/position/);
+    expect(rule('.dir-status')).toMatch(/flex: none/);
+    expect(rule('.dir-field input')).toMatch(/flex: 1/);
+    expect(rule('.dir-field input')).toMatch(/min-width: 0/);
+    expect(rule('.field.dir-field')).toMatch(/display: flex/);
+    // The field shows the path's focus.
+    expect(rule('.dir-field:focus-within')).toMatch(/border-color: var\(--ink\)/);
+  });
+
+  it('puts the status under the path, giving the path the whole width, where the field is too narrow for both', () => {
+    const field = rule('.field.dir-field');
+    expect(field).toMatch(/container: dir-field \/ inline-size/);
+    expect(field).toMatch(/flex-wrap: wrap/);
+    // A floor, not a height, so a second line makes the field taller; one line is the height it was.
+    expect(field).toMatch(/min-height: 46px/);
+    expect(field).toMatch(/height: auto/);
+    expect(rule('.dir-field input')).toMatch(/flex: 1 1 0/);
+    // The query's em is the field's own type, so it is met only with large text.
+    const query = css.slice(css.indexOf('@container dir-field'));
+    expect(query).toMatch(/^@container dir-field \(max-width: 17em\) \{\s*\.dir-status \{[^}]*flex-basis: 100%;/);
+    expect(query.slice(0, query.indexOf('}'))).toMatch(/text-align: right/);
+  });
+
+  it('keeps the end of the path in view while it is not being edited', async () => {
+    renderDrawer();
+    const path = screen.getByRole('textbox', { name: strings.newSession.workingDirectory });
+    await waitFor(() => expect(path).toHaveValue('/Users/me'));
+    // Filled in from the device's listing.
+    expect(toEnd(path)).toBeGreaterThan(0);
+
+    // Being edited, the caret decides what shows.
+    await userEvent.click(path);
+    scrolled.mockClear();
+    await userEvent.type(path, '/dev');
+    expect(toEnd(path)).toBe(0);
+
+    // Left, its end comes back into view.
+    await userEvent.tab();
+    expect(path).not.toHaveFocus();
+    expect(toEnd(path)).toBeGreaterThan(0);
+
+    // Filled in from a recent path or the browser while it is not focused.
+    scrolled.mockClear();
+    fireEvent.change(path, { target: { value: '/Users/me/dev/remote-control' } });
+    expect(toEnd(path)).toBeGreaterThan(0);
   });
 });

@@ -286,24 +286,63 @@
   color: var(--ink-secondary);
 }
 
-.dir-field {
-  position: relative;
+/* The working directory: one field (ui.css `.field`) drawn around the path and
+   whether it exists. The status is beside the path, not over it, so the path
+   ends where the status begins in either language and at any text size, and
+   the path keeps its end in view while it is not being edited
+   (`useEndInView`). The status ends 16 px in from the field's outer edge,
+   its border included. */
+.field.dir-field {
+  container: dir-field / inline-size;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  column-gap: var(--sp-3);
+  height: auto;
+  min-height: 46px;
+  padding: 0 calc(var(--sp-4) - 1px) 0 var(--sp-3);
+  font-size: var(--fs-15);
+  cursor: text;
 }
 
-.dir-field .field {
-  height: 46px;
-  padding-right: 74px;
-  font-size: var(--fs-15);
+/* Focus is the path's, and the field shows it as a focused `.field` is shown:
+   ui.css's ink border and ring, and base.css's focus outline. */
+.dir-field:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px rgba(17, 17, 17, 0.06);
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.dir-field input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  outline: none;
 }
 
 .dir-status {
-  position: absolute;
-  right: var(--sp-4);
+  flex: none;
   font-size: var(--fs-12);
   color: var(--ink-secondary);
-  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* A field too narrow for both side by side, as with large text, gives the path
+   its whole width and puts the status on a line of its own under it, at the
+   trailing edge. The query's em is the field's own type, so the width grows
+   with the text; no window wide enough to show the drawer meets it at the
+   app's own size. */
+@container dir-field (max-width: 17em) {
+  .dir-status {
+    flex-basis: 100%;
+    padding-bottom: var(--sp-2);
+    text-align: right;
+  }
 }
 
 .dir-status.missing {
