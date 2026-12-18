@@ -83,12 +83,15 @@ class PolishConfig:
     Both a base URL and a key are needed: a provider reached without a key would answer every
     request with an error, which is a worse setting to offer than none at all. ``models`` is an
     optional allowlist that also stands in for a provider with no ``/models`` endpoint.
+    ``max_output_tokens`` caps one answer; ``None`` sends no cap, which leaves a thinking model
+    room to reason before it answers.
     """
 
     base_url: str
     api_key: str
     models: tuple[str, ...]
     timeout_seconds: float
+    max_output_tokens: int | None = None
 
     @property
     def enabled(self) -> bool:
@@ -271,6 +274,21 @@ def _polish_timeout(raw: str) -> float:
     return seconds
 
 
+def _polish_max_output_tokens(raw: str) -> int | None:
+    """Parse ``POLISH_MAX_OUTPUT_TOKENS``: empty means no cap, otherwise a whole number above 0."""
+    if not raw:
+        return None
+    try:
+        tokens = int(raw)
+    except ValueError as exc:
+        raise ConfigError(
+            f"POLISH_MAX_OUTPUT_TOKENS is not a whole number of tokens: {raw!r}"
+        ) from exc
+    if tokens <= 0:
+        raise ConfigError("POLISH_MAX_OUTPUT_TOKENS must be greater than zero, or empty for no cap")
+    return tokens
+
+
 def _polish_config() -> PolishConfig:
     """Read the ``POLISH_*`` block. Missing values simply leave the feature off."""
     return PolishConfig(
@@ -278,6 +296,7 @@ def _polish_config() -> PolishConfig:
         api_key=_env("POLISH_API_KEY"),
         models=_split_models(_env("POLISH_MODELS")),
         timeout_seconds=_polish_timeout(_env("POLISH_TIMEOUT_SECONDS")),
+        max_output_tokens=_polish_max_output_tokens(_env("POLISH_MAX_OUTPUT_TOKENS")),
     )
 
 

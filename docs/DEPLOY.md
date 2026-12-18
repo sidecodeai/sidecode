@@ -138,6 +138,7 @@ names the missing one.
 | `POLISH_API_KEY` | empty | Bearer token for that provider. Both this and the base URL are needed to enable polish |
 | `POLISH_MODELS` | empty | Optional comma-separated allowlist of model ids: it narrows and orders the list the apps offer, stands in for a provider that serves no `/models` or answers it with no model list, and makes `POST /api/polish` refuse any other model with `400` |
 | `POLISH_TIMEOUT_SECONDS` | `20` | How long one polish request may take before the gateway answers `502` |
+| `POLISH_MAX_OUTPUT_TOKENS` | empty | Optional cap on one polish answer, sent as `max_tokens`. Empty sends none, which suits thinking models, whose reasoning counts against the cap and can use it all before they answer; a whole number above zero bounds what one request may cost. Anything else stops the gateway at startup |
 | `BOARD_MODEL` | empty | The model task boards are made by (A62), on the polish provider above; with the provider and this set, `GET /api/config` reports `board.enabled: true`. Empty leaves the feature off |
 | `LIVE_ASSISTANT_ENABLED` | `false` | Switches on the experimental voice assistant, which also needs `LIVE_OPENAI_API_KEY`, and `LIVE_ALLOWED_USERS` to name who may use it; these and the other `LIVE_*` settings are described under [Voice assistant](#voice-assistant-experimental) |
 | `STT_PROVIDER_NAME` | empty | The name the apps show for the speech provider before dictation through the gateway sends any audio (A65), reported as `stt.provider_name` by `GET /api/config` and `hello`. Plain text of at most 40 characters; a control character or a longer value stops the gateway. Unset, the apps use wording that names no provider: [AI provider names](#ai-provider-names) |
@@ -497,6 +498,10 @@ is the dictated text plus up to twenty of that conversation's most recent messag
 them, sent to your provider with the operator's key; the gateway stores nothing from the call. A
 provider that is down or slow answers the app with `502`, and the dictation stays as it was spoken;
 more than thirty polish requests a minute from one address answer `429`.
+A model that writes its reasoning into the answer as `<think>…</think>` has it removed before the
+draft reaches the app. An answer that comes back empty is logged as `polish provider returned an
+empty answer` with a `reason`: "the model reached its output limit before answering" means the cap,
+`POLISH_MAX_OUTPUT_TOKENS` or the provider's own, ran out while the model was still reasoning.
 The gateway asks the provider for its model list each time an app's Settings asks for it (requests
 a few seconds apart share one fetch), so a model you add upstream is offered the next time Settings
 opens; while the provider fails, the apps get the last list it gave.

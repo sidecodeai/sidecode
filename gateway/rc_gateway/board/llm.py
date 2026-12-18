@@ -14,6 +14,7 @@ from typing import Any, Protocol
 import httpx
 
 from ..logging import logger
+from ..polish_prompt import drop_reasoning
 from .limits import MAX_OUTPUT_TOKENS, MODEL_TIMEOUT_SECONDS, TEMPERATURE
 
 log = logger("rc_gateway.board.llm")
@@ -91,7 +92,8 @@ class ChatModel:
             payload = response.json()
         except ValueError as exc:
             raise ModelFailure("the board model answered with something other than JSON") from exc
-        text = _content(payload)
+        # Reasoning a model wrote into its answer is not part of the JSON the board parses.
+        text = drop_reasoning(_content(payload))
         if not text.strip():
             raise ModelFailure("the board model returned an empty answer")
         prompt_tokens, completion_tokens = _usage(payload)

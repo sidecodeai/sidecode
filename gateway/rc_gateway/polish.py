@@ -19,7 +19,7 @@ import httpx
 
 from .config import PolishConfig
 from .logging import logger
-from .polish_prompt import ContextMessage, build_messages, clean_answer
+from .polish_prompt import ContextMessage, build_messages, clean_answer, drop_reasoning
 
 log = logger("rc_gateway.polish")
 
@@ -27,8 +27,6 @@ log = logger("rc_gateway.polish")
 #: Settings screens opening together make one provider request; any later call fetches again.
 MODELS_SHARE_SECONDS = 5.0
 TEMPERATURE = 0.2
-MIN_OUTPUT_TOKENS = 256
-MAX_OUTPUT_TOKENS = 4096
 #: Statuses that mean "this provider has no model index", as opposed to a provider in trouble.
 _NO_MODELS_STATUSES = (404, 405)
 
@@ -112,14 +110,18 @@ class PolishClient:
         language: str | None,
         context: Sequence[ContextMessage],
     ) -> str:
-        """Send one dictation through the model and return the polished text."""
+        """Send one dictation through the model and return the polished text.
+
+        The answer is capped only by ``max_output_tokens`` in the configuration, when it is set.
+        """
         body: dict[str, Any] = {
             "model": model,
             "messages": build_messages(text, strength=strength, language=language, context=context),
             "temperature": TEMPERATURE,
-            "max_tokens": _max_output_tokens(text),
             "stream": False,
         }
+        if self.config.max_output_tokens is not None:
+            body["max_tokens"] = self.config.max_output_tokens
         try:
             response = await self._http().post(
                 f"{self.config.base_url}/chat/completions",
@@ -129,9 +131,17 @@ class PolishClient:
             )
         except httpx.HTTPError as exc:
             raise _unreachable(exc) from exc
-        answer = clean_answer(_completion_text(_decoded(response)))
+        payload = _decoded(response)
+        content = _completion_text(payload)
+        answer = clean_answer(drop_reasoning(content))
         if not answer:
-            log.warning("polish provider returned an empty answer")
+            # Why, as far as the response tells it; never the text itself.
+            finish = _finish_reason(payload)
+            log.warning(
+                "polish provider returned an empty answer",
+                reason=_empty_reason(finish, content),
+                finish_reason=finish,
+            )
             raise PolishError("the polish provider returned an empty answer")
         return answer
 
@@ -180,15 +190,6 @@ class PolishClient:
         return [PolishModel(id=item, label=item) for item in kept or self.config.models]
 
 
-def _max_output_tokens(text: str) -> int:
-    """A ceiling that follows the input: a polished dictation is never a longer document.
-
-    One token per character is a safe upper bound in every language the apps offer, so the
-    dictation's own length bounds what the provider may bill and return.
-    """
-    return min(MAX_OUTPUT_TOKENS, max(MIN_OUTPUT_TOKENS, len(text) + MIN_OUTPUT_TOKENS))
-
-
 def _unreachable(exc: httpx.HTTPError) -> PolishError:
     log.warning("polish provider unreachable", error=type(exc).__name__)
     return PolishError("the polish provider is unreachable")
@@ -218,10 +219,31 @@ def _model_ids(payload: Any) -> list[str] | None:
     return ids
 
 
-def _completion_text(payload: Any) -> str:
-    """Read ``choices[0].message.content`` out of a chat completion."""
+def _first_choice(payload: Any) -> dict[str, Any]:
     choices = payload.get("choices") if isinstance(payload, dict) else None
     first = choices[0] if isinstance(choices, list) and choices else None
-    message = first.get("message") if isinstance(first, dict) else None
+    return first if isinstance(first, dict) else {}
+
+
+def _completion_text(payload: Any) -> str:
+    """Read ``choices[0].message.content`` out of a chat completion."""
+    message = _first_choice(payload).get("message")
     content = message.get("content") if isinstance(message, dict) else None
     return content if isinstance(content, str) else ""
+
+
+def _finish_reason(payload: Any) -> str | None:
+    """Read ``choices[0].finish_reason``, when the provider reported one."""
+    reason = _first_choice(payload).get("finish_reason")
+    return reason if isinstance(reason, str) else None
+
+
+def _empty_reason(finish_reason: str | None, content: str) -> str:
+    """Why an answer came back empty, in the operator's words."""
+    if finish_reason == "length":
+        return "the model reached its output limit before answering"
+    if finish_reason == "content_filter":
+        return "the provider's content filter withheld the answer"
+    if drop_reasoning(content) != content:
+        return "the answer held only the model's reasoning"
+    return "the model returned no text"

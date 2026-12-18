@@ -135,6 +135,26 @@ def _trimmed_context(context: Sequence[ContextMessage]) -> list[ContextMessage]:
     return kept
 
 
+_THINK_OPEN = "<think>"
+_THINK_CLOSE = "</think>"
+
+
+def drop_reasoning(raw: str) -> str:
+    """Drop the reasoning some models write into the answer itself as ``<think>…</think>``.
+
+    A leading ``<think>…</think>`` block goes; so does everything up to the last ``</think>``
+    when only the closing tag came back. A ``<think>`` that never closes was cut off while the
+    model was still reasoning, so there is no answer. Any other text is returned as it is.
+    """
+    stripped = raw.lstrip()
+    if stripped.startswith(_THINK_OPEN):
+        _, closed, answer = stripped.partition(_THINK_CLOSE)
+        return answer if closed else ""
+    if _THINK_CLOSE in raw:
+        return raw.rpartition(_THINK_CLOSE)[2]
+    return raw
+
+
 def clean_answer(raw: str) -> str:
     """Strip surrounding whitespace and one matching quote pair from what the model returned.
 

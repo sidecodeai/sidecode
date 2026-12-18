@@ -57,6 +57,13 @@ async def test_usage_is_read_when_the_provider_reports_it() -> None:
     assert await chat.complete(MESSAGES) == Completion("{}", 3100, 240)
 
 
+async def test_reasoning_written_into_the_answer_is_dropped_before_parsing() -> None:
+    chat, _ = model(lambda request: completion('<think>Two items.</think>\n{"items": []}'))
+    assert await chat.complete(MESSAGES) == Completion('\n{"items": []}')
+    chat, _ = model(lambda request: completion('reasoning</think>{"items": []}'))
+    assert await chat.complete(MESSAGES) == Completion('{"items": []}')
+
+
 @pytest.mark.parametrize(
     "response",
     [
@@ -65,6 +72,7 @@ async def test_usage_is_read_when_the_provider_reports_it() -> None:
         httpx.Response(200, text="not json"),
         completion(""),
         completion("   "),
+        completion('<think>{"items": ['),
         httpx.Response(200, json={"choices": []}),
     ],
 )

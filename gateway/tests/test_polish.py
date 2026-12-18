@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,6 @@ from fastapi.testclient import TestClient
 from rc_gateway.app import build_state, create_app
 from rc_gateway.config import ConfigError, PolishConfig, load_config
 from rc_gateway.polish import (
-    MAX_OUTPUT_TOKENS,
     MODELS_SHARE_SECONDS,
     PolishClient,
     PolishError,
@@ -23,6 +23,7 @@ from rc_gateway.polish_prompt import (
     ContextMessage,
     build_messages,
     clean_answer,
+    drop_reasoning,
     system_text,
 )
 
@@ -52,7 +53,13 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **values: str) -> None:
     monkeypatch.setenv("PUBLIC_ORIGIN", "https://rc.example.com")
     monkeypatch.setenv("RC_PASSWORD", "hunter2hunter2")
     monkeypatch.delenv("WEB_PUSH_CONTACT", raising=False)
-    for name in ("POLISH_BASE_URL", "POLISH_API_KEY", "POLISH_MODELS", "POLISH_TIMEOUT_SECONDS"):
+    for name in (
+        "POLISH_BASE_URL",
+        "POLISH_API_KEY",
+        "POLISH_MODELS",
+        "POLISH_TIMEOUT_SECONDS",
+        "POLISH_MAX_OUTPUT_TOKENS",
+    ):
         monkeypatch.delenv(name, raising=False)
     for name, value in values.items():
         monkeypatch.setenv(name, value)
@@ -85,6 +92,7 @@ def test_polish_needs_both_a_base_url_and_a_key(
     assert polish.base_url == "https://polish.example/v1"
     assert polish.models == ()
     assert polish.timeout_seconds == 20.0
+    assert polish.max_output_tokens is None
 
 
 def test_the_allowlist_and_the_timeout_are_parsed(
@@ -110,6 +118,22 @@ def test_the_allowlist_and_the_timeout_are_parsed(
     env(monkeypatch, tmp_path, POLISH_TIMEOUT_SECONDS="0")
     with pytest.raises(ConfigError):
         load_config(load_env_file=False)
+
+
+def test_the_output_cap_is_optional_and_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env(monkeypatch, tmp_path, POLISH_MAX_OUTPUT_TOKENS="")
+    assert load_config(load_env_file=False).polish.max_output_tokens is None
+
+    env(monkeypatch, tmp_path, POLISH_MAX_OUTPUT_TOKENS="3000")
+    assert load_config(load_env_file=False).polish.max_output_tokens == 3000
+
+    for bad in ("lots", "2.5", "0", "-1"):
+        env(monkeypatch, tmp_path, POLISH_MAX_OUTPUT_TOKENS=bad)
+        with pytest.raises(ConfigError) as invalid:
+            load_config(load_env_file=False)
+        assert "POLISH_MAX_OUTPUT_TOKENS" in str(invalid.value)
 
 
 # --- E2 the prompt ------------------------------------------------------------------------
@@ -172,6 +196,21 @@ def test_the_prompt_trims_to_the_schema_limits() -> None:
     assert lines[0] == "[developer] turn 12"
     assert lines[-1] == "[agent] " + "x" * 800
     assert dictation == f"<dictation>\n{'a' * 8192}\n</dictation>"
+
+
+@pytest.mark.parametrize(
+    ("raw", "answer"),
+    [
+        ("<think>The user wants it tidy.</think>\n\nStay solid green.", "\n\nStay solid green."),
+        ("  <think>a</think>Rename </think> later.", "Rename </think> later."),
+        ("planning the reply\n</think>\nfirst</think>Stay solid green.", "Stay solid green."),
+        ("<think>The user wants", ""),
+        ("Use the <think> tag here.", "Use the <think> tag here."),
+        ("  Stay solid green.  ", "  Stay solid green.  "),
+    ],
+)
+def test_reasoning_written_into_the_answer_is_dropped(raw: str, answer: str) -> None:
+    assert drop_reasoning(raw) == answer
 
 
 def test_an_answer_loses_one_surrounding_quote_pair() -> None:
@@ -405,7 +444,8 @@ async def test_a_completion_carries_the_prompt_and_returns_the_text() -> None:
     assert body["model"] == "gpt-4.1-mini"
     assert body["temperature"] == 0.2
     assert body["stream"] is False
-    assert 0 < body["max_tokens"] <= MAX_OUTPUT_TOKENS
+    # No cap is configured, so none is sent: a thinking model keeps room to answer.
+    assert "max_tokens" not in body
     assert [item["role"] for item in body["messages"]] == ["system", "user"]
     assert body["messages"][1]["content"].startswith("<reference_only>\n[developer] Make the dot")
     assert body["messages"][1]["content"].endswith(
@@ -437,6 +477,56 @@ async def test_an_empty_answer_a_bad_status_and_a_timeout_are_upstream_failures(
     async with mock_client(timeout) as http:
         with pytest.raises(PolishError):
             await PolishClient(polish_config(), http).models()
+
+
+@pytest.mark.asyncio
+async def test_the_configured_output_cap_is_sent() -> None:
+    seen: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "Done."}}]})
+
+    async with mock_client(handler) as http:
+        assert await _polish(PolishClient(polish_config(max_output_tokens=1200), http)) == "Done."
+    assert seen[0]["max_tokens"] == 1200
+
+
+@pytest.mark.asyncio
+async def test_reasoning_in_the_answer_is_dropped_before_the_draft() -> None:
+    content = '<think>Tidy the request.</think>\n\n"Stay solid green."'
+    answer = {"choices": [{"message": {"content": content}, "finish_reason": "stop"}]}
+    async with mock_client(lambda request: httpx.Response(200, json=answer)) as http:
+        assert await _polish(PolishClient(polish_config(), http)) == "Stay solid green."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("content", "finish", "reason"),
+    [
+        ("", "length", "the model reached its output limit before answering"),
+        ("<think>The user wants", "length", "the model reached its output limit before answering"),
+        ("", "content_filter", "the provider's content filter withheld the answer"),
+        ("<think>The user wants</think>  ", "stop", "the answer held only the model's reasoning"),
+        ("  ", "stop", "the model returned no text"),
+        (None, None, "the model returned no text"),
+    ],
+)
+async def test_an_empty_answer_is_logged_with_its_reason(
+    caplog: pytest.LogCaptureFixture, content: str | None, finish: str | None, reason: str
+) -> None:
+    choice: dict[str, Any] = {"message": {"content": content}}
+    if finish is not None:
+        choice["finish_reason"] = finish
+    caplog.set_level(logging.WARNING, logger="rc_gateway.polish")
+    async with mock_client(lambda request: httpx.Response(200, json={"choices": [choice]})) as http:
+        with pytest.raises(PolishError) as empty:
+            await _polish(PolishClient(polish_config(), http))
+    assert empty.value.code == "upstream"
+    [record] = [item for item in caplog.records if item.name == "rc_gateway.polish"]
+    assert record.getMessage() == "polish provider returned an empty answer"
+    # The reason and the finish reason only: nothing the model wrote reaches the log.
+    assert getattr(record, "fields", None) == {"reason": reason, "finish_reason": finish}
 
 
 async def _polish(client: PolishClient) -> str:
