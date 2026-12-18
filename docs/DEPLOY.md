@@ -499,7 +499,7 @@ provider that is down or slow answers the app with `502`, and the dictation stay
 more than thirty polish requests a minute from one address answer `429`.
 The gateway asks the provider for its model list each time an app's Settings asks for it (requests
 a few seconds apart share one fetch), so a model you add upstream is offered the next time Settings
-opens; while the provider cannot answer, the apps get the last list it gave.
+opens; while the provider fails or answers with no model list, the apps get the last list it gave.
 Only polish and the task board below use this key: the gateway still runs no agent and holds no
 agent credential.
 

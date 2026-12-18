@@ -295,6 +295,47 @@ async def test_a_failed_fetch_with_no_earlier_list_raises() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("body", [{"object": "list"}, {"data": None}, {"data": {"id": "x"}}, "x"])
+async def test_a_body_that_is_no_model_index_is_a_failure(body: Any) -> None:
+    clock = [0.0]
+
+    def no_index() -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    answers = [no_index(), listing_of("gpt-4.1"), no_index()]
+
+    async with mock_client(lambda request: answers.pop(0)) as http:
+        client = PolishClient(polish_config(), http, clock=lambda: clock[0])
+        with pytest.raises(PolishError) as failed:
+            await client.models()
+        loaded = await client.models()
+        clock[0] = MODELS_SHARE_SECONDS + 1
+        served = await client.models()
+
+    assert failed.value.code == "upstream"
+    assert [item.id for item in loaded] == ["gpt-4.1"]
+    assert served == loaded
+    assert answers == []
+
+
+@pytest.mark.asyncio
+async def test_an_empty_model_index_is_an_empty_list() -> None:
+    clock = [0.0]
+    answers = [listing_of("gpt-4.1"), listing_of()]
+
+    async with mock_client(lambda request: answers.pop(0)) as http:
+        client = PolishClient(polish_config(), http, clock=lambda: clock[0])
+        loaded = await client.models()
+        clock[0] = MODELS_SHARE_SECONDS + 1
+        emptied = await client.models()
+
+    # Unlike a failure, a valid empty index replaces the last list.
+    assert [item.id for item in loaded] == ["gpt-4.1"]
+    assert emptied == []
+    assert answers == []
+
+
+@pytest.mark.asyncio
 async def test_the_allowlist_filters_orders_and_stands_in_for_a_missing_index() -> None:
     def listing(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": [{"id": "gpt-4.1-mini"}, {"id": "other"}]})

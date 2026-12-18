@@ -199,10 +199,11 @@ def _decoded(response: httpx.Response) -> Any:
 
 
 def _model_ids(payload: Any) -> list[str]:
-    """Read ``data[].id`` out of an OpenAI-compatible model index."""
+    """Read ``data[].id`` out of an OpenAI-compatible model index; any other body is a failure."""
     data = payload.get("data") if isinstance(payload, dict) else payload
     if not isinstance(data, list):
-        return []
+        log.warning("polish provider returned no model index")
+        raise PolishError("the polish provider returned no model index")
     ids: list[str] = []
     for item in data:
         identifier = item.get("id") if isinstance(item, dict) else None
