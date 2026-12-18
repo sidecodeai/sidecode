@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ from rc_gateway.app import build_state, create_app
 from rc_gateway.config import ConfigError, PolishConfig, load_config
 from rc_gateway.polish import (
     MAX_OUTPUT_TOKENS,
-    MODELS_CACHE_SECONDS,
+    MODELS_SHARE_SECONDS,
     PolishClient,
     PolishError,
 )
@@ -187,28 +188,110 @@ def mock_client(handler: Any) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 
+def listing_of(*ids: str) -> httpx.Response:
+    return httpx.Response(200, json={"data": [{"id": item} for item in ids]})
+
+
 @pytest.mark.asyncio
-async def test_the_models_list_is_read_and_cached() -> None:
+async def test_the_models_list_is_fetched_again_after_a_short_window() -> None:
     calls: list[str] = []
+    offered = ["gpt-4.1", "gpt-4.1-mini"]
     clock = [0.0]
 
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(str(request.url))
         assert request.headers.get("Authorization") == "Bearer secret"
-        return httpx.Response(200, json={"data": [{"id": "gpt-4.1"}, {"id": "gpt-4.1-mini"}]})
+        return listing_of(*offered)
 
     async with mock_client(handler) as http:
         client = PolishClient(polish_config(), http, clock=lambda: clock[0])
         first = await client.models()
-        clock[0] = MODELS_CACHE_SECONDS - 1
-        cached = await client.models()
-        clock[0] = MODELS_CACHE_SECONDS + 1
-        await client.models()
+        # A model added upstream inside the window waits for the next fetch.
+        offered.append("gpt-5")
+        clock[0] = MODELS_SHARE_SECONDS - 1
+        shared = await client.models()
+        clock[0] = MODELS_SHARE_SECONDS + 1
+        fresh = await client.models()
 
     assert [item.id for item in first] == ["gpt-4.1", "gpt-4.1-mini"]
     assert [item.label for item in first] == ["gpt-4.1", "gpt-4.1-mini"]
-    assert cached == first
+    assert shared == first
+    assert [item.id for item in fresh] == ["gpt-4.1", "gpt-4.1-mini", "gpt-5"]
     assert calls == ["https://polish.example/v1/models"] * 2
+
+
+@pytest.mark.asyncio
+async def test_concurrent_calls_share_one_fetch() -> None:
+    calls: list[str] = []
+    gate = asyncio.Event()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        await gate.wait()
+        return listing_of("gpt-4.1")
+
+    async def release() -> None:
+        gate.set()
+
+    async with mock_client(handler) as http:
+        client = PolishClient(polish_config(), http)
+        # The gate opens only after every caller has reached the fetch in flight.
+        *answers, _ = await asyncio.gather(
+            client.models(), client.models(), client.models(), release()
+        )
+
+    assert [[item.id for item in answer] for answer in answers] == [["gpt-4.1"]] * 3
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failed_fetch_serves_the_last_list_that_loaded() -> None:
+    calls: list[str] = []
+    clock = [0.0]
+    answers: list[httpx.Response | Exception] = [
+        listing_of("gpt-4.1"),
+        httpx.Response(500, json={"error": "boom"}),
+        httpx.ConnectError("refused"),
+        httpx.Response(200, content=b"<html>"),
+        listing_of("gpt-4.1", "gpt-5"),
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async with mock_client(handler) as http:
+        client = PolishClient(polish_config(), http, clock=lambda: clock[0])
+        served = []
+        for step in range(5):
+            clock[0] = step * (MODELS_SHARE_SECONDS + 1)
+            served.append([item.id for item in await client.models()])
+
+    # Each failure still fetched, served the last list, and left the next call to fetch again.
+    assert served == [["gpt-4.1"]] * 4 + [["gpt-4.1", "gpt-5"]]
+    assert len(calls) == 5
+
+
+@pytest.mark.asyncio
+async def test_a_failed_fetch_with_no_earlier_list_raises() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(503)
+
+    async with mock_client(handler) as http:
+        client = PolishClient(polish_config(), http)
+        with pytest.raises(PolishError) as first:
+            await client.models()
+        # Nothing was kept from the failure: the next call fetches again and fails the same way.
+        with pytest.raises(PolishError) as second:
+            await client.models()
+    assert first.value.code == second.value.code == "upstream"
+    assert len(calls) == 2
 
 
 @pytest.mark.asyncio

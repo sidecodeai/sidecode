@@ -9,6 +9,7 @@ answer goes back to the app that asked, as a draft in its composer.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -22,8 +23,9 @@ from .polish_prompt import ContextMessage, build_messages, clean_answer
 
 log = logger("rc_gateway.polish")
 
-#: The model list changes rarely and every Settings screen asks for it, so it is cached this long.
-MODELS_CACHE_SECONDS = 600.0
+#: Calls for the model list this soon after a fetch loaded it share that fetch, so several
+#: Settings screens opening together make one provider request; any later call fetches again.
+MODELS_SHARE_SECONDS = 5.0
 TEMPERATURE = 0.2
 MIN_OUTPUT_TOKENS = 256
 MAX_OUTPUT_TOKENS = 4096
@@ -71,8 +73,9 @@ class PolishClient:
         self._client = client
         self._owns_client = client is None
         self._clock = clock
-        self._cached: list[PolishModel] | None = None
-        self._cached_at = 0.0
+        self._listed: list[PolishModel] | None = None
+        self._listed_at = 0.0
+        self._listing: asyncio.Task[list[PolishModel]] | None = None
 
     def _http(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -88,14 +91,17 @@ class PolishClient:
             self._client = None
 
     async def models(self) -> list[PolishModel]:
-        """The models an app may choose from, cached for ten minutes."""
-        now = self._clock()
-        if self._cached is not None and now - self._cached_at < MODELS_CACHE_SECONDS:
-            return list(self._cached)
-        found = self._allowed(await self._fetch_model_ids())
-        self._cached = found
-        self._cached_at = now
-        return list(found)
+        """The models an app may choose from, fetched from the provider for each call.
+
+        A call within ``MODELS_SHARE_SECONDS`` of the last load, or while a fetch is in flight,
+        shares that fetch instead of starting its own.
+        """
+        if self._listed is not None and self._clock() - self._listed_at < MODELS_SHARE_SECONDS:
+            return list(self._listed)
+        if self._listing is None:
+            self._listing = asyncio.create_task(self._load_models())
+        # Shielded, so a caller that goes away does not cancel the fetch the others are awaiting.
+        return list(await asyncio.shield(self._listing))
 
     async def polish(
         self,
@@ -128,6 +134,20 @@ class PolishClient:
             log.warning("polish provider returned an empty answer")
             raise PolishError("the polish provider returned an empty answer")
         return answer
+
+    async def _load_models(self) -> list[PolishModel]:
+        """Fetch the list; a failed fetch serves the last list that loaded, if there is one."""
+        try:
+            found = self._allowed(await self._fetch_model_ids())
+        except PolishError:
+            if self._listed is None:
+                raise
+            return self._listed
+        finally:
+            self._listing = None
+        self._listed = found
+        self._listed_at = self._clock()
+        return found
 
     async def _fetch_model_ids(self) -> list[str]:
         """The provider's model index, or the operator's allowlist when it has none."""
