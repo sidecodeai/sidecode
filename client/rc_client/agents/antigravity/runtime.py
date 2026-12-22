@@ -7,14 +7,14 @@ part of `~/.gemini` is opened, listed or locked here or anywhere in this package
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 from ...config import state_dir
+from ...helper_process import run_helper
 
 VERSION_TIMEOUT = 3.0
 # The oldest `agy` whose `acp` the device drives: earlier ones lack the fixes the turn,
@@ -47,23 +47,12 @@ def resolve_binary() -> str | None:
 async def probe_version(path: str) -> str | None:
     """`agy --version`, read within three seconds; None when it says nothing readable."""
     try:
-        process = await asyncio.create_subprocess_exec(
-            path,
-            "--version",
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-    except OSError:
+        done = await run_helper(path, "--version", timeout=VERSION_TIMEOUT, stderr=subprocess.PIPE)
+    except (OSError, TimeoutError):
         return None
-    try:
-        out, err = await asyncio.wait_for(process.communicate(), timeout=VERSION_TIMEOUT)
-    except TimeoutError:
-        with contextlib.suppress(ProcessLookupError):
-            process.kill()
-            await process.wait()
-        return None
-    found = _VERSION.search(out.decode("utf-8", "replace") + err.decode("utf-8", "replace"))
+    found = _VERSION.search(
+        done.out.decode("utf-8", "replace") + done.err.decode("utf-8", "replace")
+    )
     return found.group(0) if found else None
 
 

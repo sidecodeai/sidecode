@@ -6,7 +6,8 @@ session's transcript is looked for on every tail pass until it is found. A
 session the daemon drives itself is never ingested from disk, so events are
 never doubled. The shared Codex daemon and the Grok leader are kept current on
 loops of their own, every 10 s as well, so a slow answer from either never holds
-back what the scan says about the other agents' terminals.
+back what the scan says about the other agents' terminals. The settings of the
+sessions known from an earlier run are read beside the scans too, once.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import contextlib
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 from ..agents.claude import subagents, transcripts
@@ -31,8 +33,9 @@ from ..agents.grok.service import GrokLeaderService
 from ..agents.grok.translate import SETTINGS as GROK_SETTINGS
 from ..config import MirrorConfig
 from ..logging_setup import logger
-from ..models import Session, now_ms
+from ..models import Control, Session, now_ms
 from ..procscan import Proc, file_writers
+from ..rounds import ROUND_LIMIT, own_thread, run_round
 from . import offsets, titles
 from .hub import SessionEntry, SessionHub
 from .limits import TurnEnd
@@ -45,6 +48,8 @@ TAIL_INTERVAL = 2.0
 BACKFILL_BYTES = 4 * 1024 * 1024
 
 Tailer = transcripts.TranscriptTailer | rollouts.RolloutTailer | grok_sessions.GrokTailer
+# What does a read on a thread: `asyncio.to_thread`, or `own_thread` with the kind of the read.
+InThread = Callable[..., Awaitable[Any]]
 
 
 def _turn_trigger(tailer: Tailer) -> str:
@@ -102,6 +107,15 @@ class GrokMirror:
     tailer: grok_sessions.GrokTailer
 
 
+def _seen(entry: SessionEntry) -> tuple[Control, float]:
+    """Who holds a session, and when a close last filed it.
+
+    The second because the first can be back where it was: a terminal takes a session that nobody
+    held, and a close ends the CLI, all of it during one look.
+    """
+    return entry.session.control, entry.closed_at
+
+
 class MirrorService:
     def __init__(
         self,
@@ -136,17 +150,19 @@ class MirrorService:
     def start(self) -> None:
         self.hub.shared.reader = self
         self._started = True
+        # Named, because a round that is given up is logged under its loop's name.
         self._tasks = [
-            asyncio.create_task(self._scan_loop()),
-            asyncio.create_task(self._tail_loop()),
+            asyncio.create_task(self._scan_loop(), name="terminal-scan"),
+            asyncio.create_task(self._settings_loop(), name="settings-backfill"),
+            asyncio.create_task(self._tail_loop(), name="terminal-tail"),
         ]
         codex_daemon, grok_leader = self.codex_daemon, self.grok_leader
         if codex_daemon is not None:
-            tick = codex_daemon.tick
-            self._tasks.append(asyncio.create_task(self._tick_loop("codex", tick, resolve_codex)))
+            ticks = self._tick_loop("codex", codex_daemon.tick, resolve_codex)
+            self._tasks.append(asyncio.create_task(ticks, name="codex-tick"))
         if grok_leader is not None:
-            tick = grok_leader.tick
-            self._tasks.append(asyncio.create_task(self._tick_loop("grok", tick, resolve_grok)))
+            ticks = self._tick_loop("grok", grok_leader.tick, resolve_grok)
+            self._tasks.append(asyncio.create_task(ticks, name="grok-tick"))
 
     async def stop(self) -> None:
         if self.hub.shared.reader is self:
@@ -188,29 +204,40 @@ class MirrorService:
 
     async def _scan_loop(self) -> None:
         # Who holds what comes first: it is what a hello says about every session,
-        # and the settings read below take a whole file per session.
+        # and the settings take a whole file per session.
         try:
-            await self.scan_once(settings=False)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            log.exception("terminal session scan failed")
+            await self._scan_round(settings=False)
         finally:
             self._settled.set()
-        # Before the next scan, and on the same task, so the settings of a
-        # session the hub starts with are read exactly once.
-        try:
-            await self._backfill_known()
-        except Exception:
-            log.exception("terminal session settings backfill failed")
         while True:
-            try:
-                await self.scan_once()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("terminal session scan failed")
+            await self._scan_round()
             await asyncio.sleep(SCAN_INTERVAL)
+
+    async def _settings_loop(self) -> None:
+        """Read the settings of the sessions the hub starts with, until one pass is through them.
+
+        A pass that is given up has read some of them, and the next one goes on with the rest. It
+        runs beside the scans, which would otherwise wait with it for a transcript that cannot be
+        read.
+        """
+        await self._settled.wait()
+        while not await run_round(
+            self._backfill_known,
+            log,
+            "terminal session settings backfill failed",
+            limit=ROUND_LIMIT,
+        ):
+            await asyncio.sleep(SCAN_INTERVAL)
+
+    async def _scan_round(self, *, settings: bool = True) -> None:
+        timer = ScanTimer()
+        await run_round(
+            lambda: self.scan_once(settings=settings, timer=timer),
+            log,
+            "terminal session scan failed",
+            limit=ROUND_LIMIT,
+            part=lambda: timer.part,
+        )
 
     async def _tick_loop(
         self,
@@ -222,28 +249,34 @@ class MirrorService:
 
         The Codex daemon and the Grok leader answer when they can, and the scan
         that says who holds every other session used to wait for them; a tick
-        that fails is said once and tried again at the next interval.
+        that fails, or is given up, is said once and tried again at the next
+        interval.
         """
         while True:
-            try:
-                await tick(binary())
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("agent service tick failed", agent=agent)
+            await run_round(
+                lambda: tick(binary()),
+                log,
+                "agent service tick failed",
+                limit=ROUND_LIMIT,
+                agent=agent,
+            )
             await asyncio.sleep(SCAN_INTERVAL)
 
-    async def scan_once(self, *, settings: bool = True) -> None:
+    async def scan_once(self, *, settings: bool = True, timer: ScanTimer | None = None) -> None:
         """Re-scan the agent state directories and refresh who controls what.
 
         Only the filesystem walk runs off the loop: registering a mirror
         creates tasks, so it must happen on the event loop thread. `settings`
         is whether the sessions just adopted have their settings read too. The
-        scan says how long each part of it took.
+        scan says how long each part of it took, on `timer` when the caller
+        wants to know how far it is.
         """
-        timer = ScanTimer()
-        found_claude = await asyncio.to_thread(
-            transcripts.discover, self.limits.max_sessions, self.limits.max_age_days
+        timer = timer or ScanTimer()
+        found_claude = await own_thread(
+            "claude-files",
+            transcripts.discover,
+            self.limits.max_sessions,
+            self.limits.max_age_days,
         )
         timer.lap("claude_discover")
         # Claude's terminals first: the first hello waits for who holds what.
@@ -274,7 +307,9 @@ class MirrorService:
         if settings:
             # Every mirrored session whose settings have not been read yet: the
             # ones just adopted, and any whose read failed last time.
-            await self._backfill_settings(list(self._claude))
+            await self._backfill_settings(
+                list(self._claude), partial(own_thread, "adopted-settings")
+            )
             timer.lap("settings")
         timer.report(claude=len(self._claude), codex=len(self._codex), grok=len(self._grok))
 
@@ -288,16 +323,16 @@ class MirrorService:
         """
         if self.codex_daemon is not None and not self.codex_daemon.indexed:
             return None
-        return await asyncio.to_thread(
-            rollouts.discover, self.limits.max_sessions, self.limits.max_age_days
+        return await own_thread(
+            "codex-files", rollouts.discover, self.limits.max_sessions, self.limits.max_age_days
         )
 
     async def _discover_grok(self) -> list[grok_sessions.GrokSessionInfo] | None:
         """The update logs to mirror, or None while the leader has not been tried yet (A28)."""
         if self.grok_leader is not None and not self.grok_leader.attempted:
             return None
-        return await asyncio.to_thread(
-            grok_sessions.discover, self.limits.max_sessions, self.limits.max_age_days
+        return await own_thread(
+            "grok-files", grok_sessions.discover, self.limits.max_sessions, self.limits.max_age_days
         )
 
     def _driven_claude(self) -> set[str]:
@@ -413,8 +448,8 @@ class MirrorService:
 
     # ------------------------------------------------------------- settings
 
-    async def _backfill_known(self) -> None:
-        """Read the settings of every mirrored Claude session the hub starts with.
+    async def _backfill_known(self) -> bool:
+        """Read the settings of every mirrored Claude session the hub starts with; True at the end.
 
         A session restored from the registry has no mirror yet, and one whose
         transcript is too old to be re-discovered never gets one, so this pass is
@@ -425,10 +460,14 @@ class MirrorService:
                 session_id
                 for session_id, entry in self.hub.entries.items()
                 if entry.session.agent == "claude" and self._adoptable(entry)
-            ]
+            ],
+            partial(own_thread, "known-settings"),
         )
+        return True
 
-    async def _backfill_settings(self, session_ids: list[str]) -> None:
+    async def _backfill_settings(
+        self, session_ids: list[str], in_thread: InThread = asyncio.to_thread
+    ) -> None:
         """Publish what the terminal chose, from one whole-file read per session.
 
         Only a read that worked counts as done: one that failed is tried again
@@ -440,24 +479,29 @@ class MirrorService:
                 continue
             if not self._adoptable(entry):
                 continue
-            path = await self._transcript_path(entry, session_id)
-            if path is None:
-                continue
+            # Before the read, so that two passes beside each other never read one file twice.
             self._settings_read.add(session_id)
+            settings: dict[str, str] | None = None
             try:
-                settings = await asyncio.to_thread(transcripts.latest_settings, path)
+                path = await self._transcript_path(entry, session_id, in_thread)
+                if path is not None:
+                    settings = await in_thread(transcripts.latest_settings, path)
             except Exception as exc:
-                self._settings_read.discard(session_id)
                 log.warning("reading a session's settings failed", error=type(exc).__name__)
-                continue
+            finally:
+                if settings is None:
+                    # Nothing of it was read, given up in the middle or not: a later pass does.
+                    self._settings_read.discard(session_id)
             if settings:
                 await entry.channel.set_meta(**settings)
 
     @staticmethod
-    async def _transcript_path(entry: SessionEntry, session_id: str) -> str | None:
+    async def _transcript_path(
+        entry: SessionEntry, session_id: str, in_thread: InThread = asyncio.to_thread
+    ) -> str | None:
         if entry.transcript is not None:
             return entry.transcript
-        found = await asyncio.to_thread(transcripts.find_transcript, session_id)
+        found = await in_thread(transcripts.find_transcript, session_id)
         return str(found) if found is not None else None
 
     def _codex_is_daemons(self, thread_id: str) -> bool:
@@ -570,7 +614,6 @@ class MirrorService:
         The writers of every file the registry does not answer for are read in
         one pass, not one helper process per file.
         """
-        active, known = await asyncio.to_thread(grok_sessions.active_ids)
         tracked: list[tuple[str, SessionEntry, GrokMirror]] = []
         for session_id, mirror in list(self._grok.items()):
             if self._grok_is_leaders(session_id):
@@ -579,12 +622,14 @@ class MirrorService:
             entry = self._live_entry(session_id, self._grok)
             if entry is not None:
                 tracked.append((session_id, entry, mirror))
+        seen = {session_id: _seen(entry) for session_id, entry, _ in tracked}
+        active, known = await asyncio.to_thread(grok_sessions.active_ids)
         unanswered = [item for item in tracked if not (known and item[0] in active)]
         writers = await file_writers(grok_sessions.WRITERS) if unanswered else None
         if writers is not None and not writers.complete:
             log.warning("the grok log writers could not be read; control is left as it was")
         for session_id, entry, mirror in tracked:
-            if not self._still_mirrored(session_id, entry):
+            if not self._as_looked_at(session_id, entry, seen[session_id]):
                 continue
             if known and session_id in active:
                 owned = True
@@ -605,9 +650,21 @@ class MirrorService:
         """
         return entry.runner is None and entry.session.origin != "remote"
 
-    def _still_mirrored(self, session_id: str, entry: SessionEntry) -> bool:
-        """Whether a session looked at before a scan awaited anything is still the mirror's."""
-        return self.hub.entries.get(session_id) is entry and self._adoptable(entry)
+    def _as_looked_at(
+        self, session_id: str, entry: SessionEntry, seen: tuple[Control, float]
+    ) -> bool:
+        """Whether what a look at the processes found still holds for a session.
+
+        A look takes a moment, and what changes a session meanwhile knows better: a close or a
+        take over has ended the CLI the look had already seen, and applying it would bring the
+        closed row back (A61), or give the terminal a session the device drives. `seen` is what
+        `_seen` said as the look began. The next scan looks again.
+        """
+        return (
+            self.hub.entries.get(session_id) is entry
+            and entry.runner is None
+            and _seen(entry) == seen
+        )
 
     def _live_entry(self, session_id: str, mirrors: dict[str, Any]) -> SessionEntry | None:
         """Re-resolve the hub entry, dropping the mirror when it is no longer ours.
@@ -627,7 +684,9 @@ class MirrorService:
 
         Sessions with a transcript come from the mirror; a session an attachment
         created before its first turn has no transcript yet, and would otherwise
-        never learn that its CLI has gone.
+        never learn that its CLI has gone. One an app launched is never mirrored,
+        and while no process of the device's runs it, nothing else would tell of
+        a CLI the shim did not start in it.
         """
         tracked: list[tuple[str, SessionEntry, ClaudeMirror | None]] = []
         for session_id, mirror in list(self._claude.items()):
@@ -638,9 +697,8 @@ class MirrorService:
         for session_id, entry in list(self.hub.entries.items()):
             if session_id in seen or entry.session.agent != "claude":
                 continue
-            if entry.shared is None and entry.session.control != "terminal":
-                continue
-            if entry.runner is None:
+            known = entry.shared is not None or entry.session.control == "terminal"
+            if entry.runner is None and (known or entry.session.origin == "remote"):
                 tracked.append((session_id, entry, None))
         return tracked
 
@@ -653,9 +711,10 @@ class MirrorService:
         directory out of it.
         """
         tracked = self._claude_tracked()
-        driven = self._held_claude_processes()
+        driven = self._own_claude_processes()
         if not tracked and not driven:
             return
+        seen = {session_id: _seen(entry) for session_id, entry, _ in tracked}
         scan = self.hub.bindings.refine(await scan_holders())
         if not scan.complete:
             log.warning("the terminal holder scan was incomplete; control is left as it was")
@@ -663,7 +722,9 @@ class MirrorService:
             [
                 SessionRef(
                     session_id,
-                    cwd=entry.session.cwd,
+                    # Only a CLI that names it is in a session an app launched: the person may run
+                    # another one in the same directory.
+                    cwd=entry.session.cwd if entry.session.origin != "remote" else None,
                     pid=entry.holder_pid,
                     identity=entry.holder_identity,
                 )
@@ -682,11 +743,16 @@ class MirrorService:
                 continue
             if not scan.complete:
                 continue
+            if not self._as_looked_at(session_id, entry, seen[session_id]):
+                continue
             holder = assigned.get(session_id)
             if holder is not None:
                 entry.holder_pid = holder.pid
                 entry.holder_identity = holder.identity
                 await self.hub.terminal_holds(entry, True, running)
+            elif entry.session.origin == "remote" and entry.session.control != "terminal":
+                # Nobody is in it, and no app was told that somebody is: its state is its own.
+                continue
             else:
                 entry.holder_pid = None
                 entry.holder_identity = None
@@ -697,9 +763,10 @@ class MirrorService:
                 await self.hub.terminal_holds(entry, False)
         if scan.complete:
             await self._yield_to_terminals(driven, scan, assigned)
+            await self.hub.hang_up_abandoned(scan)
 
-    def _held_claude_processes(self) -> list[SessionEntry]:
-        """The Claude sessions the device holds and runs a process of its own for (A58)."""
+    def _own_claude_processes(self) -> list[SessionEntry]:
+        """The Claude sessions the device runs a process of its own for (A58)."""
         return [
             entry
             for entry in self.hub.entries.values()
@@ -726,13 +793,31 @@ class MirrorService:
                 (h for h in scan.holders if h.session_id == session_id and h.pid not in taken),
                 None,
             )
-            if holder is None or not await self.hub.release_process(entry):
-                continue
-            log.info("a terminal took a session the device held; stopped the device's process")
-            entry.holder_pid = holder.pid
-            entry.holder_identity = holder.identity
-            taken.add(holder.pid)
-            await self.hub.terminal_holds(entry, True)
+            if holder is not None and await self._hand_over(entry, holder):
+                taken.add(holder.pid)
+
+    async def _hand_over(self, entry: SessionEntry, holder: Holder) -> bool:
+        """Give a session to the terminal that took it, to the end even in a scan that is given up.
+
+        Cut off half way, the device's process could run on with nobody to know of it, what its
+        runner published would be published again from the transcript, and a session started from
+        an app would go on as the device's own until the next scan.
+        """
+        handing = asyncio.create_task(self._let_terminal_take(entry, holder))
+        try:
+            return await asyncio.shield(handing)
+        except asyncio.CancelledError:
+            await asyncio.wait({handing})
+            raise
+
+    async def _let_terminal_take(self, entry: SessionEntry, holder: Holder) -> bool:
+        if not await self.hub.release_process(entry):
+            return False
+        log.info("a terminal took a session the device held; stopped the device's process")
+        entry.holder_pid = holder.pid
+        entry.holder_identity = holder.identity
+        await self.hub.terminal_holds(entry, True)
+        return True
 
     async def _refresh_codex_control(self) -> None:
         """A rollout some Codex process writes is a terminal's; one nobody writes is nobody's.
@@ -751,12 +836,13 @@ class MirrorService:
                 tracked.append((session_id, entry, mirror))
         if not tracked:
             return
+        seen = {session_id: _seen(entry) for session_id, entry, _ in tracked}
         writers = await file_writers(rollouts.WRITERS)
         if not writers.complete:
             log.warning("the codex rollout writers could not be read; control is left as it was")
             return
         for session_id, entry, mirror in tracked:
-            if not self._still_mirrored(session_id, entry):
+            if not self._as_looked_at(session_id, entry, seen[session_id]):
                 continue
             procs = writers.of(mirror.tailer.path)
             self._note_writer(entry, procs)
@@ -776,12 +862,9 @@ class MirrorService:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), TAIL_INTERVAL)
             self._wake.clear()
-            try:
-                await self.tail_once()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("terminal session tail failed")
+            # Never cut off: a read moves its file's mark on before the rows are published, so
+            # a pass stopped in between would lose them, or publish them again after a restart.
+            await run_round(self.tail_once, log, "terminal session tail failed", limit=None)
 
     async def tail_once(self) -> None:
         await self._adopt_attached()

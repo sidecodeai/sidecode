@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -1419,6 +1420,14 @@ async def test_a_named_thread_in_history_is_titled_by_its_name(harness: Harness)
     harness.daemon.replies["thread/loaded/list"] = {"data": []}
     await indexed(harness)
     assert harness.hub.entry(THREAD).session.title == "Fix the web typecheck"
+
+
+def test_a_thread_s_id_says_when_it_was_opened() -> None:
+    at = datetime(2026, 9, 10, 15, 9, 46, 326000, tzinfo=UTC)
+    assert threads.opened_at(THREAD) == round(at.timestamp() * 1000)
+    # Another kind of UUID, and what is none, do not.
+    assert threads.opened_at("0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d") is None
+    assert threads.opened_at("t-new") is None
 
 
 def test_a_thread_summary_separates_its_name_from_its_first_prompt() -> None:

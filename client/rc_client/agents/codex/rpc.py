@@ -8,12 +8,12 @@ stream, exactly as the upstream wrapper does.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from ...errors import RcError
+from ...helper_process import end_child
 from ...logging_setup import logger
 from .errors import CodexError
 from .provenance import DAEMON_CLIENT_NAME, EMBEDDED_CLIENT_NAME
@@ -91,16 +91,8 @@ class CodexAppServer:
         if self._reader:
             self._reader.cancel()
         process = self._process
-        if process is not None and process.returncode is None:
-            # Signalling a child that has just exited raises rather than
-            # returning, and this runs while a session is being torn down.
-            with contextlib.suppress(ProcessLookupError):
-                process.terminate()
-                try:
-                    await asyncio.wait_for(process.wait(), timeout=5.0)
-                except TimeoutError:
-                    process.kill()
-                    await process.wait()
+        if process is not None:
+            await end_child(process)
         self._process = None
 
     async def _write(self, payload: dict[str, Any]) -> None:

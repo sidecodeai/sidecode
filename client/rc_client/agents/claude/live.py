@@ -1,10 +1,11 @@
 """Claude Code's own record of a running CLI: `<claude home>/sessions/<pid>.json`.
 
-Claude Code writes one small file per interactive process and keeps its `sessionId` current across
-`/resume`, `/clear` and compaction. That is the account of which session a terminal is in that the
-channel bridge cannot give, because its environment is fixed when the CLI starts, and that a
-`SessionStart` hook cannot give when it fired while the daemon was down. The device sets it against
-what the hook said, by when each was said: the later word names the session.
+Claude Code writes one small file per interactive process, one it keeps in the background included,
+and keeps its `sessionId` current across `/resume`, `/clear` and compaction. That is the account of
+which session a terminal is in that the channel bridge cannot give, because its environment is fixed
+when the CLI starts, and that a `SessionStart` hook cannot give when it fired while the daemon was
+down. The device sets it against what the hook said, by when each was said: the later word names the
+session.
 
 The format is Claude Code's and is not documented, so a file that does not look as expected says
 nothing, and fields this module does not read are ignored.
@@ -13,10 +14,16 @@ The record also says what the CLI is doing: `status` is `busy`, `idle` or `waiti
 `waitingFor` says on what. While any dialog of its own is open, its usage-limit menu among them, it
 is `waiting` for `dialog open` (A63).
 
+The record of a session Claude Code goes on running in the background says so in `kind`, and names
+in `jobId` the job `claude stop` takes (A72). One that lacks either is an ordinary session's.
+
 A record belongs to the process it was written for, and its pid may be somebody else's by now.
 `procStart` is that process's start time as `ps -o lstart=` prints it in UTC and the C locale,
-which is how `procscan` reports every start time on macOS. Elsewhere the two are written
-differently, nothing matches, and no record is believed.
+which is how `procscan` reports every start time on macOS. On Linux the two are written
+differently and cannot be set against each other. One kind of record can be told there all the
+same, a background session's: the device's bridge, a child of that very process, has the name of
+the job in its environment, and no other process's record gives it. The environment alone says
+nothing, since everything started from a background session inherits it (A72).
 """
 
 from __future__ import annotations
@@ -27,10 +34,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from ...channel import wire
 from . import runtime
 
 MAX_RECORD_BYTES = 64 * 1024
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
+BACKGROUND = "bg"
 WAITING = "waiting"
 DIALOG_OPEN = "dialog open"
 
@@ -50,6 +59,16 @@ class LiveRecord:
     # How the process was started: `cli` for a terminal, something else for an IDE's panel
     # or an SDK; empty when the record does not say.
     entrypoint: str = ""
+    # What runs the process: `interactive` for one somebody started, `bg` for one Claude Code
+    # keeps in the background; empty when the record does not say.
+    kind: str = ""
+    # The name `claude stop` knows a background session by; empty for any other.
+    job_id: str = ""
+
+    @property
+    def background(self) -> bool:
+        """Whether Claude Code runs this session in the background and says how to stop it."""
+        return self.kind == BACKGROUND and bool(self.job_id)
 
 
 def sessions_dir() -> Path:
@@ -70,16 +89,25 @@ def read_records() -> dict[int, LiveRecord]:
     return records
 
 
-def verified(records: Mapping[int, LiveRecord], pid: int, started: str | None) -> LiveRecord | None:
+def verified(
+    records: Mapping[int, LiveRecord], pid: int, started: str | None, job_id: str = ""
+) -> LiveRecord | None:
     """The record of this process, when it is the process's own.
 
-    `started` is the process's start time as `procscan` reports it; a process whose start time
-    cannot be read has no record to check against, so it has none from here.
+    `started` is the process's start time as `procscan` reports it, and decides wherever it can be
+    set against the record's. Where it cannot, or could not be read, `job_id` does, the background
+    job that the environment of the process's bridge names: the record has to name the same one.
     """
     record = records.get(pid)
-    if record is None or started is None:
+    if record is None:
         return None
-    return record if record.started == _plain(started) else None
+    if started is not None and record.started == _plain(started):
+        return record
+    if started is not None and not started.isdigit():
+        # Two dates that differ are two processes, and the record is of the one that had this pid
+        # before. On Linux `started` counts clock ticks, which say nothing against a date.
+        return None
+    return record if job_id and record.job_id == job_id else None
 
 
 def dialog_open(pid: int, session_id: str) -> bool | None:
@@ -122,14 +150,20 @@ def _parse(path: Path) -> LiveRecord | None:
     if not isinstance(started, str) or not started.strip():
         return None
     updated = payload.get("updatedAt")
-    entrypoint = payload.get("entrypoint")
+    job_id = _word(payload.get("jobId"))
     return LiveRecord(
         pid=pid,
         session_id=session_id,
         started=_plain(started),
         updated_at=updated if isinstance(updated, int) and not isinstance(updated, bool) else 0,
-        entrypoint=entrypoint if isinstance(entrypoint, str) else "",
+        entrypoint=_word(payload.get("entrypoint")),
+        kind=_word(payload.get("kind")),
+        job_id=job_id if wire.JOB_ID.fullmatch(job_id) else "",
     )
+
+
+def _word(value: object) -> str:
+    return value if isinstance(value, str) else ""
 
 
 def _plain(started: str) -> str:

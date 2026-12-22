@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,7 @@ from rc_client.registry import Registry
 from rc_client.sessions import mirror as mirror_module
 from rc_client.sessions.hub import SessionHub
 from rc_client.sessions.mirror import ClaudeMirror, MirrorService
+from tests.process_helpers import SOON, until
 
 
 def model_row(model_id: str) -> dict[str, Any]:
@@ -138,6 +141,64 @@ async def test_a_settings_read_that_failed_is_tried_again_and_stops_no_other(
     await mirrored.mirror.scan_once()
     assert mirrored.hub.entry("first").session.model == "claude-opus-5"
     await mirrored.close()
+
+
+@pytest.mark.parametrize(("limit", "given_up"), [(600.0, 0), (0.05, 2)])
+async def test_the_settings_of_old_sessions_are_read_beside_the_scans_until_all_of_them_are(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    limit: float,
+    given_up: int,
+) -> None:
+    """No scan finds a session that old, so what a pass left unread nothing else would read."""
+    mirrored = Mirrored(tmp_path, monkeypatch)
+    models = {"first": "claude-opus-5", "second": "claude-fable-5-1"}
+    for session_id, model in models.items():
+        path = tmp_path / f"{session_id}.jsonl"
+        write_lines(path, [encoded(model_row(model))])
+        session = Session(session_id, "dev-1", "claude", str(tmp_path), origin="terminal")
+        mirrored.hub.register_mirrored(session, transcript=str(path))
+    read, go_on = transcripts.latest_settings, threading.Event()
+    reads: list[str] = []
+    scans: list[None] = []
+
+    def hangs_at_first(path: str) -> dict[str, str]:
+        reads.append(path)
+        if len(reads) == 1:
+            go_on.wait(SOON)
+        return read(path)
+
+    def finds_none(*args: Any) -> list[TranscriptInfo]:
+        scans.append(None)
+        return []
+
+    def rounds_given_up() -> int:
+        logged = [record.getMessage() for record in caplog.records]
+        return logged.count("a round took too long and was given up")
+
+    def still_at_it() -> bool:
+        return any(task.get_name() == "settings-backfill" for task in asyncio.all_tasks())
+
+    monkeypatch.setattr(transcripts, "latest_settings", hangs_at_first)
+    monkeypatch.setattr(transcripts, "discover", finds_none)
+    monkeypatch.setattr(mirror_module, "SCAN_INTERVAL", 0.01)
+    monkeypatch.setattr(mirror_module, "ROUND_LIMIT", limit)
+    mirrored.mirror.start()
+    try:
+        await until(lambda: len(reads) == 1)
+        before = len(scans)
+        await until(lambda: len(scans) > before + 2 and rounds_given_up() >= given_up)
+
+        go_on.set()
+
+        await until(lambda: not still_at_it())
+        found = {key: entry.session.model for key, entry in mirrored.hub.entries.items()}
+        assert found == models
+    finally:
+        go_on.set()
+        await mirrored.mirror.stop()
+        await mirrored.close()
 
 
 # -------------------------------------------------------------------- blocks

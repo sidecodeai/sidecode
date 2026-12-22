@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -28,13 +30,17 @@ from rc_client.agents.claude.transcripts import (
 )
 from rc_client.agents.codex import rollouts as codex_rollouts
 from rc_client.agents.codex.rollouts import RolloutTailer
-from rc_client.models import AgentInfo, Session
+from rc_client.models import AgentInfo, Origin, Session
 from rc_client.procscan import Proc
 from rc_client.registry import Registry
 from rc_client.sessions import mirror as mirror_module
 from rc_client.sessions.attach import Attachment
 from rc_client.sessions.hub import SessionHub
 from rc_client.sessions.mirror import MirrorService
+from rc_client.sessions.offsets import offset_key
+from rc_client.sessions.scan_timing import SCAN_PARTS, ScanTimer
+from tests.process_helpers import SOON, promptly, until
+from tests.test_hub import FakeRunner
 
 
 def write_rows(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -638,6 +644,100 @@ async def test_a_mirrored_session_reports_the_settings_the_terminal_chose(
     registry.close()
 
 
+async def test_settings_whose_reading_was_cut_off_are_read_by_a_later_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A scan that takes too long is given up wherever it is, and has then read nothing here."""
+    registry = Registry(tmp_path / "state.sqlite3")
+
+    async def publish(frame: dict[str, Any]) -> None:
+        return None
+
+    hub = SessionHub(registry, publish, "dev-1", lambda: [claude_agent()])
+    found = seed_transcript(tmp_path, "live", str(tmp_path))
+    write_rows(Path(found.path), [model_row("claude-fable-5-1")])
+    monkeypatch.setattr(claude_transcripts, "discover", lambda *args: [found])
+    monkeypatch.setattr(codex_rollouts, "discover", lambda *args: [])
+    no_terminal(monkeypatch)
+    started, go_on = threading.Event(), threading.Event()
+
+    def slow_the_first_time(path: str) -> dict[str, Any]:
+        if not started.is_set():
+            started.set()
+            go_on.wait(SOON)
+        return latest_settings(path)
+
+    monkeypatch.setattr(claude_transcripts, "latest_settings", slow_the_first_time)
+    mirror = MirrorService(hub)
+    scan = asyncio.create_task(mirror.scan_once())
+    await until(started.is_set)
+
+    scan.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await promptly(scan)
+    go_on.set()
+    await mirror.scan_once()
+
+    assert hub.entry("live").session.model == "claude-fable-5-1"
+    await hub.close()
+    registry.close()
+
+
+@pytest.mark.parametrize("origin", ["terminal", "remote"])
+async def test_a_session_a_terminal_takes_is_handed_over_to_the_end_by_a_scan_that_is_given_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, origin: Origin
+) -> None:
+    """Cut off half way, what its runner published would be published again from the file.
+
+    And one that an app started would go on as the device's own until the next scan.
+    """
+    registry = Registry(tmp_path / "state.sqlite3")
+
+    async def publish(frame: dict[str, Any]) -> None:
+        return None
+
+    hub = SessionHub(registry, publish, "dev-1", lambda: [claude_agent()])
+    found = seed_transcript(tmp_path, "live", str(tmp_path))
+    seed_session(registry, "live", str(tmp_path), archived=False)
+    hub.load()
+    entry = hub.entry("live")
+    entry.session.origin, entry.session.control = origin, "remote"
+    entry.session.held, entry.transcript = True, found.path
+    stopping, may_go = asyncio.Event(), asyncio.Event()
+
+    class SlowToStop(FakeRunner):
+        async def close(self) -> None:
+            stopping.set()
+            await may_go.wait()
+            await super().close()
+
+    runner = SlowToStop(entry.channel)
+    entry.runner = runner
+    cli = Holder(pid=900, identity=(900, "s"), session_id="live", cwd=str(tmp_path))
+
+    async def scan_holders() -> HolderScan:
+        return HolderScan(holders=[cli], complete=True)
+
+    monkeypatch.setattr(mirror_module, "scan_holders", scan_holders)
+    scan = asyncio.create_task(MirrorService(hub)._refresh_claude_control())
+    await promptly(stopping.wait())
+
+    scan.cancel()
+    await asyncio.sleep(0)
+    may_go.set()
+    with pytest.raises(asyncio.CancelledError):
+        await promptly(scan)
+
+    assert runner.closed is True
+    assert (entry.session.control, entry.session.state) == ("terminal", "readonly")
+    assert (entry.holder_pid, entry.holder_identity) == (cli.pid, cli.identity)
+    # The mark a mirror starts from: nothing mirrors a session that an app started.
+    mark = str(found.size) if origin == "terminal" else None
+    assert registry.get_kv(offset_key("live")) == mark
+    await hub.close()
+    registry.close()
+
+
 async def test_a_session_this_device_drives_keeps_its_own_settings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -723,4 +823,60 @@ async def test_a_closed_bridge_asks_after_its_own_process_not_the_directory(
     assert entry.holder_pid is None
 
     await hub.close()
+    registry.close()
+
+
+async def test_a_scan_that_is_given_up_names_its_loop_and_the_part_it_was_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    registry = Registry(tmp_path / "state.sqlite3")
+
+    async def publish(frame: dict[str, Any]) -> None:
+        return None
+
+    async def never_answers() -> HolderScan:
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+    monkeypatch.setattr(mirror_module, "scan_holders", never_answers)
+    monkeypatch.setattr(mirror_module, "ROUND_LIMIT", 0.05)
+    seeded = seed_transcript(tmp_path, "live", str(tmp_path))
+    monkeypatch.setattr(claude_transcripts, "discover", lambda *args: [seeded])
+    mirror = MirrorService(SessionHub(registry, publish, "dev-1", lambda: [claude_agent()]))
+
+    mirror.start()
+    try:
+        assert await mirror.wait_settled(SOON) is True
+    finally:
+        await mirror.stop()
+        registry.close()
+
+    [first, *_] = [record for record in caplog.records if record.name == "rc_client.mirror"]
+    assert first.levelname == "WARNING"
+    assert first.getMessage() == "a round took too long and was given up"
+    assert first.__dict__["context"] == {
+        "loop": "terminal-scan",
+        "seconds": 0.05,
+        "part": "claude_control",
+    }
+
+
+async def test_every_part_of_a_scan_can_be_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = Registry(tmp_path / "state.sqlite3")
+
+    async def publish(frame: dict[str, Any]) -> None:
+        return None
+
+    monkeypatch.setattr(claude_transcripts, "discover", lambda *args: [])
+    monkeypatch.setattr(codex_rollouts, "discover", lambda *args: [])
+    no_terminal(monkeypatch)
+    timer = ScanTimer()
+    assert timer.part == SCAN_PARTS[0]
+
+    await MirrorService(SessionHub(registry, publish, "dev-1", lambda: [])).scan_once(timer=timer)
+
+    assert tuple(timer._laps) == SCAN_PARTS
+    assert timer.part == ""
     registry.close()

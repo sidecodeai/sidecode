@@ -109,7 +109,7 @@ class TerminalBindings:
                 holders.append(holder)
             else:
                 holders.append(replace(holder, session_id=binding.start.session_id))
-        return HolderScan(holders=holders, complete=scan.complete)
+        return replace(scan, holders=holders)
 
     def _save(self) -> None:
         kept = [_encode(item) for item in self._bindings.values() if item.process is not None]

@@ -9,12 +9,12 @@ must never block the stream that is still delivering the turn.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
 from ...errors import RcError
+from ...helper_process import end_child
 from ...logging_setup import logger
 
 log = logger("rc_client.grok.acp")
@@ -130,11 +130,17 @@ class GrokAgent:
             limit=MAX_LINE_BYTES,
         )
         self._reader = asyncio.create_task(self._read_loop())
-        return await self.request(
-            "initialize",
-            {"protocolVersion": PROTOCOL_VERSION, "clientCapabilities": CLIENT_CAPABILITIES},
-            timeout=STARTUP_TIMEOUT,
-        )
+        try:
+            return await self.request(
+                "initialize",
+                {"protocolVersion": PROTOCOL_VERSION, "clientCapabilities": CLIENT_CAPABILITIES},
+                timeout=STARTUP_TIMEOUT,
+            )
+        except asyncio.CancelledError:
+            # Whoever starts an agent closes one that fails to answer, but nobody is left to
+            # close one whose start is cut off, and its process would stay for good.
+            await self.close()
+            raise
 
     async def close(self) -> None:
         self._closed = True
@@ -151,16 +157,8 @@ class GrokAgent:
         if self._reader:
             self._reader.cancel()
         process = self._process
-        if process is not None and process.returncode is None:
-            # Signalling a child that has just exited raises rather than
-            # returning, and this runs while a session is being torn down.
-            with contextlib.suppress(ProcessLookupError):
-                process.terminate()
-                try:
-                    await asyncio.wait_for(process.wait(), timeout=5.0)
-                except TimeoutError:
-                    process.kill()
-                    await process.wait()
+        if process is not None:
+            await end_child(process)
         self._process = None
 
     # ---------------------------------------------------------------- writes

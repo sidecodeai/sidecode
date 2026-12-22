@@ -20,6 +20,7 @@ from ...config import MirrorConfig
 from ...errors import RcError
 from ...logging_setup import logger
 from ...models import AgentAccount
+from ...rounds import ROUND_LIMIT, run_round
 from . import catalog, runtime
 from .account_email import AccountEmail
 from .conversations import Conversations
@@ -85,13 +86,7 @@ class AntigravityService:
     async def _every(self, seconds: float, step: Callable[[], Awaitable[bool | None]]) -> None:
         """Run `step` every `seconds`; one that says False, as it waits for the link, sooner."""
         while True:
-            ran: bool | None = None
-            try:
-                ran = await step()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("an Antigravity check failed")
+            ran = await run_round(step, log, "an Antigravity check failed", limit=ROUND_LIMIT)
             await asyncio.sleep(LINK_WAIT if ran is False else seconds)
 
     async def list_once(self) -> bool:

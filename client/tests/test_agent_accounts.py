@@ -21,6 +21,7 @@ from rc_client.agents import anthropic_usage
 from rc_client.agents.claude import account as claude_account
 from rc_client.agents.claude import runtime as claude_runtime
 from rc_client.agents.codex import account as codex_account
+from rc_client.agents.codex import rollouts as codex_rollouts
 from rc_client.agents.codex import runtime as codex_runtime
 from rc_client.agents.grok import account as grok_account
 from rc_client.agents.grok import runtime as grok_runtime
@@ -454,6 +455,7 @@ def test_the_homes_these_tests_read_are_never_a_real_one(tmp_path: Path) -> None
         claude_account.credentials_file(),
         claude_account.config_file(),
         codex_account.auth_file(),
+        vars(codex_rollouts)["SESSIONS_DIR"],
         grok_account.auth_file(),
         pi_account.auth_file(),
     ):

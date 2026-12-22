@@ -1,10 +1,17 @@
-"""Reading `lsof -F` reports, and failing closed when one cannot be read."""
+"""What the process scans tell, and failing closed when they cannot be read."""
 
 from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime
 
 import pytest
 
 from rc_client import procscan
+from rc_client.procscan import Proc
 
 # A real `lsof -n -P -w -p … -F pftn` report from a Mac, trimmed: a Codex TUI
 # with its working directory, a mapped executable, its terminal and a rollout it
@@ -61,3 +68,45 @@ async def test_open_paths_fails_closed_when_lsof_does_not_finish(
     assert await procscan.process_open_paths([97125]) == ({}, False)
     # Nothing to ask about is a complete answer, not an unknown one.
     assert await procscan.process_open_paths([]) == ({}, True)
+
+
+async def test_a_process_tells_when_it_was_started() -> None:
+    """The real scan of this system, over a process of the test's own."""
+    before = time.time()
+    with subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE) as child:
+        after = time.time()
+        scan = await procscan.scan_processes()
+        assert child.stdin is not None
+        child.stdin.close()
+    [proc] = [proc for proc in scan.procs if proc.pid == child.pid]
+    started = procscan.started_at(proc)
+    assert started is not None
+    assert (before - 3) * 1000 < started <= after * 1000
+
+
+@pytest.mark.parametrize(
+    "start, at",
+    [
+        ("Tue Dec 22 19:17:33 2026", datetime(2026, 12, 22, 19, 17, 33, tzinfo=UTC)),
+        ("Tue Dec 1 09:05:01 2026", datetime(2026, 12, 1, 9, 5, 1, tzinfo=UTC)),
+        ("s", None),
+        ("", None),
+    ],
+)
+def test_a_start_time_is_read_as_ps_prints_it(
+    monkeypatch: pytest.MonkeyPatch, start: str, at: datetime | None
+) -> None:
+    monkeypatch.setattr(procscan, "IS_LINUX", False)
+    proc = Proc(pid=7, ppid=1, start=start, command="codex")
+    assert procscan.started_at(proc) == (at and at.timestamp() * 1000)
+
+
+def test_a_start_time_is_counted_from_the_boot_on_linux(monkeypatch: pytest.MonkeyPatch) -> None:
+    ticks = os.sysconf("SC_CLK_TCK")
+    monkeypatch.setattr(procscan, "IS_LINUX", True)
+    monkeypatch.setattr(procscan, "_linux_boot", lambda: 1_797_900_000)
+    proc = Proc(pid=7, ppid=1, start=str(90 * ticks + ticks // 2), command="codex")
+    assert procscan.started_at(proc) == 1_797_900_090_000
+    assert procscan.started_at(Proc(pid=7, ppid=1, start="", command="codex")) is None
+    monkeypatch.setattr(procscan, "_linux_boot", lambda: None)
+    assert procscan.started_at(proc) is None

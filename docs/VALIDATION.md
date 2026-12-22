@@ -96,5 +96,10 @@ as an app on `WS /ws/app` with `Authorization: Bearer <token>`:
     caught up` for the session. Then serve a newer client build while a turn runs: the device keeps
     its old build until the session has been quiet for two minutes, and the gateway then logs
     `automatic client update`.
+13. Closed terminals (A72): with the shim as in step 11, open `claude` in a terminal and close the
+    window before typing anything: no untitled row stays in the web app. Do it again after a first
+    message and close the row in the web app: it goes to the Archive. In another `claude`, press
+    Ctrl-Z, use the shell, and type `fg`. The tests end only processes they started themselves and
+    run no real agent, so this is the check with one.
 
 Delete `/tmp/rc-smoke-data` and `/tmp/rc-smoke-home` afterwards.

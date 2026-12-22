@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import os
 import re
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .errors import RcError
+from .helper_process import run_helper
 
 GIT_TIMEOUT = 8.0
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -40,29 +40,24 @@ def _git_env() -> dict[str, str]:
 
 
 async def _git(cwd: str, *args: str, timeout: float = GIT_TIMEOUT) -> tuple[int, str, str]:
-    process = await asyncio.create_subprocess_exec(
-        "git",
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "core.pager=cat",
-        "-c",
-        "core.hooksPath=" + os.devnull,
-        *args,
-        cwd=cwd,
-        env=_git_env(),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
     try:
-        out, err = await asyncio.wait_for(process.communicate(), timeout=timeout)
+        done = await run_helper(
+            "git",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.pager=cat",
+            "-c",
+            "core.hooksPath=" + os.devnull,
+            *args,
+            timeout=timeout,
+            env=_git_env(),
+            cwd=cwd,
+            stderr=subprocess.PIPE,
+        )
     except TimeoutError:
-        # The child may have exited between the timeout and the signal.
-        with contextlib.suppress(ProcessLookupError):
-            process.kill()
-            await process.wait()
         return 124, "", "git timed out"
-    return process.returncode or 0, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+    return done.code, done.out.decode("utf-8", "replace"), done.err.decode("utf-8", "replace")
 
 
 async def git_info(path: str) -> dict[str, Any]:

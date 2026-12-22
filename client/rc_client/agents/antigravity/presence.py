@@ -25,6 +25,7 @@ import sys
 from dataclasses import dataclass, field
 
 from ... import procscan
+from ...helper_process import run_helper
 from ...logging_setup import logger
 
 log = logger("rc_client.antigravity.presence")
@@ -136,23 +137,14 @@ async def _programs(pids: list[int]) -> tuple[dict[int, str], bool]:
     if IS_LINUX:
         return await asyncio.to_thread(_linux_programs, pids), True
     try:
-        process = await asyncio.create_subprocess_exec(
-            "ps",
-            "-axww",
-            "-o",
-            "pid=,comm=",
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        out, _ = await asyncio.wait_for(process.communicate(), timeout=PROGRAM_TIMEOUT)
+        done = await run_helper("ps", "-axww", "-o", "pid=,comm=", timeout=PROGRAM_TIMEOUT)
     except (OSError, TimeoutError):
         return {}, False
-    if process.returncode != 0:
+    if done.code != 0:
         return {}, False
     wanted = set(pids)
     programs: dict[int, str] = {}
-    for line in out.decode("utf-8", "replace").splitlines():
+    for line in done.out.decode("utf-8", "replace").splitlines():
         head, _, program = line.strip().partition(" ")
         if head.isdigit() and int(head) in wanted:
             programs[int(head)] = program.strip()

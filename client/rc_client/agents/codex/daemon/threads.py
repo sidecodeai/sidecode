@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,6 +16,19 @@ EPHEMERAL = "ephemeral"
 
 def is_ephemeral(thread: dict[str, Any]) -> bool:
     return bool(thread.get(EPHEMERAL))
+
+
+def opened_at(thread_id: str) -> int | None:
+    """When a thread was opened, in milliseconds since the epoch; None when its id does not say.
+
+    Codex makes the ids UUIDv7, which begin with the time. `createdAt` is no help for a thread with
+    nothing in it: the daemon gives the time of the read.
+    """
+    try:
+        made = uuid.UUID(thread_id)
+    except ValueError:
+        return None
+    return made.int >> 80 if made.version == 7 else None
 
 
 def is_ours(thread: dict[str, Any]) -> bool:

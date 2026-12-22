@@ -7,6 +7,7 @@ import contextlib
 import platform
 import signal
 import socket
+from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Any
 
@@ -44,6 +45,7 @@ from .logging_setup import logger
 from .looplag import watch_loop_lag
 from .models import AgentInfo
 from .registry import Registry
+from .rounds import ROUND_LIMIT, run_round
 from .sessions.attach import AttachServer
 from .sessions.busy import busy_sessions
 from .sessions.hub import SessionHub
@@ -169,7 +171,7 @@ class Daemon:
         self.hub.resumes.start()
         # A58: the processes of the sessions the device holds stop after 30 minutes unused.
         self.hub.idle.start()
-        self._refresh_task = asyncio.create_task(self._refresh_loop())
+        self._refresh_task = asyncio.create_task(self._refresh_loop(), name="agent-refresh")
         self._lag_task = asyncio.create_task(watch_loop_lag(), name="loop-lag")
         self._sweep_task = asyncio.create_task(self._sweep_loop(), name="attachment-sweep")
         try:
@@ -323,44 +325,59 @@ class Daemon:
         # Before the channel socket goes: a bridge that closes from here on is this daemon's own
         # doing, and its CLI is still there.
         self.hub.begin_close()
-        await self._startup.stop()
+        try:
+            await self._stop_parts()
+        finally:
+            # Whatever became of the parts: what a part leaves behind ends with the process, but
+            # what the registry has not written by then is lost.
+            try:
+                self.registry.close()
+            finally:
+                # Last: a daemon waiting for this home binds the moment it is let go, and
+                # the sockets above must be gone by then or their unlink would take its own.
+                self.instance_lock.release()
+
+    async def _stop_parts(self) -> None:
+        """Stop everything this daemon runs, each part whatever became of the ones before it."""
+        await self._stop_part("agent-startup", self._startup.stop)
         for name in ("_refresh_task", "_lag_task", "_update_task", "_sweep_task"):
             task: asyncio.Task[None] | None = getattr(self, name)
             if task is not None:
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
+                await self._stop_part(task.get_name(), partial(_end, task))
                 setattr(self, name, None)
-        await self.hub.resumes.stop()
+        await self._stop_part("resume-scheduler", self.hub.resumes.stop)
         for service in self._services:
-            try:
-                await service.stop()
-            except Exception:
-                log.exception("stopping an agent's service failed")
+            await self._stop_part("agent-service", service.stop)
         self._services.clear()
-        await self.mirror.stop()
-        await self.codex.stop()
-        await self.grok.stop()
-        await self.attach.stop()
-        await self.pi_socket.stop()
-        await self.terminals.stop()
-        await self.hub.close()
-        await self.link.stop()
-        self.registry.close()
-        # Last: a daemon waiting for this home binds the moment it is let go, and
-        # the sockets above must be gone by then or their unlink would take its own.
-        self.instance_lock.release()
+        for name, stop in (
+            ("terminal-mirror", self.mirror.stop),
+            ("codex", self.codex.stop),
+            ("grok", self.grok.stop),
+            ("channel-socket", self.attach.stop),
+            ("pi-socket", self.pi_socket.stop),
+            ("terminals", self.terminals.stop),
+            ("sessions", self.hub.close),
+            ("gateway-link", self.link.stop),
+        ):
+            await self._stop_part(name, stop)
+
+    @staticmethod
+    async def _stop_part(name: str, stop: Callable[[], Awaitable[None]]) -> None:
+        # Run like a round of a loop: one that fails, or is cancelled by something it waited for,
+        # is logged, and the next part is stopped all the same.
+        failure = "a part of the daemon did not stop as it should"
+        await run_round(stop, log, failure, limit=None, stopping=name)
 
     async def _refresh_loop(self) -> None:
         while True:
             await asyncio.sleep(AGENT_REFRESH_INTERVAL)
-            try:
-                agents = await detect_all(self._detect_context())
-            except Exception:
-                log.exception("agent re-detection failed")
-                continue
-            if [info.to_dict() for info in agents] != [info.to_dict() for info in self.agents]:
-                await self._detected(agents)
+            await run_round(self._redetect, log, "agent re-detection failed", limit=ROUND_LIMIT)
+
+    async def _redetect(self) -> None:
+        """Ask every agent what it offers now, and say it when it is news."""
+        agents = await detect_all(self._detect_context())
+        if [info.to_dict() for info in agents] != [info.to_dict() for info in self.agents]:
+            await self._detected(agents)
 
     async def _sweep_loop(self) -> None:
         """Keep the attachments within their age and size, from start-up on (A49).
@@ -588,3 +605,10 @@ class Daemon:
         if await process.wait() == 0:
             return
         await self._publish({"type": "update.failed", "message": log_tail()})
+
+
+async def _end(task: asyncio.Task[None]) -> None:
+    """Cancel one of the daemon's own tasks and wait until it is gone."""
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task

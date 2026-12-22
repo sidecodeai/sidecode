@@ -18,6 +18,7 @@ from rc_client.agents.antigravity import runtime as antigravity_runtime
 from rc_client.agents.antigravity.presence import Holders
 from rc_client.agents.antigravity.service import AntigravityService
 from rc_client.agents.claude import account as claude_account
+from rc_client.agents.claude import holders as claude_holders
 from rc_client.agents.claude import keychain as claude_keychain
 from rc_client.agents.claude import runtime as claude_runtime
 from rc_client.agents.claude import transcripts as claude_transcripts
@@ -29,6 +30,7 @@ from rc_client.agents.detection import Detections
 from rc_client.agents.grok import runtime as grok_runtime
 from rc_client.agents.pi import runtime as pi_runtime
 from rc_client.agents.usage_memory import UsageMemory
+from rc_client.procscan import Scan
 from rc_client.sessions import mirror as mirror_module
 from tests import agent_guard
 
@@ -66,6 +68,8 @@ def agent_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(claude_runtime, "CLAUDE_HOME", tmp_path / "claude-home" / ".claude")
     monkeypatch.setattr(codex_runtime, "CODEX_HOME", tmp_path / "codex-home")
+    # The scan for rollouts took this folder by name when it was imported.
+    monkeypatch.setattr(codex_rollouts, "SESSIONS_DIR", tmp_path / "codex-home" / "sessions")
     # A key exported in the shell the suite runs from would otherwise make the
     # developer's own machine decide what detection reports.
     for name in (
@@ -165,6 +169,20 @@ def no_agy_holders(monkeypatch: pytest.MonkeyPatch) -> None:
         return Holders()
 
     monkeypatch.setattr(antigravity_presence, "scan", nobody)
+
+
+@pytest.fixture(autouse=True)
+def no_claude_holders(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Find no `claude` of anybody's either, and no terminal proxy: a scan signals the ones that
+    were left behind (A72), and on the machine running the suite they would be a person's own.
+
+    A test of the scan hands in the processes it means.
+    """
+
+    async def nobody() -> Scan:
+        return Scan(procs=[], complete=True)
+
+    monkeypatch.setattr(claude_holders, "scan_processes", nobody)
 
 
 @pytest.fixture(autouse=True)

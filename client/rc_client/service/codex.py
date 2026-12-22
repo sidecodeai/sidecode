@@ -20,6 +20,9 @@ from ..errors import RcError
 LABEL = "dev.remote-control.codex-daemon"
 UNIT = "rc-codex-daemon.service"
 NUDGE_SECONDS = 300
+# How long one `launchctl` or `systemctl` may take. Each asks a process of the system's that may
+# itself be stuck, and the device's own tick waits for the answer.
+COMMAND_TIMEOUT = 30.0
 
 # No `ProcessType`, for the same reason as the device's own agent: `Background`
 # is the lowest scheduling band and throttled disk I/O, and this job is the
@@ -87,14 +90,23 @@ def render_unit(executable: str) -> str:
     return UNIT_TEMPLATE.format(executable=executable, interval=NUDGE_SECONDS)
 
 
+def _run(*command: str) -> subprocess.CompletedProcess[str]:
+    """Run one command to its end; one that has not ended in time is a command that failed."""
+    try:
+        return subprocess.run(
+            command, capture_output=True, text=True, check=False, timeout=COMMAND_TIMEOUT
+        )
+    except subprocess.TimeoutExpired:
+        late = f"it had not ended after {COMMAND_TIMEOUT:g} seconds"
+        return subprocess.CompletedProcess(command, 124, "", late)
+
+
 def _launchctl(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["launchctl", *args], capture_output=True, text=True, check=False)
+    return _run("launchctl", *args)
 
 
 def _systemctl(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["systemctl", "--user", *args], capture_output=True, text=True, check=False
-    )
+    return _run("systemctl", "--user", *args)
 
 
 def _domain() -> str:

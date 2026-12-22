@@ -12,7 +12,8 @@ import asyncio
 import contextlib
 import json
 import time
-from collections.abc import Awaitable, Callable
+from collections import Counter
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -32,9 +33,18 @@ HANDSHAKE_TIMEOUT = 15.0
 RECONNECT_MIN = 1.0
 RECONNECT_MAX = 30.0
 
+# What the daemon tells every client about a thread when one of them resumes it, once each time and
+# right behind the reply. A goal that moves on in a turn is told the same way, with the turn's id.
+GOAL_NOTICES = frozenset({"thread/goal/cleared", "thread/goal/updated"})
+
 NotificationHandler = Callable[[str, dict[str, Any]], Awaitable[None]]
 ServerRequestHandler = Callable[[Any, str, dict[str, Any]], Awaitable[dict[str, Any]]]
 ConnectedHandler = Callable[[], Awaitable[None]]
+
+
+def is_a_joining(method: str, params: dict[str, Any]) -> bool:
+    """Whether a notice says that a client has just come to a thread."""
+    return method in GOAL_NOTICES and params.get("turnId") is None
 
 
 class NoReply(Exception):
@@ -79,6 +89,8 @@ class DaemonClient:
         self._connection: ClientConnection | None = None
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._next_id = 1
+        # How many notices of this client's own `thread/resume` requests are still to come.
+        self._resuming: Counter[str] = Counter()
         self._reader: asyncio.Task[None] | None = None
         self._supervisor: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -107,7 +119,7 @@ class DaemonClient:
         self._stopping.set()
         if self._supervisor is not None:
             self._supervisor.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
+            with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self._supervisor
             self._supervisor = None
         await self._teardown()
@@ -146,7 +158,12 @@ class DaemonClient:
                 await connection.close()
 
     async def _supervise(self) -> None:
-        """Reconnect with backoff for as long as the client is wanted."""
+        """Reconnect with backoff for as long as the client is wanted.
+
+        Nothing dials again once this has ended, so no attempt may end it, however it fails: a
+        daemon that exits between taking the connection and answering on it raises an error of the
+        WebSocket library's own.
+        """
         delay = RECONNECT_MIN
         while not self._stopping.is_set():
             reader = self._reader
@@ -159,7 +176,7 @@ class DaemonClient:
             await asyncio.sleep(delay)
             try:
                 await self._connect()
-            except (OSError, ConnectionClosed, RcError, TimeoutError) as exc:
+            except Exception as exc:
                 delay = min(delay * 2, RECONNECT_MAX)
                 log.warning("codex daemon reconnect failed", error=str(exc)[:200])
                 continue
@@ -189,14 +206,33 @@ class DaemonClient:
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = future
         try:
-            await self._send(
-                {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
-            )
-            return await asyncio.wait_for(future, timeout=timeout)
+            with self._notice_of_own_resume(method, params):
+                await self._send(
+                    {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
+                )
+                return await asyncio.wait_for(future, timeout=timeout)
         except TimeoutError as exc:
             raise RcError("timeout", f"codex {method} timed out") from exc
         finally:
             self._pending.pop(request_id, None)
+
+    @contextlib.contextmanager
+    def _notice_of_own_resume(self, method: str, params: dict[str, Any]) -> Iterator[None]:
+        """Count on the notice that a `thread/resume` of this client brings, unless it fails.
+
+        Nobody is told of one that was refused, and of one without an answer perhaps never. A notice
+        that comes for it all the same reads as somebody else's, and that ends no window (A72).
+        """
+        if method != "thread/resume":
+            yield
+            return
+        thread_id = str(params.get("threadId"))
+        self._resuming[thread_id] += 1
+        try:
+            yield
+        except BaseException:
+            self._resuming[thread_id] = max(0, self._resuming[thread_id] - 1)
+            raise
 
     async def respond(self, request_id: Any, result: dict[str, Any]) -> None:
         with contextlib.suppress(RcError):
@@ -235,6 +271,7 @@ class DaemonClient:
             if not future.done():
                 future.set_exception(RcError("agent_unavailable", message))
         self._pending.clear()
+        self._resuming.clear()
 
     def _handle(self, message: dict[str, Any]) -> None:
         method = message.get("method")
@@ -245,9 +282,18 @@ class DaemonClient:
         params = message.get("params")
         params = params if isinstance(params, dict) else {}
         if message_id is None:
-            self._spawn(self._on_notification(str(method), params))
+            if not self._comes_of_own_resume(str(method), params):
+                self._spawn(self._on_notification(str(method), params))
             return
         self._spawn(self._serve(message_id, str(method), params))
+
+    def _comes_of_own_resume(self, method: str, params: dict[str, Any]) -> bool:
+        """Whether a notice says only that this client has resumed a thread."""
+        thread_id = str(params.get("threadId"))
+        if not is_a_joining(method, params) or self._resuming[thread_id] < 1:
+            return False
+        self._resuming[thread_id] -= 1
+        return True
 
     def _resolve(self, message_id: Any, message: dict[str, Any]) -> None:
         try:

@@ -12,11 +12,12 @@ updates its app-server from that fixed path and refuses to run from any other.
 
 from __future__ import annotations
 
-import asyncio
 import json
+import subprocess
 from dataclasses import dataclass
 from typing import Any
 
+from ....helper_process import run_helper
 from ....logging_setup import logger
 
 log = logger("rc_client.codex.daemon.control")
@@ -51,19 +52,18 @@ class DaemonVersion:
 async def run(binary: str, subcommand: str) -> tuple[bool, str]:
     """One `codex app-server daemon <subcommand>`, with its output."""
     try:
-        process = await asyncio.create_subprocess_exec(
+        done = await run_helper(
             binary,
             "app-server",
             "daemon",
             subcommand,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
+            timeout=COMMAND_TIMEOUT,
+            stderr=subprocess.STDOUT,
         )
-        out, _ = await asyncio.wait_for(process.communicate(), timeout=COMMAND_TIMEOUT)
     except (OSError, TimeoutError) as exc:
         return False, f"could not run `codex app-server daemon {subcommand}`: {exc}"
-    text = out.decode("utf-8", "replace").strip()
-    return process.returncode == 0, text[-2000:]
+    text = done.out.decode("utf-8", "replace").strip()
+    return done.code == 0, text[-2000:]
 
 
 def parse(text: str) -> dict[str, Any]:

@@ -13,8 +13,8 @@
  *
  * - `unsupported` from an agent that does not list `close_terminal` — every
  *   agent on the CI runner, whose client predates A61 — and from "Typecheck the
- *   web app", a thread on the shared Codex daemon whose folder has two Codex
- *   terminals open, so the device cannot tell which one holds it;
+ *   web app", a thread on the shared Codex daemon that two Codex terminals
+ *   resume by its id, so the device cannot tell which one holds it;
  * - `conflict` from "Refactor relay routing", whose `claude` does not exit in
  *   time. The device then publishes nothing, and the row stays as it was.
  *
@@ -29,7 +29,7 @@ export const QUIT_MS = 1_200;
 /** How long the mock waits for a CLI that does not quit; a device waits 10 s. */
 export const GIVE_UP_MS = 3_000;
 
-/** The thread on the shared daemon whose terminal the device cannot tell apart. */
+/** The thread on the shared daemon that two Codex terminals resume by its id. */
 const AMBIGUOUS = 'ses-codex-shared';
 
 /** The `claude` that does not exit when it is told to. */
@@ -53,7 +53,7 @@ export function planTerminalClose(session: Session, agent: AgentInfo | undefined
       outcome: 'refused',
       refusal: {
         code: 'unsupported',
-        message: 'more than one Codex terminal is open in this folder; close it in its terminal',
+        message: 'two Codex terminals resume this thread by its id; close it in its terminal',
       },
       afterMs: 0,
     };

@@ -142,7 +142,9 @@ class Attachment:
 
     `acks` is whether the bridge confirms each injection once it has written it
     to the CLI (A51); a bridge from before that confirms nothing, and nobody
-    waits on it.
+    waits on it. `job_id` is the background job of Claude Code's that the
+    bridge's environment names (A72), empty when there is none or the bridge is
+    from before that. It is inherited, so alone it says nothing of the session.
     """
 
     session_id: str
@@ -151,6 +153,7 @@ class Attachment:
     claude_version: str | None
     writer: asyncio.StreamWriter | None = field(default=None, repr=False)
     acks: bool = False
+    job_id: str = ""
     _waiting: dict[str, asyncio.Future[None]] = field(default_factory=dict, repr=False)
     _unclaimed: dict[str, None] = field(default_factory=dict, repr=False)
 
@@ -410,6 +413,7 @@ class AttachServer:
         if not session_id:
             return None
         raw_version = message.get("claude_version")
+        job_id = message.get("job_id")
         writer.write(wire.encode({"type": wire.REGISTERED}))
         await writer.drain()
         return Attachment(
@@ -419,6 +423,7 @@ class AttachServer:
             claude_version=str(raw_version) if raw_version else None,
             writer=writer,
             acks=message.get("acks") is True,
+            job_id=job_id if isinstance(job_id, str) and wire.JOB_ID.fullmatch(job_id) else "",
         )
 
 

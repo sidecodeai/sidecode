@@ -6,10 +6,8 @@ would be reading the Keychain of whoever runs the suite.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
-from typing import Any
 
 import pytest
 
@@ -18,6 +16,7 @@ from rc_client.agents.claude import account as claude_account
 from rc_client.agents.claude import keychain
 from rc_client.agents.claude.keychain import KeychainUnreadable
 from rc_client.agents.claude.keychain import read_keychain as read_real_keychain
+from rc_client.helper_process import Finished
 from rc_client.models import now_ms
 from tests.usage_helpers import (
     HOUR_MS,
@@ -37,52 +36,31 @@ EMAIL = "me@example.com"
 ITEM_TEXT = "SECRET-KEYCHAIN-ITEM-TEXT"
 
 
-class FakeProcess:
-    """What `asyncio` hands back for `security`: it exits with `returncode`, or never answers."""
-
-    def __init__(self, returncode: int, out: bytes, hangs: bool) -> None:
-        self.returncode = returncode
-        self.out = out
-        self.hangs = hangs
-        self.killed = False
-
-    async def communicate(self) -> tuple[bytes, bytes]:
-        if self.hangs:
-            await asyncio.sleep(3600)
-        return self.out, b""
-
-    def kill(self) -> None:
-        self.killed = True
-
-    async def wait(self) -> int:
-        return self.returncode
-
-
 class Security:
-    """The stand-in for `security`: what it was asked, and the process it gave back."""
+    """The stand-in for running `security`: what it was asked, and what comes of it."""
 
-    def __init__(self, process: FakeProcess) -> None:
-        self.process = process
-        self.calls: list[tuple[Any, ...]] = []
+    def __init__(self, outcome: Finished | Exception) -> None:
+        self.outcome = outcome
+        self.calls: list[tuple[str, ...]] = []
+        self.limits: list[float] = []
+
+    async def __call__(self, *argv: str, timeout: float) -> Finished:
+        self.calls.append(argv)
+        self.limits.append(timeout)
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
 
 
 def run_security(
     monkeypatch: pytest.MonkeyPatch,
     code: int = 0,
     out: bytes = b"",
-    hangs: bool = False,
-    refuses: Exception | None = None,
+    fails: Exception | None = None,
 ) -> Security:
-    security = Security(FakeProcess(code, out, hangs))
-
-    async def spawn(*argv: Any, **options: Any) -> FakeProcess:
-        security.calls.append(argv)
-        if refuses is not None:
-            raise refuses
-        return security.process
-
+    security = Security(fails or Finished(code, out))
     monkeypatch.setattr(keychain, "IS_MACOS", True)
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(keychain, "run_helper", security)
     return security
 
 
@@ -159,16 +137,15 @@ async def test_any_other_exit_is_an_item_that_cannot_be_read_right_now(
     assert ITEM_TEXT not in caplog.text
 
 
-async def test_a_security_that_does_not_answer_in_time_is_killed_and_unreadable(
+async def test_a_security_that_does_not_answer_in_time_is_unreadable(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(keychain, "KEYCHAIN_TIMEOUT", 0.05)
-    security = run_security(monkeypatch, hangs=True)
+    security = run_security(monkeypatch, fails=TimeoutError())
 
     with caplog.at_level(logging.INFO, logger=LOGGER), pytest.raises(KeychainUnreadable):
         await read_real_keychain()
 
-    assert security.process.killed
+    assert security.limits == [keychain.KEYCHAIN_TIMEOUT]
     [record] = lines(caplog, LOGGER)
     assert record.__dict__["context"] == {"outcome": "timeout"}
 
@@ -176,7 +153,7 @@ async def test_a_security_that_does_not_answer_in_time_is_killed_and_unreadable(
 async def test_a_security_that_cannot_start_is_unreadable_and_not_an_item_that_is_missing(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    run_security(monkeypatch, refuses=OSError("too many open files"))
+    run_security(monkeypatch, fails=OSError("too many open files"))
 
     with caplog.at_level(logging.INFO, logger=LOGGER), pytest.raises(KeychainUnreadable):
         await read_real_keychain()

@@ -388,19 +388,44 @@ that was started without the shim and cannot be attached. On a `shared` session 
 answers `conflict`. Codex advertises no `takeover` capability and needs none: a bare `codex` is
 attached rather than taken over, and a Codex TUI that cannot be attached is released by quitting it.
 
-**Close ends the terminal's CLI (A61).** Closing a session from an app is A39's request, and on a
-session a terminal holds the device used to archive the row and leave the CLI running in its
+**Close ends the terminal's CLI (A61, A72).** Closing a session from an app is A39's request, and on
+a session a terminal holds the device used to archive the row and leave the CLI running in its
 terminal, which archived a shared Codex thread in Codex under its TUI as well. An agent now lists
-`close_terminal` when the device can end its CLI, and on a `terminal` or `shared` row Close ends
-it: the turn is interrupted, the CLI quit the way its own terminal quits it where the device can
-type or ask for that (`/exit` into the pseudo-terminal the Claude shim owns, the pi extension's
-`shutdown`) and with SIGTERM otherwise, never SIGKILL, and only to a process the device has checked
-is that CLI — the same pid and start time, the person's own, the agent's program, on a terminal.
-The device waits at most ten seconds, then files the session archived, `none` and `stopped` in one
-publish; what the CLI's going away says meanwhile is held back. A CLI it cannot name precisely — an
-IDE's, a Codex TUI it cannot tell from another in the same directory — is `unsupported`, and one
-that does not quit in time is `conflict`; neither changes anything. Close is therefore also how an
-app releases a terminal that cannot be attached, without resuming it as Take over does.
+`close_terminal` when the device can end its CLI, and on a `terminal` or `shared` row Close ends it:
+the turn is interrupted, the CLI quit the way its own terminal quits it where the device can type or
+ask for that (`/exit` into the pseudo-terminal the Claude shim owns, the pi extension's `shutdown`)
+and with SIGTERM otherwise, and only to a process the device has checked is that CLI — the same pid
+and start time, the person's own, the agent's program, on a terminal. A CLI wedged on a terminal
+nobody reads any more reacts to none of that, so one that is still there two seconds before the
+close is over is checked again and killed, which Take over never does: it goes on with the
+conversation, and the CLI has to save it first. The device waits at most ten seconds, then files the
+session archived, `none` and `stopped` in one publish; what the CLI's going away says meanwhile is
+held back. A CLI it cannot name precisely, an IDE's for instance, is `unsupported`, and one that is
+still there at the end is `conflict`; neither changes anything. A Claude Code that has gone to
+another session since, by its own record, is left alone there, and only the session it left is
+filed. Codex's shared daemon tells neither which thread a TUI is in nor that one has gone. So a
+Codex TUI is ended only when it is certainly in the thread: it resumes it by its id, or it is the
+only one in the directory and opened the thread as it started, and no other thread it may have gone
+on to has been opened, resumed or used since. Otherwise it runs on and only the thread is filed: a
+wrong window would be a loss, a row too few is back with the next message typed in it. Close is
+therefore also how an app releases a terminal that cannot be attached, without resuming it as Take
+over does.
+
+**A closed window leaves nothing behind (A72).** Nobody tells the device that a terminal is gone, so
+it looks every ten seconds. That loop could stop for good: a helper process (`ps`) that ran into its
+time limit was then waited for without one, and no closed terminal was noticed until `rc-client` was
+restarted. A helper is now given up at its limit, and each round of such a loop is a task of its
+own, so one that fails or never ends costs the loop that round and no more. A session could also
+stay in every app's list for want of a process to end. A close that looks and finds no process which
+could be in the session therefore just files it; only a look that failed is a `conflict`. Claude
+Code can go on running a session in the background when its window closes. The device recognises one
+by Claude Code's own record of the process, which it can tell for that process's by the start time
+or, on Linux, by the job that the bridge's environment names too. It leaves the session out of the
+list until somebody uses it, and closes it with `claude stop`, because the process is Claude Code's
+supervisor's and not a terminal's. It is not in the shim's pseudo-terminal either, so nothing can be
+typed into it: messages and answers go through the channel, and Stop, the settings, `/compact` and a
+rename are refused. The device's own pseudo-terminal goes when the person's does, and one that an
+older version left behind is ended once the terminal scan has found it for 30 seconds.
 
 ### Codex on the shared app-server daemon
 
@@ -1056,8 +1081,8 @@ deliberately absent: a device is one person's machine.
 
 ## The contract
 
-`protocol/PROTOCOL.md` is normative. Its amendments (A1…A61, dated at the end of it) are all part
-of the frozen contract; the first eleven, which shaped the architecture above, are:
+`protocol/PROTOCOL.md` is normative. Its amendments (A1…A72, dated at the end of it) are all part of
+the frozen contract; the first eleven, which shaped the architecture above, are:
 
 | Amendment | Ruling |
 | --- | --- |

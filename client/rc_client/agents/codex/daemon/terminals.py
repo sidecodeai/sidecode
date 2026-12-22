@@ -26,12 +26,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from ....procscan import Proc, descendants, process_open_paths, scan_processes
-from ..runtime import SESSIONS_DIR
+from ..runtime import CODEX_HOME, SESSIONS_DIR
 
 # Whole argv tokens that make a `codex` process something other than a TUI. They
 # are matched anywhere in the command line because the helpers that Codex and
 # the ChatGPT app spawn put `-c key=value` overrides before their subcommand.
 NOT_A_TUI = frozenset({"app-server", "exec", "mcp", "mcp-server", "proto", "daemon"})
+# Where Codex makes the Git worktrees that `/new` offers, each `<number>/<repository>/<path in it>`.
+WORKTREES = CODEX_HOME / "worktrees"
 
 
 @dataclass(slots=True)
@@ -65,6 +67,22 @@ def looks_like_a_tui(proc: Proc) -> bool:
     if os.path.basename(argv[0]) != "codex":
         return False
     return not any(token in NOT_A_TUI for token in argv[1:])
+
+
+def can_go_on_in(cwd: str, where: str) -> bool:
+    """Whether a TUI running in `cwd` can go on to a thread of the directory `where`.
+
+    To one of its own directory, and with `/new` to one in a new Git worktree of it, while its
+    process stays where it is. A directory nobody knows can be any.
+    """
+    if not (cwd and where):
+        return True
+    here, there = os.path.realpath(cwd), os.path.realpath(where)
+    made = os.path.realpath(WORKTREES) + os.sep
+    if there == here or not there.startswith(made):
+        return there == here
+    copied = there.removeprefix(made).partition(os.sep)[2]
+    return here.endswith(os.sep + copied)
 
 
 def holds_a_rollout(files: Iterable[str]) -> bool:

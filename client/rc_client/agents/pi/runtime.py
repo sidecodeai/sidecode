@@ -7,12 +7,13 @@ two prefixes npm uses without `sudo`.
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
+
+from ...helper_process import run_helper
 
 # The prefixes npm and Homebrew install into without `sudo`, tried after PATH.
 # A test points this at nothing so the machine's own pi is never found.
@@ -73,23 +74,10 @@ def resolve_binary() -> str | None:
 async def _run(path: str, *args: str, timeout: float) -> str | None:
     """Everything `pi` prints for a short read-only command, or None."""
     try:
-        process = await asyncio.create_subprocess_exec(
-            path,
-            *args,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-    except OSError:
+        done = await run_helper(path, *args, timeout=timeout, stderr=subprocess.PIPE)
+    except (OSError, TimeoutError):
         return None
-    try:
-        out, err = await asyncio.wait_for(process.communicate(), timeout=timeout)
-    except TimeoutError:
-        # The child may have exited between the timeout and the signal.
-        with contextlib.suppress(ProcessLookupError):
-            process.kill()
-            await process.wait()
-        return None
-    return out.decode("utf-8", "replace") + err.decode("utf-8", "replace")
+    return done.out.decode("utf-8", "replace") + done.err.decode("utf-8", "replace")
 
 
 async def probe_version(path: str) -> str | None:

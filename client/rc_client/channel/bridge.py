@@ -20,6 +20,7 @@ import json
 import os
 import signal
 import sys
+from pathlib import Path
 from typing import Any
 
 from . import paths, rpc, wire
@@ -28,6 +29,8 @@ from .link import DaemonLink
 CLOSE_GRACE = 0.05
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
 PROJECT_ENV = "CLAUDE_PROJECT_DIR"
+# In the environment of every session Claude Code runs in the background: the folder of its job.
+JOB_ENV = "CLAUDE_JOB_DIR"
 # How long after answering `tools/list` Claude Code is given to start listening,
 # and how long a bridge waits for that request before writing what it holds.
 LISTEN_GRACE = 0.25
@@ -42,10 +45,11 @@ def warn(text: str) -> None:
 class ChannelBridge:
     """Wire Claude Code's stdio JSON-RPC to the daemon's channel socket."""
 
-    def __init__(self, link: DaemonLink, session_id: str, cwd: str) -> None:
+    def __init__(self, link: DaemonLink, session_id: str, cwd: str, job_id: str = "") -> None:
         self._link = link
         self._session_id = session_id
         self._cwd = cwd
+        self._job_id = job_id
         self._registered = False
         # Injected messages Claude Code is not listening for yet, oldest first,
         # with the id each is confirmed by; `None` once it listens and
@@ -91,7 +95,7 @@ class ChannelBridge:
             return
         self._registered = True
         self._link.register(
-            wire.register(self._session_id, self._cwd, os.getppid(), claude_version)
+            wire.register(self._session_id, self._cwd, os.getppid(), claude_version, self._job_id)
         )
         self._link.start()
 
@@ -133,6 +137,17 @@ async def _stdin_lines() -> asyncio.StreamReader:
     return reader
 
 
+def _job_id() -> str:
+    """The background job this bridge's environment names, as its folder is called (A72).
+
+    Whatever is started from a background session has the variable too, a tmux server and every
+    shell in it for one, so it does not say by itself that this session is in the background. The
+    daemon sets it against Claude Code's own record of the CLI.
+    """
+    name = Path(os.environ.get(JOB_ENV, "")).name
+    return name if wire.JOB_ID.fullmatch(name) else ""
+
+
 def _install_exit_signals() -> None:
     loop = asyncio.get_running_loop()
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -155,7 +170,7 @@ async def serve() -> int:
             await bridge.on_daemon(message)
 
     link = DaemonLink(socket, on_daemon)
-    bridge = ChannelBridge(link, session_id, cwd)
+    bridge = ChannelBridge(link, session_id, cwd, _job_id())
     _install_exit_signals()
     listening = asyncio.create_task(bridge.listen())
 

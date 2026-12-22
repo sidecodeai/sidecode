@@ -140,6 +140,8 @@ class FakeDaemon:
                 json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result})
             )
             if method == "thread/resume":
+                # Every client hears of the thread's goal, right behind the answer.
+                await self.notify("thread/goal/cleared", {"threadId": params.get("threadId")})
                 await self._replay()
             for name, announced in self.after.get(method, []):
                 await self.notify(name, announced)

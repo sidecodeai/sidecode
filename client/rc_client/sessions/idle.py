@@ -18,6 +18,7 @@ import time
 from typing import TYPE_CHECKING
 
 from ..logging_setup import logger
+from ..rounds import run_round
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
     from .hub import SessionEntry, SessionHub
@@ -51,19 +52,18 @@ class IdleRelease:
     async def _loop(self) -> None:
         while True:
             await asyncio.sleep(CHECK_EVERY)
-            try:
-                await self.sweep()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("letting go of idle processes failed")
+            # Never cut off: the session has let go of its process before the process is
+            # stopped, so a sweep stopped in between would leave one running that nobody knows.
+            await run_round(self.sweep, log, "letting go of idle processes failed", limit=None)
 
     async def sweep(self, now: float | None = None) -> int:
         """Stop every process that has been unused long enough; how many were stopped."""
         moment = time.monotonic() if now is None else now
         stopped = 0
         for entry in list(self.hub.entries.values()):
-            if moment - entry.active_at < IDLE_RELEASE or not self.hub.own_process(entry):
+            if moment - entry.active_at < IDLE_RELEASE:
+                continue
+            if not self.hub.holds(entry) or not self.hub.own_process(entry):
                 continue
             if await self.hub.release_process(entry):
                 stopped += 1

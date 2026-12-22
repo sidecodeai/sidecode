@@ -9,10 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
 MAX_LINE_BYTES = 256 * 1024
+# What Claude Code can call the job of a session it runs in the background (A72). The name becomes
+# an argument of a command, so nothing that reads as an option is one.
+JOB_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
 # bridge -> daemon
 REGISTER = "register"
@@ -86,9 +90,14 @@ def decode(line: bytes) -> dict[str, Any] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
-def register(session_id: str, cwd: str, pid: int, claude_version: str | None) -> dict[str, Any]:
-    """The frame a bridge opens with. `acks` says it confirms each injection it writes (A51)."""
-    return {
+def register(
+    session_id: str, cwd: str, pid: int, claude_version: str | None, job_id: str = ""
+) -> dict[str, Any]:
+    """The frame a bridge opens with. `acks` says it confirms each injection it writes (A51).
+
+    `job_id` is there when the bridge's environment names a background job of Claude Code's (A72).
+    """
+    frame: dict[str, Any] = {
         "type": REGISTER,
         "session_id": session_id,
         "cwd": cwd,
@@ -96,6 +105,9 @@ def register(session_id: str, cwd: str, pid: int, claude_version: str | None) ->
         "claude_version": claude_version,
         "acks": True,
     }
+    if job_id:
+        frame["job_id"] = job_id
+    return frame
 
 
 def injected(message_id: str) -> dict[str, Any]:

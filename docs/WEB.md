@@ -145,8 +145,8 @@ and `session.block` still answers the whole block. Every agent on the Mac lists 
 (A61), last, as the protocol's agent fixtures do, and the CI runner's client predates the
 amendment. A Close on a row a terminal holds (`mock/closeTerminal.ts`) quits the agent after
 1.2 s and closes the session as A39 does; "Typecheck the web app" answers `unsupported` (two Codex
-terminals in its folder), "Refactor relay routing" answers `conflict` after 3 s (its `claude` does
-not exit), and an agent without the capability answers `unsupported`.
+terminals resume it by its id), "Refactor relay routing" answers `conflict` after 3 s (its `claude`
+does not exit), and an agent without the capability answers `unsupported`.
 
 The mock keeps task boards (A62, `mock/board.ts`) with no model behind them: `hello` and
 `GET /api/config` say `board: {enabled: true, provider_name: "Example AI"}`, `PATCH /api/preferences` takes `task_board` as a

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from rc_client.agents.codex.daemon import rpc
 from rc_client.agents.codex.daemon.rpc import (
     DaemonClient,
     NoReply,
@@ -16,6 +18,7 @@ from rc_client.agents.codex.daemon.rpc import (
 )
 from rc_client.errors import RcError
 from tests.fake_codex_daemon import FakeDaemon
+from tests.process_helpers import SOON
 
 
 class Sink:
@@ -210,6 +213,62 @@ async def test_a_dropped_connection_reconnects_and_reports_it(daemon: FakeDaemon
         assert client.connected
     finally:
         await client.close()
+
+
+async def test_a_daemon_that_goes_before_it_answers_is_dialled_again(
+    daemon: FakeDaemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One that restarts may take a connection and exit in the middle of the handshake."""
+    monkeypatch.setattr(rpc, "RECONNECT_MIN", 0.01)
+    monkeypatch.setattr(rpc, "RECONNECT_MAX", 0.05)
+    slammed: list[bool] = []
+
+    async def slam(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.read(1)
+        writer.close()
+        slammed.append(True)
+
+    sink = Sink()
+    client = await _client(daemon, sink)
+    try:
+        await daemon.stop()
+        exiting = await asyncio.start_unix_server(slam, path=str(daemon.path))
+        await _settle(lambda: slammed, timeout=SOON)
+        exiting.close()
+        await daemon.start()
+
+        await _settle(lambda: client.connected and sink.reconnects, timeout=SOON)
+    finally:
+        await client.close()
+
+
+async def test_closing_lets_go_of_the_connection_whatever_ended_the_reconnecting(
+    daemon: FakeDaemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The device closes the client as it stops, and has more to stop after it."""
+    monkeypatch.setattr(rpc, "RECONNECT_MIN", 0.01)
+    told: list[bool] = []
+
+    def refuses() -> Awaitable[None]:
+        told.append(True)
+        raise RuntimeError("nobody wants to know")
+
+    sink = Sink()
+    client = DaemonClient(
+        "0.1.0",
+        on_notification=sink.notification,
+        on_request=sink.request,
+        on_connected=refuses,
+        socket=daemon.path,
+    )
+    await client.start()
+    await daemon.drop()
+    await _settle(lambda: told, timeout=SOON)
+    assert client.connected
+
+    await client.close()
+
+    assert not client.connected
 
 
 async def test_pending_requests_fail_rather_than_hang_when_the_socket_drops(

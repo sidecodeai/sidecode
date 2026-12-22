@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import plistlib
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
+from rc_client import instance_lock
 from rc_client import proxy as proxy_module
 from rc_client.agents.grok import runtime as grok_runtime
 from rc_client.agents.registry import AGENT_IDS
@@ -315,6 +317,16 @@ def test_launchd_plist_uses_the_agreed_label_and_paths(client_home: Path) -> Non
     # `ProcessType: Background` throttles the job's CPU and disk, which stalled
     # the event loop long enough for the gateway to call the link dead.
     assert "ProcessType" not in rendered
+
+
+def test_launchd_gives_a_stopping_daemon_time_before_it_kills_it(client_home: Path) -> None:
+    plist = plistlib.loads(launchd.render("/opt/rc/bin/rc-client").encode())
+
+    assert plist["ExitTimeOut"] > 5, "what launchd waits by itself"
+    # A daemon that is replaced has to be gone, killed if need be, before the wait for it is over:
+    # `install` waits to load the next one, and the next one waits for its home.
+    assert plist["ExitTimeOut"] < launchd.UNLOAD_TIMEOUT
+    assert plist["ExitTimeOut"] < instance_lock.WAIT_SECONDS
 
 
 def test_the_link_state_tells_the_operator_what_to_do(client_home: Path) -> None:

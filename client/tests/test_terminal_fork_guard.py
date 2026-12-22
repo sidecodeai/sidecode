@@ -22,6 +22,7 @@ from rc_client.agents.claude import transcripts
 from rc_client.agents.claude.holders import Holder, HolderScan
 from rc_client.errors import RcError, TerminalNotReady
 from rc_client.models import AgentInfo, Choice
+from rc_client.procscan import Proc
 from rc_client.sessions import hub as hub_module
 from rc_client.sessions.attach import SessionStart
 from rc_client.sessions.hub import SessionEntry
@@ -32,7 +33,15 @@ from rc_client.sessions.resume import (
     ResumeScheduler,
 )
 from tests.test_hub import FakeRunner
-from tests.test_live_records import STARTED, record, write
+from tests.test_live_records import (
+    JOB,
+    STARTED,
+    background_cli,
+    bridge_in,
+    fake_processes,
+    record,
+    write,
+)
 from tests.test_resume import Clock
 from tests.test_session_start import TERMINAL_PID, Harness, no_holder, said
 
@@ -349,7 +358,38 @@ async def test_claude_codes_record_finds_the_cli_through_the_whole_scan(
     assert resumes.runners == []
 
 
+def held_in_background() -> Proc:
+    """The process Claude Code runs the session on in, whose record says so."""
+    background = record(pid=TERMINAL_PID, sessionId=HELD, procStart=STARTED, kind="bg", jobId=JOB)
+    write(TERMINAL_PID, background)
+    return background_cli(TERMINAL_PID)
+
+
+async def test_a_cli_in_the_background_is_waited_for_like_one_in_a_terminal(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, resumes: Resumes, no_bridge_comes: None
+) -> None:
+    """Its window is closed, and the device's bridge runs in it all the same (A72)."""
+    known(harness)
+    cli = held_in_background()
+    fake_processes(monkeypatch, [cli, bridge_in(cli)])
+    with pytest.raises(RcError) as refused:
+        await send(harness)
+    assert refused.value.code == "timeout"
+    assert resumes.runners == []
+
+
 # -------------------------------------------------------- what is not guarded
+
+
+async def test_a_session_in_the_background_the_device_has_no_bridge_in_is_resumed(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, resumes: Resumes
+) -> None:
+    """The shim did not start it. Its window is closed, so nobody is at it, and there is no other
+    way to go on with it from an app."""
+    known(harness)
+    fake_processes(monkeypatch, [held_in_background()])
+    assert await send(harness) == {"accepted": "sent"}
+    assert len(resumes.runners) == 1
 
 
 async def test_a_session_nothing_holds_is_resumed_as_it_always_was(

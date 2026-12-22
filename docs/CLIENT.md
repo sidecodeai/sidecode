@@ -167,6 +167,11 @@ The Codex daemon's own agent, `dev.remote-control.codex-daemon`, dropped `Proces
 reason: it is the app-server every Codex round trip goes through, and throttling it throttles them.
 An existing install picks that up on the next `rc-client codex setup`.
 
+The plist sets `ExitTimeOut` to twelve seconds, which is how long launchd waits for a daemon it has
+asked to stop before it kills it. Left to itself it waits five, and a stop that finds the device
+ending an agent's process waits for that process first. An install made before this change gets it
+with its next update, which rewrites the plist.
+
 **Linux** installs a systemd *user* unit, `rc-client.service`, under
 `~/.config/systemd/user/`. It runs with `NoNewPrivileges` and `UMask=0077`, restarts after five
 seconds, and logs to the journal (`journalctl --user -u rc-client -f`). A user unit stops when you
@@ -192,6 +197,11 @@ leaving the first daemon's sockets alone; a different `RC_CLIENT_HOME` has its o
 systemd start such a loser again each time it gives up, about every 25 seconds, until the holder
 exits. A filesystem that cannot lock logs `single-instance lock unavailable` and the daemon runs
 without the lock.
+
+**A stop goes through every part of the daemon**: detection, the agents' services, the scans, the
+sockets, the sessions and the link. A part that fails is logged as
+`a part of the daemon did not stop as it should`, with its name under `stopping`, and the next one
+follows; the registry is written and the lock let go of at the end in any case.
 
 ## A terminal on the device (A38)
 
@@ -742,71 +752,118 @@ session the device ever launched would fill the apps' active list with old launc
 in the Archive because the restart before set everything `none`.
 
 A held session's process need not run all the time. `sessions/idle.py` looks every 60 s
-(`CHECK_EVERY`) at the sessions whose Claude or pi process the device holds (`own_process`) and
-stops one unused for 30 minutes (`IDLE_RELEASE`): no turn running or starting, state `idle`,
-nothing queued, no request in progress (the session's gate) and a runner that is not busy, which
-for Claude includes subagents holding the turn open. Used means a request arriving, a process
-starting or a turn ending, each of which sets `SessionEntry.active_at`. `release_process` closes
-the runner under the session's lock and leaves the row `remote` and `idle`; the next message
-resumes the process. Codex threads and Grok sessions live in a daemon or a leader the device does
-not own, and are never released.
+(`CHECK_EVERY`) at the held sessions the device runs a Claude or pi process for (`own_process`) and
+stops one unused for 30 minutes (`IDLE_RELEASE`): no turn running or starting, state `idle`, nothing
+queued, no request in progress (the session's gate) and a runner that is not busy, which for Claude
+includes subagents holding the turn open. Used means a request arriving, a process starting or a
+turn ending, each of which sets `SessionEntry.active_at`. `release_process` closes the runner under
+the session's lock and leaves the row `remote` and `idle`; the next message resumes the process.
+Codex threads and Grok sessions live in a daemon or a leader the device does not own, and are never
+released.
 
 A terminal that takes a session the device runs an idle process for gets it alone, because two
-processes writing one transcript would interleave two conversations. A Claude bridge that
+processes writing one transcript would interleave two conversations. So does one that comes back to
+a session the device took over, though a Take over holds nothing (A72). A Claude bridge that
 registers, or a `SessionStart` hook that moves one into the session, first calls `_make_way`, which
 stops the device's own process when nothing is going on in it; a busy one is left, and refuses the
 attachment as before. The holder scan does the same for a plain `claude --resume`
 (`MirrorService._yield_to_terminals`): a CLI that names the session, by its argv or Claude Code's
 own record and never by its directory, stops the device's idle process, and the session becomes
-`terminal` with that CLI as its holder. A pi TUI whose extension says `hello` for a session the
-device's own pi runs closes that pi, turn and all (`PiExtensionService._give_way`), and the TUI's
-attachment takes over.
+`terminal` with that CLI as its holder; a scan that is given up in the middle still does both. With
+no process running, after a restart or 30 idle minutes, the scan looks for one in the sessions an
+app launched too: they are never mirrored, so nothing else would tell of a CLI the shim did not
+start in one, which stayed `remote` while every message to it was a `conflict` (A72,
+`_claude_tracked`). A pi TUI whose extension says `hello` for a session the device's own pi runs
+closes that pi, turn and all (`PiExtensionService._give_way`), and the TUI's attachment takes over.
 
 Close closes a held session with no runner as it closes one with a runner, and clears `held` with
 the rest of A39's record; a Codex thread a terminal started is no longer archived in Codex (the
 table above), and Grok's `shutdown` sends `session/close` for a held session as for any other no
 terminal is in.
 
-### Closing a session a terminal holds (A61)
+### Closing a session a terminal holds (A61, A72)
 
 `session.archive {archived: true}` on a session a terminal holds — an attachment on it, or `control`
 `terminal` or `shared` (`ending.holds_terminal`) — used to archive the row while the CLI went on in
 its terminal, and archived a shared Codex thread in Codex under its TUI. It now goes to
 `sessions/ending.py` before A39's close is considered, and ends the CLI first or changes nothing.
-The agent must list `close_terminal`, or the answer is `unsupported`. Under the session's lock, so
-nothing is injected or typed meanwhile, the hub sets `SessionEntry.ending` and the channel's
-`closing` and calls the agent plugin's `close_terminal(spec)` hook with a `CloseSpec`: the entry,
-the shared control, a deadline 10 s away (`CLOSE_WAIT`) on the loop's clock, the hub's
+The agent must list `close_terminal`, or the answer is `unsupported`. The rest happens under the
+session's lock, so nothing is injected or typed meanwhile. The hub sets `SessionEntry.ending` and
+the channel's `closing` and calls the agent plugin's `close_terminal(spec)` hook with a `CloseSpec`:
+the entry, the shared control, a deadline 10 s away (`CLOSE_WAIT`) on the loop's clock, the hub's
 `process_ended`, and the Codex daemon and Grok leader services. The hook ends the CLI and says
 whether it was gone by the deadline, or raises `unsupported`, having done nothing, for a CLI it
-cannot name precisely. Gone in time, the session is filed: the attachment's prompts expire and the
-attachment is dropped quietly (`SharedControl.ended`); a runner the device kept on somebody else's
-process ends as A39 ends one, a Codex thread the device created archived in Codex and a
-terminal's let go of, a Grok session closed on the leader now that no terminal is in it; `held` is
-cleared, `archived`, `none` and `stopped` set, the queue emptied with its files and an empty `queue`
-published, and then the summary, once. Not gone: `conflict` ("the terminal did not quit in time;
-try again in a moment"), and nothing is published. While `ending` is set, what the CLI's going away
-would say of the session — `attach_closed`, the exit watch, `terminal_holds` from a scan, the pi
-extension's goodbye, the Codex and Grok `publish_control` — returns without a word, so the one
-publish is the whole story.
+cannot name precisely; whatever it waits for, it is over at the deadline. Gone in time, or found to
+be gone already, the session is filed: the attachment's prompts expire and the attachment is dropped
+quietly (`SharedControl.ended`); a runner the device kept on somebody else's process ends as A39
+ends one, a Codex thread the device created archived in Codex and a terminal's let go of, a Grok
+session closed on the leader now that no terminal is in it, and where that service has not answered
+by the deadline the rest of it goes on without the close; `held` is cleared, `archived`, `none` and
+`stopped` set, the queue emptied with its files and an empty `queue` published, and then the
+summary, once. Not gone: `conflict` ("the terminal did not quit in time; try again in a moment"),
+and nothing is published. While `ending` is set, what the CLI's going away would say of the session
+— `attach_closed`, the exit watch, `terminal_holds` from a scan, the pi extension's goodbye, the
+Codex and Grok `publish_control` — returns without a word, so the one publish is the whole story. A
+scan looks at the processes first and says what it saw a moment later, so one that had seen the CLI
+would speak after the close and bring the row back. The mirror therefore notes the `control` of
+every session, and when a close last filed it, before it looks, for Claude, Codex and Grok alike,
+and leaves a session alone that was closed, taken over, driven or removed since
+(`MirrorService._as_looked_at`); the next scan looks again.
 
-Every process is checked the same way before anything is sent to it (`ending.the_process`). Its
-pid comes from what the device knows of that session — the bridge's registration, the holder scan,
-the rollout's one writer, Grok's registry, the pi extension's `hello`, or, on the Codex daemon, the
-TUI naming the thread or the one TUI in a terminal-started thread's directory (the table below) — and it must be in a process table that could
-be read whole (one that could not is `conflict`, "the process table could not be read"), on a
-terminal, this user's, and running the agent's program (`looks_like_claude`, `looks_like_a_tui` for
-a Codex TUI on the daemon, otherwise `runs_one_of` the agent's programs: `codex`; `grok` and
-`agent`; `pi`). One that is gone by then counts as ended. `procscan.terminate` checks the identity
-(pid and start time), the owner and the program once more right before it sends SIGTERM, and never
-sends SIGKILL; the wait for the end is the kernel's (`exits.ended`, below).
+**What crosses a close** waits for the session's lock and goes by what it finds then (A72). A second
+Close asks again whether a terminal holds the session: a filed one is only published once more, and
+one that a Take over has made the device's is closed as A39 closes it. So is one whose process the
+device is just starting, for a Take over or for a message: the close waits until it runs, and ends
+it. A bridge that dialled in before the session was filed (`SessionEntry.closed_at`) is let go of,
+since its CLI went with the session; if that CLI is there after all, the bridge dials again within a
+second and is attached, which takes the session out of the Archive (A15). Take over holds the lock
+as well, from its checks until the device's own Claude Code runs: a message sent meanwhile goes to
+that one, and a bridge that dialled in meanwhile is let go of. A `SessionStart` hook that moves a
+bridge to another session waits as well; when its CLI has ended by then, that session is handed back
+at once, not left `shared` with nobody in it.
+
+Every process is checked the same way before anything is sent to it (`ending.the_process`). Its pid
+comes from what the device knows of that session — the bridge's registration, the holder scan, the
+rollout's one writer, Grok's registry, the pi extension's `hello`, or, on the Codex daemon, the TUI
+naming the thread or the one that opened it (the table below) — and it must be in a process table
+that could be read whole (one that could not is `conflict`, "could not tell what this session's
+terminal is running; try again in a moment"), on a terminal (a Claude Code must have been started at
+one, below), this user's, and running the agent's program (`looks_like_claude`, `looks_like_a_tui`
+for a Codex TUI on the daemon, otherwise `runs_one_of` the agent's programs: `codex`; `grok` and
+`agent`; `pi`). One that is gone by then counts as ended, and so does one whose pid another process
+has now, where the device knows its start time. One whose owner cannot be read has ended since the
+table was read, or is `conflict` when there still is a process with that pid. `procscan.terminate`
+checks the identity (pid and start time), the owner and the program once more right before it sends
+SIGTERM, and never sends SIGKILL itself; the wait for the end is the kernel's (`exits.ended`,
+below).
+
+**A terminal that is gone (A72).** A session can outlive its terminal in the list, and used to be
+`unsupported` for want of a process to end. Now a look that could be completed and that finds no
+process which could be in the session is the answer: the hook ends nothing and says that the CLI is
+gone. `unsupported` stays for a live process the device cannot tell from another or may not end, and
+a look that could not be completed is `conflict`, never "gone". A Codex TUI on the shared daemon
+that cannot be told from another is not ended either, but the thread is filed, unless two resume it
+by its id: its own TUI may have gone long ago, and with a refusal the row could never be cleared.
+What counts as such a look is each agent's own, in the table.
+
+**A CLI that does not react (A72).** A CLI can be wedged for good on a terminal nobody reads any
+more, and handles no signal then, so `ending.terminate` does not stop at SIGTERM. When the process
+is still there `KILL_LEAD` (2 s) before the deadline, and at least `KILL_NOTICE` (1 s) after its
+SIGTERM, it is looked at once more with `the_process`, its start time included, and that very
+process gets SIGKILL; one that cannot be looked at then is left to go by itself. The two seconds are
+for the kernel: a CLI stuck in a write to its terminal takes most of a second to go even so. A CLI
+that is asked to quit in its own way first, with `/exit` typed or pi's `shutdown`, has `ASKED_WAIT`
+(4 s) for that, the asking included, and then gets SIGTERM and the rest (`ending.quits`): `/exit`
+can open a dialog of the CLI's own, and a proxy or an extension can have gone quiet. Only Close goes
+this far, on the person's word that the CLI must end. Take over is `procscan.terminate` alone,
+because it goes on with the conversation and the CLI must be able to finish writing it.
 
 | Agent | How the CLI is ended |
 | --- | --- |
-| Claude Code (`agents/claude/ending.py`) | The pid the bridge registered, or for a `terminal` session the holder the scan paired with it. A CLI with no terminal, or whose Claude Code record (`~/.claude/sessions/<pid>.json`, verified for that process) names an `entrypoint` other than `cli`, is one an IDE runs: `unsupported`. Attached through the shim's pseudo-terminal, a CLI that is idle — no turn, no dialog — with an empty prompt box gets `/exit` typed (`Typist.exit`) and is waited for; any other gets Escape for a running turn (`Typist.interrupt`, A42; a dialog on screen is not escaped) and then SIGTERM |
-| Codex (`agents/codex/ending.py`) | On the shared daemon, for a thread whose `origin` is `terminal` (A61): the Codex TUI whose command line resumes the thread by its id (`codex resume <id>`), wherever it runs; else the one Codex TUI running in the thread's real directory (`TerminalScan.only`), unless its command line resumes another thread; none, several, or two naming the thread is `unsupported`. For a thread whose `origin` is `remote` (one the device created, A70): a TUI only while the runner's `terminal_holds` is true and exactly one TUI's command line names the thread; otherwise the hook ends nothing and answers that the CLI is gone, so the session is filed as A39 closes one and the runner's `shutdown` archives the thread in Codex. Either way a process table that cannot be read is `conflict`, and a running turn is interrupted first (`turn/interrupt`, up to 3 s), TUI or none, while the runner is still on the entry and hears the turn end; then SIGTERM to the TUI there is. A command line is only what the TUI was started with — `/new`, `/resume` or `/fork` move a TUI started with `codex resume <id>` on and leave the id — so a thread a terminal started can still be misnamed that way, and a launched thread reopened through the `codex resume` picker is archived while its TUI runs on. A TUI with its own app-server: the one process writing the rollout, which the mirror's writer scan remembered with its start time (below); several writers, none, or a process that is no longer the one remembered is `unsupported` |
-| Grok Build (`agents/grok/ending.py`) | The pid `~/.grok/active_sessions.json` names for the session, when it names exactly one. A running turn on the leader gets `session/cancel` (up to 3 s), then the TUI gets SIGTERM; once it is gone, the leader runner's `shutdown` sends `session/close` |
-| pi (`agents/pi/ending.py`) | The extension's `shutdown` command, which answers and then calls `ctx.abort()` and `ctx.shutdown()`; the device waits for the pid the `hello` gave. An extension from before A61 answers `unknown command shutdown`, or nothing within 3 s, and the device sends SIGTERM to that pid; a link that drops while it asks counts as pi going. A session pi runs that is not a terminal's is `unsupported` |
+| Claude Code (`agents/claude/ending.py`) | The pid the bridge registered, or for a `terminal` session the CLI a fresh holder scan finds in it: the one its record or its hook puts there, or the one the last scan paired with it, unless that is in another session by now. One that nothing but its directory ties to the session (no record, no hook, no `--resume`, not started by the shim) is in the session used last there: when that is another one, in no CLI the device knows and not in the Archive, the close is `unsupported` (`_used_since`, A72). A terminal that lets go of that other one moves it in the list as well, which does not count as use (`SessionEntry.let_go_at`). A CLI that the later word of its record and its hook puts in another session is not ended for this one (`_moved_on`, A72), not even when that hook is heard while the close is under way: this one is filed, and the bridge, let go of with it, dials again and is attached to the session the CLI is in. A complete scan that finds none is a terminal that is gone, except for a session whose process the device never knew: a CLI in its directory that names no session, and is no other session's, may be the one, which is `unsupported`. So is a CLI an IDE runs: one whose Claude Code record (`~/.claude/sessions/<pid>.json`, verified for that process) names an `entrypoint` other than `cli`, or, without a record to go by, one that has no terminal and does not carry the shim's channel flag. One that was started at a terminal is ended whether or not that terminal is still there. Attached through the shim's pseudo-terminal, a CLI that is idle — no turn, no dialog — with an empty prompt box gets `/exit` typed (`Typist.exit`) and is waited for; any other gets Escape for a running turn (`Typist.interrupt`, A42; a dialog on screen is not escaped) and then SIGTERM. A session Claude Code runs in the background is stopped with `claude stop` instead: see "Sessions Claude Code keeps in the background" |
+| Codex (`agents/codex/ending.py`) | On the shared daemon, for a thread whose `origin` is `terminal`, a TUI that is certainly in it, or none (`_a_terminal_thread_s`, A61, A72). The Codex TUI whose command line resumes the thread by its id (`codex resume <id>`) is the one, wherever it runs; two of them are `unsupported`. `codex fork <id>` does not count, since it opens a copy. Where none names the thread, it is the only Codex TUI running in the thread's real directory (`TerminalScan.only`), if it opened the thread as it started (`_opened`): it was not started with `resume`, `fork` or `agents`, nor with an option that can give it an app-server of its own (`FOR_AN_OWN_SERVER`), and the thread was opened (`threads.opened_at`, the time a UUIDv7 begins with) between the start of the process (`procscan.started_at`) and ten seconds later. Either must also have stayed (`_stayed`): no other thread of the thread's directory, or of the one the TUI runs in, was opened, resumed or used since it was started (`CodexDaemonService.another_since`). That counts every thread the daemon has loaded for such a directory or for a Git worktree of it under `$CODEX_HOME/worktrees`, where `/new` can put a thread, the empty ones too, by the time in its id, its last `updatedAt`, whoever used it, and the time another client last resumed it, and one the device created only once a terminal was seen in it or another client resumed it. A resume is heard by what the daemon tells every client right behind the reply, the state of the thread's goal: `thread/goal/cleared`, or `thread/goal/updated` without a `turnId`. `DaemonClient` leaves out the one that each of its own resumes brings (`_notice_of_own_resume`). One in which a terminal was seen and still is counts whatever its times say. A time that cannot be read counts as since, and so does everything while the daemon is not connected, its index has not been read yet or its listing fails. In every other case no TUI is there or nobody can tell which it is, so nothing is ended, the thread is filed and stays in `codex resume`, and the next message typed in it takes it out of the Archive. For a thread whose `origin` is `remote` (one the device created, A70): a TUI only while the runner's `terminal_holds` is true and exactly one TUI's command line names the thread, which must have stayed as well (`_stayed`); otherwise the hook ends nothing and answers that the CLI is gone, so the session is filed as A39 closes one and the runner's `shutdown` archives the thread in Codex. Either way a process table that cannot be read is `conflict`, and a running turn is interrupted first (`turn/interrupt`, up to 3 s), TUI or none, while the runner is still on the entry and hears the turn end; then SIGTERM to the TUI there is. A launched thread reopened through the `codex resume` picker is archived while its TUI runs on, and so is one whose TUI could have gone on but has not. A TUI with its own app-server: the one process writing the rollout, by a fresh look at the writers (`procscan.file_writers`); several writers is `unsupported`, none is a TUI that is gone, and a look that could not be completed is `conflict` (A72) |
+| Grok Build (`agents/grok/ending.py`) | The pid `~/.grok/active_sessions.json` names for the session, when it names exactly one that runs; several is `unsupported`. A registry that was read and does not list the session, or lists it only for processes that have ended, is a TUI that is gone, and one that cannot be read is `conflict` (A72). A running turn on the leader gets `session/cancel` (up to 3 s), then the TUI gets SIGTERM; once it is gone, the leader runner's `shutdown` sends `session/close` |
+| pi (`agents/pi/ending.py`) | The extension's `shutdown` command, which answers and then calls `ctx.abort()` and `ctx.shutdown()`; the device waits for the pid the `hello` gave. An extension from before A61 answers `unknown command shutdown`, or nothing within 3 s, and the device sends SIGTERM to that pid, as it does when pi said yes and stays (A72); a link that drops while it asks counts as pi going. A pi whose extension let go while an earlier close was waiting for it is ended by that pid, and with neither a link nor a pid nothing is left to end (A72) |
 
 The apps offer this Close only where the agent lists the capability: Claude Code, Codex and pi
 always, Grok Build while its leader mode is ready, as `rename`.
@@ -1217,8 +1274,8 @@ session up again writes the file, which brings it back into the window and has i
 The writers of every rollout come from one look at the Codex processes (`procscan.file_writers`:
 one `lsof -p <pids>` on macOS, `/proc/<pid>/fd` and `fdinfo` on Linux), and those of the Grok logs
 that Grok's registry does not answer for from one look at the Grok processes; a rollout exactly one
-process writes remembers that process and its start time, which is the process a Close from an app
-ends (A61). The first record of a rollout, which says whose thread it is, is read once per file and
+process writes remembers that process and its start time, and a Close from an app looks again
+(A72). The first record of a rollout, which says whose thread it is, is read once per file and
 remembered by inode (`agents/codex/heads.py`): an automation leaves thousands of `codex exec`
 rollouts, each opening with about 20 KB, and reading them all again every ten seconds took minutes
 on a loaded machine. The shared Codex daemon and the Grok leader are ticked on loops of their own,
@@ -1226,7 +1283,8 @@ every ten seconds as well and never inside the scan, so a daemon that answers sl
 nothing the scan says about the other agents' terminals. Each scan ends with one log line naming its phases
 in milliseconds (`terminal scan was slow` at info when it took two seconds or more, `terminal scan`
 at debug otherwise), and a holder or writer scan that could not be completed logs a warning and
-leaves control as it was.
+leaves control as it was. A scan given up after ten minutes never gets to that line; the warning
+about it names the part it was in (see "Staying on time").
 
 The first scan does not wait for the interval. It starts with the daemon, before the link dials, and
 the first `hello` of a run waits for it, at most three seconds (`FIRST_SCAN_WAIT`). The hub
@@ -1234,8 +1292,8 @@ restores every persisted session it does not hold as held by nothing (`control: 
 holds comes back `remote` (A58, "Held until Close") — and the gateway shows no unseen mark (A47) for
 a session nothing holds, so a `hello` that said so after a restart, an update's included, would hide
 the mark of every terminal still running. That first pass settles who holds what, Claude's
-terminals first, and leaves the settings reads, a whole transcript per session, for the one after
-it; the Codex daemon's and the Grok leader's ticks are not part of it. A scan that is not done when
+terminals first, and leaves the settings, a whole transcript per session, for afterwards; the
+Codex daemon's and the Grok leader's ticks are not part of it. A scan that is not done when
 the wait ends is not waited for again: the `hello` goes as the hub restored the sessions, one
 warning line says so (`first hello sent before the first terminal scan settled`), and what the scan
 finds afterwards is published like any change. A reconnect in the same run never waits.
@@ -1325,14 +1383,28 @@ same process to all of them made every one of them look like the live one. A shi
 never matched by directory at all: it will name its session a moment later, and guessing in the
 meantime is always wrong.
 
+What counts as Claude Code is read from the command line (`holders._program_at`): `claude` as the
+program itself, its script behind an interpreter whose name begins with `node`, `bun` or `deno`, or
+the end of a path with spaces in it, which `ps` splits so that the first word is no program there
+is. A program that only has it among its arguments (`npm exec @anthropic-ai/claude-code`,
+`tmux new claude`, a shell running a script of that name) is what somebody started the CLI from. It
+is in no session and never gets a signal; it used to be credited with an older session of its
+directory, whose Close then ended it (A72). The processes Claude Code runs for itself have `daemon`,
+`bg-pty-host`, `bg-spare`, `app-server` or `mcp` right after the program. Only that word counts,
+because a later one can be from the person's prompt. A CLI started in a way this does not know is
+not seen at all, and without a bridge its session reads as held by nobody.
+
 A `session.send` to a terminal-controlled session is refused with `conflict`. `session.takeover`
 works only for Claude, and only while the terminal session is idle: the daemon sends SIGTERM to the
-exact process it identified, confirms the release, and resumes the session itself. During a live
-terminal turn it refuses. Codex advertises no `takeover` and needs none: a Codex session started as
-a bare `codex` is `shared` rather than `terminal`, and the apps drive it in place. Only a Codex
-started with configuration overrides falls back to `terminal`, and then quitting the CLI is the only
-way to release it: in the terminal, or with Close from an app, which ends the CLI and files the
-session (A61, "Closing a session a terminal holds").
+exact process it identified, confirms the release, and resumes the session itself, all under the
+session's lock (A72). When its own process does not start, the terminal is gone all the same: the
+request is answered with the error, and the session is `remote` or `none`, as after any terminal
+that leaves (`released_control`, A72). During a live terminal turn it refuses. Codex advertises no
+`takeover` and needs none: a Codex session started as a bare `codex` is `shared` rather than
+`terminal`, and the apps drive it in place. Only a Codex started with configuration overrides falls
+back to `terminal`, and then quitting the CLI is the only way to release it: in the terminal, or
+with Close from an app, which ends the CLI and files the session (A61, "Closing a session a terminal
+holds").
 
 Two environment notes. A `claude` started from inside another Claude Code session inherits
 `CLAUDE_CODE_CHILD_SESSION`, which turns transcript saving off, and the transcript is the only thing
@@ -1402,14 +1474,17 @@ each assistant message. A change is published as a `meta` event and a republishe
 `/model` typed in the terminal reaches the apps within one tail interval. The model is recorded only
 when it changes, which usually puts the value in force far behind the point a mirror starts reading,
 so the whole transcript is read once — off the event loop, capped at 64 MiB — when the session is
-adopted, and for every mirrored Claude session the daemon starts with. A line that is not JSON, or
-not even UTF-8, is skipped like any other unreadable row, and only a read that worked counts: one
-that failed is tried again at the next scan and keeps no other session from its read. The ids are
-the agent's own and kept verbatim, suffix and all, whether or not they appear in the advertised
-lists: `auto` is a permission mode only the terminal sets, `claude-opus-5[1m]` a model no list
-carries, and an app shows either by its id. All three rows are internal to Claude Code, so one of an
-unknown shape is read as "no settings" rather than as an error, exactly as the title rows are. A
-session this device drives sets these itself and is never read this way.
+adopted, and for every mirrored Claude session the daemon starts with. Those are read on a loop of
+their own (`settings-backfill`), beside the scans, until one pass has been through them all: no scan
+finds a session older than its window, so nothing else would read what a pass that was given up left
+out. A line that is not JSON, or not even UTF-8, is skipped like any other unreadable row, and only
+a read that worked counts: one that failed is tried again at the next scan that finds the session,
+and keeps no other session from its read. The ids are the agent's own and kept verbatim, suffix and
+all, whether or not they appear in the advertised lists: `auto` is a permission mode only the
+terminal sets, `claude-opus-5[1m]` a model no list carries, and an app shows either by its id. All
+three rows are internal to Claude Code, so one of an unknown shape is read as "no settings" rather
+than as an error, exactly as the title rows are. A session this device drives sets these itself and
+is never read this way.
 
 ## Attached terminal sessions
 
@@ -1428,14 +1503,14 @@ claude (your terminal)
               └── rc-client run  the daemon
 ```
 
-The bridge reads `CLAUDE_CODE_SESSION_ID` and `CLAUDE_PROJECT_DIR` from its own environment,
-registers with the daemon and stays until stdin closes. It survives a daemon restart: frames are
-buffered and the registration is replayed on reconnect, and the restarted daemon attaches it to the
-session its CLI's hook last named, as the section on hooks below says. It logs nothing but
-warnings, and never the text of a message. A line on this socket is at most 256 KiB
-(`wire.MAX_LINE_BYTES`) for the bridge and the daemon alike; a longer one is dropped by the side
-that reads it, and the connection goes on, except an opening frame, whose connection is closed
-quietly: it never said what it was for.
+The bridge reads `CLAUDE_CODE_SESSION_ID` and `CLAUDE_PROJECT_DIR` from its own environment, and the
+name of a background job from `CLAUDE_JOB_DIR` when that is there (A72, below), registers with the
+daemon and stays until stdin closes. It survives a daemon restart: frames are buffered and the
+registration is replayed on reconnect, and the restarted daemon attaches it to the session its CLI's
+hook last named, as the section on hooks below says. It logs nothing but warnings, and never the
+text of a message. A line on this socket is at most 256 KiB (`wire.MAX_LINE_BYTES`) for the bridge
+and the daemon alike; a longer one is dropped by the side that reads it, and the connection goes on,
+except an opening frame, whose connection is closed quietly: it never said what it was for.
 
 The bridge registers when Claude Code sends `initialize`, so the session is `shared` and the
 device may inject from that moment. Claude Code, though, starts listening for channel messages
@@ -1637,7 +1712,9 @@ the one before stored nothing. Its format is Claude Code's own and not documente
 tolerantly: a field it does not know is ignored, and a file that does not look as expected says
 nothing. A record is believed only for the process it was written for: its `procStart` must be the
 start time of the process that holds the pid. That holds where `ps` and Claude Code write a start
-time the same way, which is macOS; on Linux no record matches, and the stored word is all there is.
+time the same way, which is macOS; on Linux no record matches, and the stored word is all there is,
+except for a CLI Claude Code runs in the background, whose bridge can say which record is its own
+(A72, below).
 
 Where the hook and the record disagree, the later word wins: the time the daemon heard the hook,
 kept with it, against the record's `updatedAt`. A record written after the hook was heard says the
@@ -1722,6 +1799,12 @@ during its turn is held as A19 says.
 If you pass a `--settings` file of your own the wrapper leaves it alone: the session still attaches,
 it just carries no hooks, `/resume` inside it goes unnoticed, its questions can only be answered in
 the terminal, and a message sent during a turn waits for the turn to end instead of steering it.
+After a `/clear` or `/resume` in it, the session it left stays `shared` and the one it went to shows
+beside it. A message sent to the one it left goes to the CLI all the same, and so into the new one.
+On macOS Claude Code's own record of the process says where the CLI is: the new session is
+`terminal`, and Close on the one it left files that one and leaves the CLI alone (A72). On Linux
+that record cannot be believed (see "Known limitations"): the new session reads as held by nobody,
+and Close on the one it left still ends the CLI, in the session it works in by then.
 
 The settings files are written by `rc-client shim install` and again by the daemon at startup, so
 they name whichever installation ran most recently. **A `claude` that was already running when the shim
@@ -1731,6 +1814,8 @@ file are both read once, at startup — so quit and start it again to pick up a 
 ### What works and what does not
 
 This table is the Claude channel. Codex on the shared daemon does more; see the next section.
+What is typed needs the terminal the shim owns, which a session Claude Code runs in the background
+does not have: see "Sessions Claude Code keeps in the background (A72)".
 
 | From the apps | On a `shared` Claude session |
 | --- | --- |
@@ -1745,7 +1830,7 @@ This table is the Claude channel. Codex on the shared daemon does more; see the 
 | Rename | Yes since A55, typed into the terminal as `/rename <name>` and confirmed by the CLI's `custom-title` row; `conflict` while the terminal is busy or may still hold the text of an earlier rename nobody confirmed, `timeout` when no row comes or the proxy goes quiet; a name with an `@` or a trailing backslash is written as that row instead and never typed; `unsupported` when the session is not attached through the shim's terminal proxy or the terminal is gone |
 | Take over | No, `conflict`: the session is already attached |
 | Attachments | Yes since A49: the device writes the files and the words it injects end with their paths, which the CLI opens with `Read`; the bubble names the files and shows no path |
-| Close | Yes since A61: `/exit` typed into the terminal when the CLI is idle with nothing in its prompt box, otherwise Escape for a running turn and SIGTERM to the CLI the bridge registered; the session is filed once the CLI is gone. `unsupported` for a CLI an IDE runs, `conflict` when it has not quit within 10 s; see "Closing a session a terminal holds" |
+| Close | Yes since A61: `/exit` typed into the terminal when the CLI is idle with nothing in its prompt box, otherwise Escape for a running turn and SIGTERM to the CLI the bridge registered, and SIGKILL when it reacts to nothing (A72); the session is filed once the CLI is gone. `unsupported` for a CLI an IDE runs, `conflict` when it is still there after 10 s; see "Closing a session a terminal holds" |
 
 Whoever answers a permission prompt first wins. When the terminal answers, the device sees the tool
 run or be refused in the transcript and closes the block with `decision.by: "terminal"`; a later
@@ -1797,11 +1882,14 @@ Whether the CLI exited is the kernel's answer, not one look at the process table
 quits flushes its transcript and runs its own hooks after its bridge has gone, so one look a second
 later found it still there, the session became the terminal's, and only the next scan let it go.
 When a bridge closes, the device now watches the pid the bridge registered (`exits.ended`: kqueue's
-`NOTE_EXIT` on macOS, a pidfd on Linux, a look at the pid every 100 ms elsewhere, all from the
-event loop): a CLI that ends within the one-second settle is let go at once, without a holder scan,
-and one the scan still finds is watched for ten seconds more (`EXIT_WATCH`) and let go the moment
-it ends. The session is then handed back through the same hub method a scan uses
-(`terminal_holds`).
+`NOTE_EXIT` on macOS, a pidfd on Linux, or a look at the pid every 100 ms where Python has neither,
+as the one an older `uv` installs on Linux, all from the event loop): a CLI that ends within the
+one-second settle is let go at once, without a holder scan, and one the scan still finds is watched
+for ten seconds more (`EXIT_WATCH`) and let go the moment it ends. The session is then handed back
+through the same hub method a scan uses (`terminal_holds`). A process that has ended counts as ended
+before its parent has collected it, which a terminal proxy that Ctrl-Z has stopped does only after
+`fg`: macOS has nothing left to watch by then, and says so, and the look at the pid asks `/proc`
+too.
 
 **A daemon that is stopping is neither a CLI exiting nor a bridge dropping.** Stopping it closes
 every bridge, and until this was told apart an update, which restarts the daemon, ended the turn
@@ -1832,12 +1920,13 @@ where they differ. Where one is, and the shim
 started it, the request waits up to five seconds for its bridge to register, without holding the
 session's lock, and then goes through the bridge like any send to an attached session. When no
 bridge comes it answers `timeout`, "the terminal for this session has not reconnected yet; try
-again in a moment", having done nothing, so the app can retry it under the same `id`. A CLI the
-shim did not start has no bridge to wait for, and the answer is the `conflict` every terminal
-session gets, "controlled by terminal; take over first". A session no CLI holds, one of another
-agent, one the device drives, one that is attached and one the scan already shows as
-`control: "terminal"` are not looked up at all, and nothing changes for them: that last one is
-refused at once, as it always was, and taking over a terminal session, which ends its CLI and
+again in a moment", having done nothing, so the app can retry it under the same `id`. A CLI in the
+background is waited for like one the shim started, since the bridge in it dials back too (A72,
+below). Any other CLI the shim did not start has no bridge to wait for, and the answer is the
+`conflict` every terminal session gets, "controlled by terminal; take over first". A session no CLI
+holds, one of another agent, one the device drives, one that is attached and one the scan already
+shows as `control: "terminal"` are not looked up at all, and nothing changes for them: that last one
+is refused at once, as it always was, and taking over a terminal session, which ends its CLI and
 resumes the session itself, is not part of any of this.
 
 The look is of the process table, and a table that could not be read, `ps` failing or running out
@@ -1864,6 +1953,70 @@ minute, past the gateway's own timeout; a request whose time ran out while it wa
 refused at once unless the bridge has registered by then. And a message the person sends cancels a
 resume pending for the session as it arrives, before it waits at the gate, so a resume that falls
 due while the message is held up behind another request is not sent after it.
+
+### Sessions Claude Code keeps in the background (A72)
+
+Claude Code (seen with 2.1.354) can go on running a session when its terminal goes. The CLI is then
+`claude bg-spare --bg-spare <socket>` on a terminal of its own, a child of `claude bg-pty-host`,
+which is a child of `claude daemon run`, and the device's channel bridge runs inside it as in any
+other and registers with the session's id and the CLI's pid. Claude Code's own record of the process
+(`agents/claude/live.py`) says `"kind": "bg"` and names a `jobId`, where the one of a CLI somebody
+started says `"interactive"`. Both have to be there, and the record has to be that very process's,
+as for everything read from it. Otherwise the session is an ordinary one.
+
+On macOS the start time in the record says whose it is. On Linux it cannot be checked, and the
+bridge says it instead. Claude Code gives every session it runs in the background
+`CLAUDE_JOB_DIR=~/.claude/jobs/<job>`; the bridge sends the name of that folder as `job_id` when it
+registers, and the record of its CLI is believed when its `jobId` is the same (`live.verified`),
+which no other process's record says. The variable alone makes no background session: a tmux server
+or a shell started from one hands it on to every `claude` started there later, whose own record
+names no job. Nor does it count against a start time that could be checked. A bridge that has run
+since before this sends no `job_id`, and on Linux its session stays an ordinary one for as long as
+that bridge runs.
+
+Such a session is attached, takes messages and is answered from the apps like one in a terminal,
+with four differences.
+
+**Nothing can be typed into it.** What the device types goes to the pseudo-terminal the shim owns,
+and this CLI runs on one of Claude Code's own. So Stop, a change of model or effort and `/compact`
+are `conflict` ("this terminal cannot be typed into; start it again to attach"), and a rename is
+`unsupported`. A message sent during a turn is not steered into it but waits for the turn to end,
+since only the shim's proxy says whether a CLI has the hook for that. Messages, approvals, answers
+and Close work, and Close is the only way an app has to end a turn that runs away.
+
+**One nobody has said anything in is announced to nobody.** A window that is opened and closed again
+leaves one behind until Claude Code ends it, after about an hour, and it was an untitled row in
+every app. When the bridge of a background session registers and the session has no conversation,
+neither a transcript nor an event the device has stored (`hub.never_used`), the bridge is
+kept aside (`QuietBridges` in `agents/claude/background.py`), open, and no session is made of it. It
+is put in its session exactly as its registering would have put it there (`hub.attach_in_session`)
+when the ten-second scan finds a transcript (`sweep_ghosts`), or at once when a hook says that a
+turn starts in it or a question or an approval comes from it. A slash command is not a turn: it may
+only have opened a dialog. A `/clear` or `/resume` in it is followed, a bridge that registers again
+takes the first one's place, and one that closes is forgotten. A row an earlier run stored for such
+a session goes as any ghost does (A16). A bridge that registered before Claude Code had written the
+record did announce its session: the next scan withdraws that and closes the bridge, which dials
+again at once and is kept aside then.
+
+**Its CLI is known while its bridge is away (macOS).** By its command line it is one of Claude
+Code's helper processes, which the terminal scan leaves out. So for the seconds a bridge takes to
+dial back, after every update of the device, nothing would say that a CLI is in the session, and a
+message would start a second one. The scan takes the process for the session's CLI when its own
+record names a background job and the device's bridge is in it: a child of the CLI, there whether or
+not it is connected (`holders._in_background`). The session is `terminal` then, like any other whose
+bridge has not dialled back. A message that is there before the scan waits for the bridge, and Close
+stops the job. Take over ends no such process and is `conflict`. One the shim did not start has no
+bridge of the device's and no way in from here. Nobody is at it either, since its window is closed,
+so it stays `none` and a message goes on with it in a Claude Code of the device's own, as before. On
+Linux, where only the bridge says whose the record is, every one is `none` for those seconds (see
+"Known limitations").
+
+**Close stops it as Claude Code does.** The process belongs to Claude Code's supervisor, so it gets
+no signal. Close runs `claude stop <jobId>`, which keeps the conversation, with the `claude` the
+device would run a session with (`runtime.resolve_binary`), and waits for the process to be gone,
+all of it within the ten seconds of any close. No `claude` to run is `unsupported`. When the command
+fails or does not end, the process has the last word: gone within another second, the session is
+filed; still there, it is `conflict`.
 
 ### Plan approval (A54)
 
@@ -1925,6 +2078,73 @@ two: the terminal cannot be typed into from a phone until the proxy has dialled 
 restarts is back within seconds, and a refused connection to a local socket costs nothing. A CLI
 started before this was two seconds still waits as long as it did, up to thirty, and the next one
 the person starts is the first to dial back quickly.
+
+**When your terminal goes, the CLI's goes too.** A write to your terminal that fails, or your
+keyboard reading as end-of-file, which nobody can type in raw mode, means the window is closed. The
+proxy then drops its link to the daemon, so nothing more is typed, and closes the CLI's terminal at
+once. The kernel hangs the CLI up as it would have without us: `SIGHUP`, the end of its reads, and
+of a `tcsetattr` still waiting for its output to be taken. Kept open with nobody reading it, that
+terminal held a CLI on its way out for ever on macOS, deaf to every signal, and the proxy with it.
+The CLI has ten seconds to go by itself, since it may be saving its state or handing its work over;
+then it gets `SIGTERM`, and three seconds later `SIGKILL`. The exit status is still the CLI's, and
+signals sent to the proxy meanwhile are still passed on. A CLI stopped with Ctrl-Z is continued
+first, because macOS, unlike Linux, leaves it asleep with the hangup unread. The modes of a terminal
+that is gone are not restored, and input that was never a terminal only stops being read when it
+ends. A CLI started before this keeps the old proxy until it is started again.
+
+**Relaying never waits for the CLI either.** What its terminal has no room for, about 1 KB on macOS,
+is kept in order and written as the CLI reads. The keyboard is read on meanwhile, so the end of your
+terminal is always seen, and there is no limit to what is kept, since only you and your device type
+here. The device's keys wait in the same line behind yours, and its answer says they are on their
+way, not that the CLI has read them. The proxy used to wait for room and see nothing else: the
+window of a CLI that had stopped reading could close unnoticed, and a long paste into a CLI that
+prints before it reads could stop both for good.
+
+**Ctrl-Z stops the CLI and gives you your shell back.** On that key Claude Code turns raw mode off,
+says that `fg` brings it back, and stops its own process group. In a session of its own there is no
+shell to continue that group, so the kernel ignores such a stop, and the CLI waited for an `fg` that
+nobody could type, in a terminal that took no more keys. Now the proxy does what your shell expects.
+After a Ctrl-Z, however your terminal sends the key and whatever is typed around it, it watches the
+CLI's terminal for five seconds, counted from when nothing typed waits for the CLI any more. Only a
+CLI that lets go of its terminal, for a tenth of a second at least, is stopped, with `SIGSTOP`; one
+that takes the key for something else is left alone. One that stops by itself, as an older Claude
+Code does, is followed at once. Your terminal then gets its modes back, and `SIGTSTP` goes to the
+proxy's whole process group, so a script that started `claude` stops as well. After `fg` the proxy
+puts your terminal back into raw mode, passes on its size and sends `SIGCONT` to the CLI's process
+group, again and again for five seconds at most, until the CLI has its terminal back. `bg` only
+stops the job again, since the CLI needs the terminal; `kill %1` and closing the window end both.
+`kill -9 %1` ends the proxy alone: on Linux the CLI then leaves at once, on macOS it stays stopped
+until the daemon's next holder scan continues it (below). Where no shell looks after the job, in a
+window that runs nothing but `claude` for instance, the kernel ignores the stop and the CLI is back
+at once. What you type while it stops is your shell's, and what still waited behind the Ctrl-Z goes
+to the CLI after `fg`.
+
+**A stopped CLI is slow for the device, not gone.** The proxy keeps its link, so the session keeps
+its terminal, but answers nothing: a request is refused after five seconds. After `fg` it drops the
+link with everything asked meanwhile, so that no key is typed long after it was meant, and dials
+again at once. The exception is a key an app types in the tenth of a second in which the CLI lets go
+of its terminal: that one is typed after `fg`, whenever that is. The CLI's helpers are not stopped,
+the channel bridge among them, so a message from an app still goes to the CLI, which reads it after
+`fg`.
+
+**A CLI that has given up its terminal is still seen off.** If it closes its terminal and lives on,
+yours has its modes back meanwhile, so Ctrl-C is a signal again and reaches the CLI, and a hangup
+ends it as above. If it has ended while another program holds its terminal open, which happens on
+Linux, its own end counts: what it printed is shown, and you have your prompt.
+
+**A proxy left behind without a window is ended by the daemon (A72).** An old one could stay for
+ever when its window closed on a CLI that was stuck. So every complete holder scan also reports the
+abandoned ones (`HolderScan.abandoned`): a process running `python -m rc_client.channel.pty` with no
+terminal, though the shim starts one only at a terminal, whose parent is the system's first process
+or, on Linux, the person's own `systemd`. One that every scan has found so for 30 seconds
+(`ABANDONED_FOR`), by pid and start time, is ended with SIGKILL once its owner is checked
+(`hub.hang_up_abandoned`, `holders.hang_up`): it passes on or ignores every other signal, and it
+holds nothing that could be lost. The 30 seconds are for a proxy that is still seeing its CLI off,
+as above: nobody else would send that CLI its signals. The daemon sends the CLI no signal to end:
+its terminal goes with the proxy, and the kernel hangs it up. A CLI that is stopped hears of that
+only when it goes on, and macOS, unlike Linux, does not continue it. So the scan also reports the
+CLIs that have lost their proxy (`HolderScan.orphaned`): started by the shim, and with such a parent
+themselves. Each gets one `SIGCONT` after the same checks (`holders.wake`), and leaves by itself.
 
 The daemon asks it three things: type this, what is on screen, and is anybody typing. The screen
 comes back with the escapes taken out and the horizontal jumps Claude Code lays its rows out with
@@ -2040,10 +2260,10 @@ drives it).
   quiet, for 0.4 s: Claude Code ignores a choice within 250 ms of drawing the menu or of a key. A
   person typing there makes it `conflict` and the card stays.
 - **Every key on a condition.** The proxy types a key only while its screen still ends as the
-  device read it (`keys` carries `if_ends_with`, the last 200 characters read, and the reply says
-  `sent: false` when it held the key back), so a menu that closes in between — and a turn that
-  starts — never takes a key meant for it. A proxy started before this version types regardless;
-  the device has read the screen a moment before.
+  device read it and nothing typed before still waits for the CLI (`keys` carries `if_ends_with`,
+  the last 200 characters read, and the reply says `sent: false` when it held the key back), so a
+  menu that closes in between — and a turn that starts — never takes a key meant for it. A proxy
+  started before this version types regardless; the device has read the screen a moment before.
 - **Confirming it.** The key goes with the proxy's screen cleared, so what the CLI draws next is
   what the key did: anything that is not the menu is the menu gone, as are the CLI taking a prompt
   (its `UserPromptSubmit` hook, or a turn in the transcript) and Claude Code's own record no longer
@@ -2121,7 +2341,7 @@ A shared Codex session can do everything a remote one can, which is more than a 
 | Attachments | Yes, steered messages included. Images become image inputs; other files are written to disk and named in the prompt |
 | Run a slash command | Yes, for the nine the device maps to app-server methods; see "Slash commands" below |
 | Take over | No, `conflict`: the session is already attached |
-| Close | Yes since A61, when the device can name the TUI: the one resuming the thread by its id, or else, for a thread a terminal started, the one Codex TUI in the thread's directory that names no other thread. The turn is interrupted, then that TUI gets SIGTERM, and the thread stays in `codex resume` unless the device created it. A thread the device created is in a TUI only while a terminal is known to be in it and that TUI names it; otherwise it is closed as the device's own, never `unsupported` (A70). Otherwise `unsupported`; see "Closing a session a terminal holds" |
+| Close | Yes since A61. The turn is interrupted. Then a TUI that is certainly in the thread gets SIGTERM: the one resuming the thread by its id, or else, for a thread a terminal started, the only Codex TUI in the thread's directory when it opened the thread as it started, and neither when another thread it may have gone on to was opened or used since. When the TUI has gone, or nobody can tell which one it is, no process is ended and the thread is filed (A72). The thread stays in `codex resume` unless the device created it. A thread the device created is in a TUI only while a terminal is known to be in it and that TUI names it and has not gone on; otherwise it is closed as the device's own, never `unsupported` (A70). Two TUIs that resume the thread by its id are `unsupported`; see "Closing a session a terminal holds" |
 
 ### The speed tier
 
@@ -2402,8 +2622,10 @@ carries `originator: "codex-tui"` and `source: "vscode"`. On top of the connecti
   result shape every release from 0.153 to 0.164 declares. A turn a terminal started is never
   declined: the terminal scan is blind to some terminals and may not know one yet when the request
   is replayed on attach.
-- The connection reconnects with backoff. On every reconnect each followed thread is resumed again
-  and backfilled from the last item we published, so a daemon restart loses nothing.
+- The connection reconnects with backoff, however an attempt fails: a daemon that exits while it
+  answers one is dialled again like one that does not listen. On every reconnect each followed
+  thread is resumed again and backfilled from the last item we published, so a daemon restart loses
+  nothing.
 
 ### Renaming a session (A55)
 
@@ -2518,7 +2740,9 @@ hears leaves the session in the apps for good. They are said again a queue's wor
 leaving room for everything else, because the link drops a frame its queue has no room for, and
 each stays recorded until the link has written it to the socket (`GatewayLink.offer`): the queue
 goes with the link, and what was still in it is said again on the next link. One the link could
-not take is said again on the next pass, and any that the bound forgets is logged.
+not take is said again on the next pass, and any that the bound forgets is logged. A removal is on
+record before it goes out, so one that is cut off with its scan is said by the next, and none is
+repeated for a session that has come back since (A72).
 New foreign work and new exec runs never appear on either path.
 
 ### When there is no daemon
@@ -2758,9 +2982,11 @@ terminal is in: a `remote` one (A39, A58), or one whose TUI the close has just e
 
 Close from an app ends a Grok TUI too (A61): `session/cancel` for a running turn on the leader, up
 to 3 s, then SIGTERM to the one pid Grok's registry names for the session, and `session/close` once
-that process is gone; a registry that names none, or several, is `unsupported`. The capability,
-`close_terminal`, is listed only while leader mode is ready, as `rename` is, because both go
-through the leader. See "Closing a session a terminal holds".
+that process is gone; a registry that names several is `unsupported`, and one that no longer lists
+the session, or only for processes that have ended, says that the TUI is gone, so only
+`session/close` is left to send (A72). The capability, `close_terminal`, is listed only while leader
+mode is ready, as `rename` is, because both go through the leader. See "Closing a session a terminal
+holds".
 
 `session/load` replays the whole conversation, every conversation row carrying
 `_meta.isReplay: true` and `_meta.eventId` `<sessionId>-<n>`, the same counter `updates.jsonl`
@@ -3144,11 +3370,12 @@ would branch it behind each other's backs (A58).
 and `idle` when the device holds it (A58) — pi has exited, and the next `session.send` resumes it
 with `pi --mode rpc --session-id <id>` in the same working directory, which reopens the same
 conversation with its history intact. Close from an app ends such a pi through the extension's
-`shutdown` command, or with SIGTERM to the pid its `hello` gave when the extension predates it, and
-files the session once the process is gone (A61, "Closing a session a terminal holds"). `/new`,
-`/resume` and `/fork` in the TUI are a `session_shutdown` and then a `hello` under another id: two
-sessions, not a rename. A terminal pi started before the daemon came up still appears, because the
-extension retries the socket with backoff and sends its `hello` when it connects.
+`shutdown` command, or with SIGTERM to the pid its `hello` gave when the extension predates it or pi
+stays all the same, and files the session once the process is gone (A61, "Closing a session a
+terminal holds"). `/new`, `/resume` and `/fork` in the TUI are a `session_shutdown` and then a
+`hello` under another id: two sessions, not a rename. A terminal pi started before the daemon came
+up still appears, because the extension retries the socket with backoff and sends its `hello` when
+it connects.
 
 ### Renaming a session (A55)
 
@@ -3437,6 +3664,46 @@ A probe task asks only to be woken every second and logs `event loop stalled` wi
 when the answer takes more than five seconds. A device that goes quiet is either a bad network or a
 stalled loop, and the two are fixed in different places.
 
+Nothing the device starts may hold it up. asyncio's `Process.wait()` answers only once every pipe of
+the child has closed, which one nobody reads any more never does: a `ps` cut off by its timeout on a
+busy machine left the scan waiting for good, and with it the loop that notices closed terminals. So
+the helpers the device awaits for an answer (`ps`, `lsof`, `git`, `security`, a CLI's `--version`,
+the Codex daemon's own command) go through `run_helper` (`helper_process.py`), which takes the
+output as it comes, gives the helper no input, and at the timeout, or when whoever asked is
+cancelled, kills it and closes its pipes without waiting for either. An answer counts only once the
+output has ended, so a helper that leaves a process behind holding it has not finished. The
+`launchctl` and `systemctl` that put the shared Codex daemon under supervision run on a worker
+thread, and one that has not ended after thirty seconds has failed. The process of a Codex, Grok, pi
+or Antigravity connection ends through `end_child`: SIGTERM, up to five seconds, SIGKILL, up to five
+more, and then it is let go; only the process itself is waited for, never what it left running, and
+input it has not read by then is dropped. The Claude SDK ends its own.
+
+The loops that keep the device current run each round through `run_round` (`rounds.py`), as a task
+of its own, so that only stopping a loop ends it. A round that raises, or is cancelled by something
+it was waiting for, is logged as a failure and the next one comes. One still going after ten minutes
+(`ROUND_LIMIT`; a terminal scan can take minutes) is given up with the warning
+`a round took too long and was given up`, which names the `loop` (`terminal-scan`,
+`settings-backfill`, `codex-tick`, `grok-tick`, `agy-list`, `agy-presence`, `agent-refresh`), the
+`seconds` and, for a scan, the `part` it was in, named as in the scan's timing line. A scan given up
+while it stops a process a terminal has replaced finishes that first, and records the terminal as
+the session's holder. A Codex thread or a Grok session that was being joined when a tick was given
+up is taken again by the next one; one in the middle of a message, a turn, an approval or a question
+by then keeps the runner it has. Three loops have no such limit, because a round cut off half way
+would lose or repeat something: the tail (a read moves its file's mark on before the rows are
+published), the release of idle processes (a session lets go of its process before that is stopped)
+and the resume scheduler (a resume is stored as sent before its prompt goes out). After the same ten
+minutes such a round is logged once, as `a round is taking too long and is still waited for`, with
+its loop (`terminal-tail`, `idle-release`, `resume-scheduler`), and waited for all the same. What a
+round raises while it is being cut off is logged as its loop's failure too.
+
+Giving a round up ends its task, not a read that hangs in a thread. What a scan reads and might
+never get back, a transcript directory on a dead network mount or, on Linux, a process stuck in the
+kernel, is read on a thread of its own by its kind (`own_thread`): the walk of each agent's session
+files, the process table, the open files, and the settings of the sessions a scan adopted and of
+those the run started with. A read that hangs keeps that one thread, and later ones of its kind wait
+behind it. On the threads everything shares, name lookups included, each round given up would leave
+one more behind, until none was left for anything.
+
 ## Uninstalling
 
 ```sh
@@ -3555,15 +3822,37 @@ and Codex out of step.
   the daemon last saw used. The count is what bounds the damage: one terminal speaks for one thread,
   never for the whole directory.
 - Close from an app (A61) answers `unsupported`, and the person closes the CLI in its terminal, for
-  a Codex TUI on the shared daemon that shares the thread's directory with another Codex TUI, a
-  Codex rollout several processes write, a Grok session the registry names no single pid for, and a
-  Claude Code an IDE runs. On the shared daemon a TUI is known by the thread id on its command
-  line, or else by its directory, as above. A TUI that came into the thread without its id on the
-  command line (`codex resume` through the picker, or `/resume` inside a TUI) is known only by its
-  directory: one that runs in another directory is not found (`unsupported`), and a lone TUI in
-  the thread's directory that is in another thread of it, with no id on its command line, would be
-  ended in its place. On Linux no Claude Code record is believed
-  (below), so an IDE's CLI is known only by its having no terminal.
+  a Codex thread that two Codex TUIs resume by its id, a Codex rollout several processes write, a
+  Grok session the registry names several running processes for, and a Claude Code an IDE runs. On
+  the shared daemon Close ends a Codex TUI only when it is certainly in the thread, so it often
+  files the thread and leaves the TUI running, which the person then closes in the terminal: for the
+  thread a TUI went on to with `/new`, `/clear` or `/fork`; for one reopened through the
+  `codex resume` list, with `--last`, by its name or with `/resume`; for the thread a TUI came to
+  first, by `codex resume <id>` too, once another thread of the directory has been opened in a
+  terminal, or used, from an app as well; with several TUIs in the directory, unless one of them
+  resumes the thread by its id, the others were there before it, and nothing has been typed in them;
+  and for a thread opened more than ten seconds after its TUI was started, because Codex asked
+  something first. The next turn in the thread takes the session out of the Archive, half a minute
+  after the close at the earliest. Until then the TUI left running may be credited to another thread
+  of the directory, which then reads as `shared`. In three cases a TUI that is in another thread is
+  still ended: by a close of the thread it came to first, when it has gone on to a thread of another
+  directory (`/cd`, or `/resume` with every directory listed), which does not count, for otherwise a
+  `codex resume` anywhere would keep every TUI of the day open; by the same close, when it went to
+  an older thread with `/resume` while the daemon was not connected, and nothing has been typed
+  there since; and, once the TUI that opened a thread has closed, by a close of that thread, when
+  the one TUI left in the directory has an app-server of its own that its command line does not
+  show, was started in the ten seconds before the thread was opened, and has sent nothing yet, or
+  when Codex still asks something in it. On Linux only a background session's Claude Code record is
+  believed (below), so an IDE's CLI is known only by its having no terminal and no channel flag of
+  the shim's. A background session there whose bridge has run since before A72 is not known for one:
+  it is announced as soon as that bridge registers, and Close on it is `unsupported`. While the
+  bridge of a background session is away there, nothing tells of its CLI: the session reads `none`,
+  a message sent in those seconds starts a second Claude Code on it, and Close files it while its
+  CLI runs on.
+- On macOS a command line has lost its quotes, so a Claude Code started with a prompt whose first
+  word is `mcp`, `daemon` or `app-server` is taken for a helper process of Claude Code's for as long
+  as it runs. Its bridge attaches and messages reach it, but the terminal scan does not see it, and
+  Close is `unsupported`.
 - Whether the daemon would unload a thread once its last subscriber leaves is unverified: this
   device subscribes to every loaded thread, so there is no moment without one, and answering it
   would mean stopping the user's own client.
@@ -3592,14 +3881,24 @@ and Codex out of step.
 - Messages queued for a session nothing holds are lost at a restart like any others. They are
   delivered only by the next send, which resumes the session, so an update does not wait for them.
 - Claude Code's own record of a CLI (`~/.claude/sessions/<pid>.json`) is believed only where its
-  `procStart` is spelled as `procscan` reports a start time, which is macOS. On Linux no record
-  matches, and a CLI that moved while the daemon was down stays on the session its last hook named,
-  or its bridge names, until its next hook. The send guard rests on the same three accounts, the
-  record, the hook's stored word and the session on a command line, so on Linux, the first time a
-  daemon of this version restarts, it cannot see a CLI that has no stored hook word and no
-  `--resume`: nothing names its session, and a send resumes it. The same holds for a CLI of a Claude
-  Code that writes no record, one started with a `--settings` of its own, which runs no hooks of
-  the device's, and one whose home is not `~/.claude`, which the client does not read.
+  `procStart` is spelled as `procscan` reports a start time, which is macOS. On Linux none is
+  believed but that of a CLI in the background, known by its job (A72), and any other CLI that moved
+  while the daemon was down stays on the session its last hook named, or its bridge names, until its
+  next hook. The send guard rests on the same three accounts, the record, the hook's stored word and
+  the session on a command line, so on Linux, the first time a daemon of this version restarts, it
+  cannot see a CLI that has no stored hook word and no `--resume`: nothing names its session, and a
+  send resumes it. The same holds for a CLI of a Claude Code that writes no record, one started with
+  a `--settings` of its own, which runs no hooks of the device's, and one whose home is not
+  `~/.claude`, which the client does not read. Close goes by the record as well, so on Linux it ends
+  a CLI that has gone to another session with no hook to say so, in that session (see "The hooks the
+  settings file carries").
+- A Claude Code the shim did not start, whose command line names no session and whose record is not
+  believed or not there, is tied to a session by nothing but its directory. When another session of
+  that directory was used later, Close is `unsupported`, and a CLI that really is in the older one
+  has to be closed in its terminal (A72). And one in which nothing has been said yet has no session
+  of its own in the list: a Close of the session it was credited with ends it. Take over asks for
+  none of this: it ends the CLI the last scan found in the session, whatever session that one is in
+  by now.
 - The gateway link opens only after the daemon has adopted Codex's threads, joined Grok's leader and
   detected the agents, because the `hello` carries the agent list and every session's control. A
   restart therefore still keeps the device out of contact for those seconds, about six on a machine

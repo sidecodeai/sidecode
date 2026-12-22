@@ -3,7 +3,10 @@
 The device ends the agent's CLI in the terminal, waits at most ten seconds for it
 to be gone, and only then files the session, in one publish. A CLI it cannot name
 precisely, or one an IDE runs, is `unsupported`; one that does not quit in time is
-`conflict`; in both cases nothing changes and nothing is published.
+`conflict`; in both cases nothing changes and nothing is published. What A72 adds
+is in `test_close_unresponsive.py`, a CLI that does not react, in
+`test_close_dead_terminal.py`, a terminal that is gone, and in
+`test_close_codex_windows.py`, which Codex window a thread is in.
 """
 
 from __future__ import annotations
@@ -32,12 +35,13 @@ from rc_client.sessions import ending
 from rc_client.sessions.attach import Attachment
 from rc_client.sessions.hub import SessionEntry, SessionHub
 from rc_client.sessions.ptys import PtyLink, TerminalState
-from tests.test_codex_daemon_sessions import THREAD, Harness, harness, started
+from tests.close_helpers import only_own_processes
+from tests.test_codex_daemon_sessions import Harness, harness, started
 from tests.test_grok_service import SESSION as GROK_SESSION
 from tests.test_grok_service import build, home, leader_peer, register
 from tests.test_pi_extension import Bench, bench, connect, settle
 
-__all__ = ["bench", "harness", "home"]
+__all__ = ["bench", "harness", "home", "only_own_processes"]
 
 
 async def cli() -> asyncio.subprocess.Process:
@@ -100,6 +104,10 @@ class Bridge(Attachment):
     def detach(self) -> None:
         return None
 
+    @property
+    def alive(self) -> bool:
+        return True
+
 
 def claude(closes: bool = True) -> list[AgentInfo]:
     capabilities = ["interrupt", "queue", "history"] + (["close_terminal"] if closes else [])
@@ -141,7 +149,7 @@ async def claude_cli(
     monkeypatch.setattr(ending, "CLOSE_WAIT", 2.0)
     process = await cli()
 
-    async def found(pid: int | None, expect: Any) -> Proc | None:
+    async def found(pid: int | None, *_: Any) -> Proc | None:
         return standing_in(process, "claude") if process.returncode is None else None
 
     monkeypatch.setattr(ending, "the_process", found)
@@ -269,51 +277,6 @@ async def test_a_cli_that_does_not_quit_in_time_is_a_conflict(
 # --------------------------------------------------------------------- codex
 
 
-async def test_a_shared_codex_thread_closes_only_with_one_tui_in_its_directory(
-    harness: Harness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    closes_terminals(harness.hub, monkeypatch)
-    await started(harness, loaded=[THREAD])
-    entry = harness.hub.entry(THREAD)
-    assert entry.session.control == "shared"
-    process = await cli()
-    tui = Proc(pid=process.pid, ppid=1, start="s", command="codex")
-    scans = [TerminalScan(cwds={"/repo": 2}, complete=True, tuis={"/repo": (tui, tui)})]
-
-    async def scan() -> TerminalScan:
-        return scans[-1]
-
-    async def found(pid: int | None, expect: Any) -> Proc | None:
-        return tui if process.returncode is None else None
-
-    async def terminate(pid: int, identity: tuple[int, str], **kwargs: Any) -> bool:
-        process.terminate()
-        await process.wait()
-        return True
-
-    from rc_client.agents.codex.daemon import terminals
-
-    monkeypatch.setattr(terminals, "scan_terminals", scan)
-    monkeypatch.setattr(ending, "the_process", found)
-    monkeypatch.setattr(procscan, "terminate", terminate)
-    try:
-        with pytest.raises(RcError) as refused:
-            await harness.hub.archive({"session_id": THREAD, "archived": True})
-        assert refused.value.code == "unsupported"
-        assert entry.session.control == "shared"
-
-        scans.append(TerminalScan(cwds={"/repo": 1}, complete=True, tuis={"/repo": (tui,)}))
-        result = await harness.hub.archive({"session_id": THREAD, "archived": True})
-        session = result["session"]
-        assert (session["archived"], session["control"]) == (True, "none")
-        # A thread a terminal started stays in `codex resume`.
-        asked = [method for method, _ in harness.daemon.calls]
-        assert "thread/archive" not in asked
-        assert "thread/unsubscribe" in asked
-    finally:
-        await stop(process)
-
-
 async def launched_and_shared(
     harness: Harness,
     tmp_path: Path,
@@ -345,23 +308,29 @@ class Tuis:
     """The Codex TUIs a scan finds, and the ones the device sent SIGTERM to."""
 
     def __init__(
-        self, monkeypatch: pytest.MonkeyPatch, cwd: Path, *tuis: Proc, complete: bool = True
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        cwd: Path,
+        *tuis: Proc,
+        elsewhere: tuple[Proc, ...] = (),
+        complete: bool = True,
     ) -> None:
         self.signalled: list[int] = []
         from rc_client.agents.codex.daemon import terminals
 
-        where = os.path.realpath(cwd)
+        found_in = {os.path.realpath(cwd): tuis, "/elsewhere": elsewhere}
+        rooms = {where: procs for where, procs in found_in.items() if procs}
         scan = TerminalScan(
-            cwds={where: len(tuis)} if tuis else {},
+            cwds={where: len(procs) for where, procs in rooms.items()},
             complete=complete,
-            tuis={where: tuis} if tuis else {},
+            tuis=rooms,
         )
 
         async def scanned() -> TerminalScan:
             return scan
 
-        async def found(pid: int | None, expect: Any) -> Proc | None:
-            return next((tui for tui in tuis if tui.pid == pid), None)
+        async def found(pid: int | None, *_: Any) -> Proc | None:
+            return next((tui for tui in (*tuis, *elsewhere) if tui.pid == pid), None)
 
         async def terminate(pid: int, identity: tuple[int, str], **kwargs: Any) -> bool:
             self.signalled.append(pid)
@@ -409,7 +378,9 @@ async def test_a_tui_naming_a_launched_thread_is_ended(
     harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await launched_and_shared(harness, tmp_path, monkeypatch)
-    resuming = Proc(pid=4200, ppid=1, start="s", command="codex resume t-made")
+    monkeypatch.setattr(procscan, "IS_LINUX", False)
+    start = "Thu Jan 15 09:00:00 2026"
+    resuming = Proc(pid=4200, ppid=1, start=start, command="codex resume t-made")
     elsewhere = Proc(pid=4300, ppid=1, start="s", command="codex")
     tuis = Tuis(monkeypatch, tmp_path, resuming, elsewhere)
 
@@ -484,7 +455,7 @@ async def test_a_terminal_pi_is_asked_to_shut_down(
 ) -> None:
     process = await cli()
 
-    async def found(pid: int | None, expect: Any) -> Proc | None:
+    async def found(pid: int | None, *_: Any) -> Proc | None:
         return standing_in(process, "pi") if process.returncode is None else None
 
     monkeypatch.setattr(ending, "the_process", found)
@@ -513,7 +484,7 @@ async def test_an_older_pi_extension_is_ended_with_a_signal(
 ) -> None:
     process = await cli()
 
-    async def found(pid: int | None, expect: Any) -> Proc | None:
+    async def found(pid: int | None, *_: Any) -> Proc | None:
         return standing_in(process, "pi") if process.returncode is None else None
 
     async def terminate(pid: int, identity: tuple[int, str], **kwargs: Any) -> bool:
@@ -567,12 +538,13 @@ async def test_only_this_user_s_cli_on_a_terminal_is_ever_signalled(
     )
     from rc_client.agents.claude.holders import looks_like_claude
 
-    found = await ending.the_process(10, looks_like_claude)
+    expected = ending.on_a_terminal(looks_like_claude)
+    found = await ending.the_process(10, expected)
     assert found is not None and found.pid == 10
-    assert await ending.the_process(99, looks_like_claude) is None
+    assert await ending.the_process(99, expected) is None
     for pid in (11, 12, 13, None):
         with pytest.raises(RcError) as refused:
-            await ending.the_process(pid, looks_like_claude)
+            await ending.the_process(pid, expected)
         assert refused.value.code == "unsupported"
 
 
@@ -589,7 +561,7 @@ async def test_a_grok_tui_is_ended_and_its_session_unloaded_once_it_is_gone(
     closes_terminals(hub, monkeypatch)
     signalled: list[int] = []
 
-    async def found(pid: int | None, expect: Any) -> Proc | None:
+    async def found(pid: int | None, *_: Any) -> Proc | None:
         if pid != process.pid or process.returncode is not None:
             return None
         return standing_in(process, "grok")
@@ -621,64 +593,3 @@ async def test_a_grok_tui_is_ended_and_its_session_unloaded_once_it_is_gone(
     finally:
         await service.stop()
         await stop(process)
-
-
-async def test_a_tui_that_names_its_thread_is_the_one_ended_wherever_it_runs(
-    harness: Harness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    closes_terminals(harness.hub, monkeypatch)
-    await started(harness, loaded=[THREAD])
-    process = await cli()
-    other = Proc(pid=process.pid + 100000, ppid=1, start="o", command="codex")
-    resumed = Proc(pid=process.pid, ppid=1, start="s", command=f"codex resume {THREAD}")
-    # Another thread's TUI sits in the thread's directory; the one resuming it runs elsewhere.
-    scan = TerminalScan(
-        cwds={"/repo": 1, "/elsewhere": 1},
-        complete=True,
-        tuis={"/repo": (other,), "/elsewhere": (resumed,)},
-    )
-    ended: list[int] = []
-
-    async def terminals_now() -> TerminalScan:
-        return scan
-
-    async def found(pid: int | None, expect: Any) -> Proc | None:
-        return resumed if pid == process.pid and process.returncode is None else None
-
-    async def terminate(pid: int, identity: tuple[int, str], **kwargs: Any) -> bool:
-        ended.append(pid)
-        process.terminate()
-        await process.wait()
-        return True
-
-    from rc_client.agents.codex.daemon import terminals
-
-    monkeypatch.setattr(terminals, "scan_terminals", terminals_now)
-    monkeypatch.setattr(ending, "the_process", found)
-    monkeypatch.setattr(procscan, "terminate", terminate)
-    try:
-        result = await harness.hub.archive({"session_id": THREAD, "archived": True})
-        assert ended == [process.pid]
-        assert result["session"]["archived"] is True
-    finally:
-        await stop(process)
-
-
-async def test_the_one_tui_in_the_directory_is_not_taken_when_it_resumes_another_thread(
-    harness: Harness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    closes_terminals(harness.hub, monkeypatch)
-    await started(harness, loaded=[THREAD])
-    elsewhere = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"
-    tui = Proc(pid=4321, ppid=1, start="s", command=f"codex resume {elsewhere}")
-
-    async def terminals_now() -> TerminalScan:
-        return TerminalScan(cwds={"/repo": 1}, complete=True, tuis={"/repo": (tui,)})
-
-    from rc_client.agents.codex.daemon import terminals
-
-    monkeypatch.setattr(terminals, "scan_terminals", terminals_now)
-    with pytest.raises(RcError) as refused:
-        await harness.hub.archive({"session_id": THREAD, "archived": True})
-    assert refused.value.code == "unsupported"
-    assert harness.hub.entry(THREAD).session.archived is False

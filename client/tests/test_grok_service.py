@@ -207,6 +207,36 @@ async def test_a_terminal_outside_the_leader_stays_with_the_mirror(
     await service.stop()
 
 
+async def test_a_join_that_is_cut_off_is_made_again(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tick that takes too long is given up wherever it is, and this one had joined nothing."""
+    register(home)
+    binary, peer = leader_peer(tmp_path)
+    hub, _, service = build(tmp_path)
+    joining = asyncio.Event()
+
+    async def never_answers(runner: GrokRunner) -> None:
+        joining.set()
+        await asyncio.Event().wait()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(GrokRunner, "start", never_answers)
+        tick = asyncio.create_task(service.tick(binary))
+        await asyncio.wait_for(joining.wait(), timeout=10)
+        tick.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await tick
+    assert service.knows(SESSION) is False
+    assert hub.entries[SESSION].runner is None
+
+    await service.tick(binary)
+
+    assert len(peer.calls("session/load")) == 1
+    assert control_of(hub.entries[SESSION]) == "shared"
+    await service.stop()
+
+
 async def test_the_leader_is_left_alone_without_the_flag(home: Path, tmp_path: Path) -> None:
     (home / "config.toml").write_text("[cli]\nuse_leader = false\n", encoding="utf-8")
     register(home)

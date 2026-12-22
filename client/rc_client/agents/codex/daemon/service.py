@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from ....errors import RcError
 from ....logging_setup import logger
-from ....models import Session
+from ....models import Session, now_ms
 from ....sessions import titles
 from .. import rollouts
 from ..account import RATE_LIMITS
@@ -27,7 +27,7 @@ from ..models import ModelCatalog, catalog_cache
 from . import dialogs, terminals, threads
 from .children import ChildIndex
 from .repair import DaemonRepair
-from .rpc import DaemonClient, NoReply
+from .rpc import DaemonClient, NoReply, is_a_joining
 from .session import CodexDaemonSession
 from .transport import socket_exists
 
@@ -137,13 +137,18 @@ class CodexDaemonService:
         # Every thread the index has described as ours, and when this run first
         # learnt of it: a listing that began before then could not have named it.
         self._known: dict[str, float] = {}
+        # Known threads whose attach was cut off with the tick it ran in, for the next tick to
+        # take again. They stay known, or the mirror would follow their rollouts in the meantime
+        # and publish the whole conversation from disk a second time.
+        self._cut_off: set[str] = set()
         # Threads the daemon says are loaded. A brand-new one is loaded before
         # its first turn is persisted, and `thread/resume` fails until then, so
         # "loaded" and "we have a runner" are two different facts.
         self._loaded: set[str] = set()
-        # Loaded threads with nothing in them: a TUI opens one at startup and
-        # may never use it. They become sessions when they first speak.
-        self._quiet: deque[str] = deque(maxlen=QUIET_THREADS)
+        # Loaded threads with nothing in them, each with its directory: a TUI
+        # opens one at startup and may never use it. They become sessions when
+        # they first speak.
+        self._quiet: dict[str, str] = {}
         # Threads A18 has already settled as somebody else's. Nothing ever
         # changes a thread's provenance, so one answer stands for the run and
         # a thread that keeps speaking costs no further `thread/read`.
@@ -152,6 +157,8 @@ class CodexDaemonService:
         # `updated_at` is the moment the apps last heard about the session,
         # which a title or a settings change moves for reasons of our own.
         self._used: dict[str, int] = {}
+        # When another client last came to each thread, whether or not it has said anything there.
+        self._joined: dict[str, int] = {}
         # The name the index last gave each thread (A55). A list answer is a
         # snapshot that may be older than a rename this device or a terminal has
         # just made, so a name is followed only when the index changes its mind.
@@ -228,6 +235,44 @@ class CodexDaemonService:
     def knows(self, thread_id: str) -> bool:
         """Whether this thread is the daemon's, so the rollout mirror leaves it alone."""
         return thread_id in self._known
+
+    def another_since(self, thread_id: str, cwd: str, moment: int) -> bool:
+        """Whether a TUI of this directory may have gone on to another thread since then.
+
+        The daemon never says which thread a TUI is in, so every other one that is loaded for the
+        directory counts, once it was opened, used or gone to since, by whoever, or nobody knows
+        when.
+        """
+        if not (self.ready and self._read_index) or self._history_wait:
+            return True
+        others = self._loaded - {thread_id}
+        return any(self._may_have_come_to(other, cwd, moment) for other in others)
+
+    def _may_have_come_to(self, thread_id: str, cwd: str, moment: int) -> bool:
+        """Whether a TUI of this directory may have come to a loaded thread since then.
+
+        A thread with no session is a subagent's, another application's or there to make a title,
+        unless it is empty: that one is where a TUI sits that has yet to say something. One this
+        device started is an app's until a terminal is seen in it.
+        """
+        entry = self.hub.entries.get(thread_id)
+        where = self._quiet.get(thread_id) if entry is None else entry.session.cwd
+        if where is None or not terminals.can_go_on_in(cwd, where):
+            return False
+        if self._joined.get(thread_id, 0) >= moment:
+            # As with `/resume`: somebody may only be reading there.
+            return True
+        known = [threads.opened_at(thread_id)]
+        if entry is not None:
+            runner = self._session(thread_id)
+            if runner is None or not runner.terminal_seen:
+                if self._created_here(entry):
+                    return False
+            elif runner.terminal_holds:
+                # One was heard here, maybe since the daemon was last asked.
+                return True
+            known.append(self._used.get(thread_id))
+        return any(when is None or when >= moment for when in known)
 
     def _know(self, thread_id: str) -> None:
         """Count a thread as the daemon's, noting when this run first did."""
@@ -410,7 +455,7 @@ class CodexDaemonService:
         for summary in page:
             self._know(summary.thread_id)
             await self._adopt(summary, loaded=summary.thread_id in self._loaded)
-        for thread_id in live - set(self._known):
+        for thread_id in live - (set(self._known) - self._cut_off):
             await self._adopt_by_id(thread_id, child_updates=child_updates)
         if _listed(loaded):
             # Without the list of loaded threads nothing can be called gone: a
@@ -765,11 +810,12 @@ class CodexDaemonService:
         self._used[summary.thread_id] = summary.updated_at
         entry = self.hub.entries.get(summary.thread_id)
         if entry is None:
-            if summary.thread_id in self._quiet:
-                self._quiet.remove(summary.thread_id)
+            if self._quiet.pop(summary.thread_id, None) is not None:
                 terminal = True
             elif threads.is_empty(summary) and not spoke:
-                self._quiet.append(summary.thread_id)
+                self._quiet[summary.thread_id] = summary.cwd
+                if len(self._quiet) > QUIET_THREADS:
+                    del self._quiet[next(iter(self._quiet))]
                 return
             entry = self.hub.register_mirrored(
                 Session(
@@ -829,6 +875,7 @@ class CodexDaemonService:
         next notification or scan says the thread is still there.
         """
         thread_id = entry.session.session_id
+        self._cut_off.discard(thread_id)
         if entry.runner is not None or entry.session.archived or thread_id in self._attaching:
             return
         self._attaching.add(thread_id)
@@ -843,10 +890,26 @@ class CodexDaemonService:
             entry.runner = None
             log.warning("could not attach to a codex thread", error=exc.message[:120])
             return
+        except asyncio.CancelledError:
+            self._undo_attach(entry, runner)
+            raise
         finally:
             self._attaching.discard(thread_id)
         if runner.subscribed:
             await runner.publish_settings()
+
+    def _undo_attach(self, entry: SessionEntry, runner: CodexDaemonSession) -> None:
+        """Take back an attach that was cut off, for the next tick to take the thread again.
+
+        It starts over with another runner: this one, cut off while it was catching up, would
+        never publish what it had missed. One in use by now stays, for another would not know the
+        message on its way through it, the turn it follows or the approval it has shown.
+        """
+        asking = entry.session.state in {"needs_approval", "needs_input"}
+        in_use = runner.busy or asking or entry.lock.locked()
+        if entry.runner is runner and not in_use:
+            entry.runner = None
+            self._cut_off.add(entry.session.session_id)
 
     def session_for(self, entry: SessionEntry, resume: str | None) -> CodexDaemonSession:
         """Build the runner for one session; the hub owns when it is started."""
@@ -975,6 +1038,8 @@ class CodexDaemonService:
         thread_id = str(params.get("threadId") or "")
         if not thread_id:
             return
+        if is_a_joining(method, params):
+            self._joined[thread_id] = now_ms()
         parent_id = self._children.parent(thread_id)
         if parent_id is not None:
             await self._child_spoke(parent_id, thread_id, method, params)
@@ -1117,16 +1182,16 @@ class CodexDaemonService:
     def _forget(self, thread_id: str) -> None:
         """Drop one thread from the index, leaving its session alone."""
         self._known.pop(thread_id, None)
+        self._cut_off.discard(thread_id)
         self._loaded.discard(thread_id)
         self._used.pop(thread_id, None)
+        self._joined.pop(thread_id, None)
         self._indexed.pop(thread_id, None)
-        if thread_id in self._quiet:
-            self._quiet.remove(thread_id)
+        self._quiet.pop(thread_id, None)
 
     async def _thread_closed(self, thread_id: str) -> None:
         self._loaded.discard(thread_id)
-        if thread_id in self._quiet:
-            self._quiet.remove(thread_id)
+        self._quiet.pop(thread_id, None)
         closed_here = self._closing.pop(thread_id, None) is not None
         entry = self.hub.entries.get(thread_id)
         if entry is None:

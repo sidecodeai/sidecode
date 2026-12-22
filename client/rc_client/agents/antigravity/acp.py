@@ -24,6 +24,7 @@ from typing import Any
 
 from ... import __version__
 from ...errors import RcError
+from ...helper_process import end_child, exited
 from ...logging_setup import logger
 
 log = logger("rc_client.antigravity.acp")
@@ -147,7 +148,7 @@ class AgyConnection:
         """Let `agy` go: its input closes, and it saves and exits; a signal only if it does not."""
         self._closing = True
         process = self._process
-        if process is not None and process.returncode is None:
+        if process is not None:
             if process.stdin is not None:
                 with contextlib.suppress(Exception):
                     process.stdin.close()
@@ -295,16 +296,5 @@ class AgyConnection:
 
 async def _ended(process: asyncio.subprocess.Process) -> None:
     """Wait for a child whose input was closed, signalling it only when it will not go."""
-    try:
-        await asyncio.wait_for(process.wait(), timeout=EXIT_GRACE)
-        return
-    except TimeoutError:
-        pass
-    with contextlib.suppress(ProcessLookupError):
-        process.terminate()
-    try:
-        await asyncio.wait_for(process.wait(), timeout=EXIT_GRACE)
-    except TimeoutError:
-        with contextlib.suppress(ProcessLookupError):
-            process.kill()
-        await process.wait()
+    await exited(process, EXIT_GRACE)
+    await end_child(process, grace=EXIT_GRACE)

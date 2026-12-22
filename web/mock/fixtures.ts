@@ -148,7 +148,7 @@ export const codexAgent: AgentInfo = {
     // reach is refused with `unsupported` (`rename.ts`).
     'rename',
     // A61: the TUI holding the thread is ended — on the daemon only when it is
-    // the one Codex terminal in the thread's folder (`closeTerminal.ts`).
+    // certainly in the thread (A72, `closeTerminal.ts`).
     'close_terminal',
   ],
   // A21: Codex's own service tier. The apps draw the lightning only because

@@ -25,6 +25,10 @@ FIXTURE = Path(__file__).parent / "fixtures" / "claude" / "live-record.json"
 PID = 41001
 SESSION = "6f1d2c3a-0b4e-4f5a-9c7d-1a2b3c4d5e6f"
 STARTED = "Tue Oct 27 14:39:20 2026"
+# What `procscan` has for one on Linux: a count of clock ticks, and no record's start time is one.
+TICKS = "8412345"
+# The job of a session Claude Code runs in the background.
+JOB = "743c8df2"
 
 
 def record(**changes: Any) -> dict[str, Any]:
@@ -54,6 +58,7 @@ def test_a_record_names_the_session_its_process_is_in() -> None:
             started=STARTED,
             updated_at=1793112062214,
             entrypoint="cli",
+            kind="interactive",
         )
     }
 
@@ -168,6 +173,33 @@ def test_a_process_whose_start_cannot_be_read_has_no_record_from_here() -> None:
 
 def test_a_pid_with_no_record_has_none() -> None:
     assert live.verified({}, PID, STARTED) is None
+    assert live.verified({}, PID, TICKS, JOB) is None
+
+
+@pytest.mark.parametrize("started", [TICKS, None])
+def test_where_no_start_time_can_be_checked_the_job_the_bridge_names_decides(
+    started: str | None,
+) -> None:
+    """No other process's record names that job (A72)."""
+    write(PID, record(kind="bg", jobId=JOB))
+    records = live.read_records()
+    assert live.verified(records, PID, started, JOB) is records[PID]
+    # A bridge from before that names none, and the record is not believed, as ever.
+    assert live.verified(records, PID, started) is None
+
+
+@pytest.mark.parametrize("changes", [{}, {"kind": "bg"}, {"kind": "bg", "jobId": "0d41c7aa"}])
+def test_the_job_alone_makes_no_record_the_process_s_own(changes: dict[str, Any]) -> None:
+    """Everything started from a background session has the name of its job in its environment."""
+    write(PID, record(**changes))
+    assert live.verified(live.read_records(), PID, TICKS, JOB) is None
+
+
+def test_a_start_time_that_can_be_checked_is_not_overruled_by_the_job() -> None:
+    write(PID, record(kind="bg", jobId=JOB))
+    records = live.read_records()
+    assert live.verified(records, PID, "Wed Oct 28 01:02:03 2026", JOB) is None
+    assert live.verified(records, PID, STARTED, "0d41c7aa") is records[PID]
 
 
 # ------------------------------------------------------ when it was last written
@@ -190,6 +222,39 @@ def test_a_record_without_a_time_is_still_a_record() -> None:
     write(PID, payload)
     found = live.read_records()[PID]
     assert (found.session_id, found.updated_at) == (SESSION, 0)
+
+
+# --------------------------------------------- a session kept in the background (A72)
+
+
+def test_a_record_says_that_claude_code_runs_the_session_in_the_background() -> None:
+    write(PID, record(kind="bg", jobId=JOB))
+    found = live.read_records()[PID]
+    assert (found.background, found.job_id) == (True, JOB)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {},
+        {"kind": "interactive", "jobId": JOB},
+        {"kind": "bg"},
+        {"kind": "bg", "jobId": ""},
+        {"kind": "bg", "jobId": 743},
+        # The job's name becomes an argument of `claude stop`, and is never one of its options.
+        {"kind": "bg", "jobId": "--all"},
+        {"kind": "bg", "jobId": "two words"},
+        {"kind": "bg", "jobId": "x" * 65},
+        {"kind": 3, "jobId": JOB},
+        {"kind": None, "jobId": None},
+    ],
+)
+def test_a_record_that_does_not_say_all_of_it_is_an_ordinary_session_s(
+    changes: dict[str, Any],
+) -> None:
+    write(PID, record(**changes))
+    found = live.read_records()[PID]
+    assert (found.session_id, found.background) == (SESSION, False)
 
 
 # ---------------------------------------------------- the holder scan reads it
@@ -262,6 +327,54 @@ async def test_without_a_record_the_argv_names_the_session(
     fake_processes(monkeypatch, [claude(PID, "/usr/local/bin/claude --resume old-1"), claude(7)])
     scan = await holders.scan_holders()
     assert {holder.pid: holder.session_id for holder in scan.holders} == {PID: "old-1", 7: None}
+
+
+def background_cli(pid: int = PID) -> Proc:
+    """The process Claude Code runs a session on in, once its window is closed."""
+    return claude(pid, "claude bg-spare --bg-spare /tmp/x.sock")
+
+
+def bridge_in(cli: Proc, command: str = "/h/venv/bin/python /h/venv/bin/rc-client channel") -> Proc:
+    """The device's channel bridge, which runs in a CLI whether or not it is connected."""
+    return Proc(pid=cli.pid + 1, ppid=cli.pid, start=STARTED, command=command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "/h/venv/bin/python /h/venv/bin/rc-client channel",
+        "/Users/me/My Programs/python -m rc_client.cli channel",
+    ],
+)
+async def test_a_session_in_the_background_has_a_holder_while_the_device_s_bridge_is_in_it(
+    monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    write(PID, record(kind="bg", jobId=JOB))
+    fake_processes(monkeypatch, [background_cli(), bridge_in(background_cli(), command)])
+    scan = await holders.scan_holders()
+    # And one whose bridge will come, as for any CLI the shim started.
+    found = [(holder.pid, holder.session_id, holder.attachable) for holder in scan.holders]
+    assert found == [(PID, SESSION, True)]
+
+
+@pytest.mark.parametrize(
+    ("changes", "beside"),
+    [
+        # Nobody can reach a CLI in the background that has no bridge of the device's in it.
+        ({}, []),
+        ({}, [bridge_in(background_cli(), "node /opt/some-mcp-server.js channel")]),
+        ({}, [bridge_in(background_cli(PID + 1))]),
+        # Its record is an ordinary session's, or was written for an earlier process.
+        ({"kind": "interactive"}, [bridge_in(background_cli())]),
+        ({"procStart": "Wed Oct 28 01:02:03 2026"}, [bridge_in(background_cli())]),
+    ],
+)
+async def test_any_other_process_in_the_background_holds_nothing(
+    monkeypatch: pytest.MonkeyPatch, changes: dict[str, Any], beside: list[Proc]
+) -> None:
+    write(PID, record(**{"kind": "bg", "jobId": JOB, **changes}))
+    fake_processes(monkeypatch, [background_cli(), *beside])
+    assert (await holders.scan_holders()).holders == []
 
 
 # ------------------------------------------------- when a process started

@@ -76,7 +76,11 @@ def _ps(pid: int) -> tuple[int, str] | None:
 
 
 def looks_like_claude(command: str) -> bool:
-    """The same test the holder scan uses: the CLI itself, not one of its helpers."""
+    """Whether this is the CLI, by the name in its command line.
+
+    The walk begins at the hook, so the first parent with the name is the one. The holder scan
+    looks at every process there is and asks for more (`holders.looks_like_claude`).
+    """
     for token in command.split()[:3]:
         base = os.path.basename(token)
         if base in {"claude", "claude-code"}:

@@ -12,6 +12,7 @@ import pytest
 
 from rc_client import attachments
 from rc_client.agents.claude.adapter import ClaudeRunner
+from rc_client.models import AgentInfo, Session
 from rc_client.sessions import hub as hub_module
 from tests.helpers import drained
 from tests.test_app_defects import StubSDK, claude_runner
@@ -225,6 +226,36 @@ async def test_an_agent_that_will_not_die_is_let_go_of_anyway(
     assert hub.entry("sess-1").runner is None
     session = result["session"]
     assert (session["archived"], session["control"], session["state"]) == (True, "none", "stopped")
+    registry.close()
+
+
+async def test_an_antigravity_session_held_with_no_process_is_let_go_of(tmp_path: Path) -> None:
+    """A58: `agy` stopped while it was idle, and Close is what ends the device's hold on it.
+
+    A terminal's `agy` is not the device's to close, so the agent does not list the capability,
+    and this is no terminal's. `test_held_sessions.py` closes such a Claude Code session.
+    """
+    hub, frames, registry = build_hub(tmp_path)
+    hub._agents = lambda: [AgentInfo(agent="antigravity", available=True)]
+    entry = hub.register_mirrored(
+        Session(
+            session_id="agy-1",
+            device_id="dev-1",
+            agent="antigravity",
+            cwd="/repo",
+            state="idle",
+            origin="remote",
+            control="remote",
+            held=True,
+        )
+    )
+
+    result = await hub.archive({"session_id": "agy-1", "archived": True})
+
+    session = result["session"]
+    assert (session["archived"], session["control"], session["state"]) == (True, "none", "stopped")
+    assert entry.session.held is False
+    assert summaries(frames)[-1] == session
     registry.close()
 
 

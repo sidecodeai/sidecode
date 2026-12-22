@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import plistlib
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from rc_client.agents.codex import runtime
 from rc_client.agents.codex.daemon import control, setup
 from rc_client.agents.codex.runtime import CODEX_HOME
 from rc_client.config import client_home
+from rc_client.errors import RcError
 from rc_client.service import codex as supervision
 
 # The real thing, from `codex app-server daemon version` on a healthy machine.
@@ -305,3 +307,26 @@ def test_path_is_used_when_no_standalone_build_exists(
     monkeypatch.setenv("PATH", str(on_path.parent))
     monkeypatch.delenv("RC_CODEX_BIN", raising=False)
     assert runtime.resolve_binary() == str(on_path)
+
+
+@pytest.mark.parametrize(
+    ("macos", "status"), [(True, "installed, not loaded"), (False, "unknown")], ids=["mac", "linux"]
+)
+def test_a_service_manager_that_does_not_answer_has_failed(
+    macos: bool, status: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The device installs its supervision within a tick, which a stuck command must not hold."""
+    for name in ("launchctl", "systemctl"):
+        stuck = tmp_path / name
+        stuck.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
+        stuck.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setattr(supervision, "IS_MACOS", macos)
+    monkeypatch.setattr(supervision, "COMMAND_TIMEOUT", 0.1)
+
+    with pytest.raises(RcError, match=r"failed: it had not ended after 0\.1 seconds"):
+        supervision.install("/opt/codex")
+
+    assert supervision.status() == status

@@ -602,13 +602,14 @@ A39's working sentence after it while the session works, and Close and Cancel. T
 interrupts a running turn, ends the CLI and moves the row to the Archive only once the process has
 exited; the window stays open at its shell prompt, unless the agent was the pane's own command. A
 CLI that does not exit within 10 s leaves everything as it was and reads as busy ("The session is
-busy. Try again later."). Where the device cannot end exactly that terminal's CLI — Claude Code
-running inside an IDE, or a Codex thread on the shared app-server when more than one Codex terminal
-sits in its folder — it answers `unsupported`, worded "This session can't be closed from here.
-Close it in its terminal." (这个会话无法从这里关闭，请在它的终端里关闭。). Closing a thread a terminal
-started never archives it in Codex, so the terminal's own `codex resume` still lists it. Without the
-capability a terminal's row offers no Close: the terminal owns it, and it leaves Active by itself the
-moment the terminal exits.
+busy. Try again later."). Where the device cannot tell which Codex terminal is in a thread on the
+shared app-server, it leaves the terminals open and only the row goes (A72). Where it cannot end
+exactly that terminal's CLI otherwise — Claude Code running inside an IDE, for instance — it answers
+`unsupported`, worded "This session can't be closed from here. Close it in its terminal."
+(这个会话无法从这里关闭，请在它的终端里关闭。). Closing a thread a terminal started never archives
+it in Codex, so the terminal's own `codex resume` still lists it. Without the capability a
+terminal's row offers no Close: the terminal owns it, and it leaves Active by itself the moment the
+terminal exits.
 
 A row already in the Archive offers no Close either, and no
 "unarchive" — writing to it, or a terminal coming back to it, is what brings it back (A15). There

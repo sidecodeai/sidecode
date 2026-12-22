@@ -12,11 +12,11 @@ live entry the leader does not have is a `grok` running its own agent, with
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import time
 from typing import TYPE_CHECKING, Any
 
 from ...errors import RcError
+from ...helper_process import run_helper
 from ...logging_setup import logger
 from ...models import Session, now_ms
 from ...sessions import titles
@@ -25,6 +25,7 @@ from . import control, leader, naming, quota, runtime
 from . import sessions as grok_sessions
 from .acp import GrokError
 from .adapter import GrokRunner
+from .dialogs import WAITING
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
     from ...sessions.hub import SessionEntry, SessionHub
@@ -200,9 +201,28 @@ class GrokLeaderService:
                 self._known.discard(session_id)
                 log.warning("could not join a grok session", error=exc.message[:200])
                 return
+            except asyncio.CancelledError:
+                await self._undo_join(entry, runner)
+                raise
         self._known.add(session_id)
         await self._name(entry)
         await self.publish_control(entry)
+
+    async def _undo_join(self, entry: SessionEntry, runner: GrokRunner) -> None:
+        """Take back a join that was cut off, for the next tick to make it again.
+
+        A runner in use by now stays, and the session stays known with it. Another would not know
+        the message on its way through this one, would publish the rest of a text it had begun as
+        all of it, and would show an open prompt a second time.
+        """
+        in_use = runner.busy or entry.session.state in WAITING or entry.lock.locked()
+        if entry.runner is not runner or in_use:
+            return
+        entry.runner = None
+        self._known.discard(entry.session.session_id)
+        # The leader may still load the session, and would go on putting its prompts to a runner
+        # through which nobody can answer them.
+        await runner.close()
 
     async def _name(self, entry: SessionEntry) -> None:
         """The title the leader knows, else the one Grok wrote for itself.
@@ -437,22 +457,12 @@ class GrokLeaderService:
     async def _kill_leader(self, binary: str) -> None:
         """`agent leader kill` finds the socket in `GROK_HOME` and nothing else."""
         try:
-            process = await asyncio.create_subprocess_exec(
-                binary,
-                "leader",
-                "kill",
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
+            await run_helper(binary, "leader", "kill", timeout=KILL_TIMEOUT)
+        except TimeoutError:
+            # Whether the leader went all the same shows when it is joined again.
+            pass
         except OSError as exc:
             log.warning("could not run the grok leader kill", error=str(exc)[:200])
-            return
-        try:
-            await asyncio.wait_for(process.wait(), timeout=KILL_TIMEOUT)
-        except TimeoutError:
-            with contextlib.suppress(ProcessLookupError):
-                process.kill()
-                await process.wait()
 
     async def _notice(self, text: str) -> None:
         for session_id in sorted(self._known):

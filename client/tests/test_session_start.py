@@ -46,6 +46,10 @@ class FakeAttachment(Attachment):
     def detach(self) -> None:
         self.reachable = False
 
+    @property
+    def alive(self) -> bool:
+        return self.reachable
+
 
 def agents() -> list[AgentInfo]:
     return [

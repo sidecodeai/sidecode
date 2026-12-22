@@ -10,7 +10,6 @@ one run, and the last good one stands in for up to half an hour when a run fails
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import time
 from collections.abc import Callable
@@ -19,6 +18,7 @@ from datetime import datetime
 from typing import Any
 
 from ...child_env import sanitized_child_env
+from ...helper_process import run_helper
 from ...models import AgentAccount, AgentLimit, now_ms
 from ..earlier_reading import standing_in
 from . import runtime
@@ -135,31 +135,24 @@ def limits(reading: Reading) -> list[AgentLimit]:
 async def query(binary: str) -> tuple[Group, ...]:
     """Run the query once, in the device's own empty folder."""
     try:
-        process = await asyncio.create_subprocess_exec(
+        done = await run_helper(
             binary,
             "-p",
             "/usage",
             "--output-format",
             "json",
-            cwd=str(runtime.lists_dir()),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
+            timeout=USAGE_TIMEOUT,
             env=sanitized_child_env(),
+            cwd=str(runtime.lists_dir()),
         )
+    except TimeoutError as exc:
+        raise UsageFailed(SLOW) from exc
     except OSError as exc:
         raise UsageFailed(FAILED) from exc
-    try:
-        out, _ = await asyncio.wait_for(process.communicate(), timeout=USAGE_TIMEOUT)
-    except TimeoutError as exc:
-        with contextlib.suppress(ProcessLookupError):
-            process.kill()
-            await process.wait()
-        raise UsageFailed(SLOW) from exc
-    if process.returncode != 0:
+    if done.code != 0:
         raise UsageFailed(FAILED)
     try:
-        data = json.loads(out)
+        data = json.loads(done.out)
     except json.JSONDecodeError as exc:
         raise UsageFailed(UNREADABLE) from exc
     return parse(data)

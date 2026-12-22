@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
+import os
+import subprocess
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +26,7 @@ from rc_client.registry import Registry
 from rc_client.sessions import hub as hub_module
 from rc_client.sessions.attach import Attachment
 from rc_client.sessions.hub import SessionEntry, SessionHub
+from tests.process_helpers import state, until
 
 
 async def sleeper(seconds: float) -> asyncio.subprocess.Process:
@@ -60,10 +64,43 @@ async def test_a_pid_nobody_has_is_ended_at_once() -> None:
     assert await exits.ended(process.pid, 5.0) is True
 
 
-async def test_without_the_kernel_s_word_the_pid_is_looked_at(
-    monkeypatch: pytest.MonkeyPatch,
+def no_way_to_watch(pid: int) -> None:
+    return None
+
+
+@pytest.mark.parametrize("watched", [True, False])
+async def test_a_process_that_nobody_has_collected_has_ended_all_the_same(
+    monkeypatch: pytest.MonkeyPatch, watched: bool
 ) -> None:
-    monkeypatch.setattr(exits, "_watch", lambda pid: None)
+    """A proxy that Ctrl-Z has stopped collects its CLI only after `fg`, whenever that may be.
+
+    macOS does not watch such a process, and yet says when asked that there is one. So does Linux,
+    and there the Python that an older uv installs has nothing to watch a process with.
+    """
+    if not watched:
+        if not Path("/proc/self/stat").exists():
+            pytest.skip("without /proc only the watch can tell")
+        monkeypatch.setattr(exits, "_watch", no_way_to_watch)
+    # Not one of asyncio's, which are collected as they end.
+    child = subprocess.Popen(["sleep", "30"])
+    try:
+        child.kill()
+        await until(lambda: state(child.pid) == "Z")
+        assert exits.alive(child.pid)
+        assert await exits.ended(child.pid, 0.2) is True
+    finally:
+        child.wait()
+
+
+def refused(pid: int) -> None:
+    raise OSError(errno.EMFILE, os.strerror(errno.EMFILE))
+
+
+@pytest.mark.parametrize("watch", [no_way_to_watch, refused])
+async def test_without_the_kernel_s_word_the_pid_is_looked_at(
+    monkeypatch: pytest.MonkeyPatch, watch: Callable[[int], None]
+) -> None:
+    monkeypatch.setattr(exits, "_watch", watch)
     process = await sleeper(0.2)
     assert await exits.ended(process.pid, 5.0) is True
     await process.wait()

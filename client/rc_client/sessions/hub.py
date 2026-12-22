@@ -14,7 +14,8 @@ from typing import Any, Protocol
 from .. import attachments, exits, procscan
 from ..agents.base import AttachmentSteering, SessionRunner
 from ..agents.claude import live, transcripts
-from ..agents.claude.holders import Holder
+from ..agents.claude.background import QuietBridges
+from ..agents.claude.holders import Holder, HolderScan, hang_up, wake
 from ..agents.codex.daemon.service import CodexDaemonService
 from ..agents.codex.daemon.session import CodexDaemonSession
 from ..agents.codex.models import catalog_cache
@@ -77,6 +78,9 @@ SCAN_FAILED = "could not tell whether a terminal holds this session; try again i
 # How long the device watches a CLI whose bridge has gone for the CLI to end as well: a CLI
 # that quits writes its last rows and runs its own hooks after its bridge has closed.
 EXIT_WATCH = 10.0
+# How long a terminal proxy has to be found without its window before the device ends it (A72). One
+# that goes by itself first gives a CLI that stays up to 16 s, and the signals only it would send.
+ABANDONED_FOR = 30.0
 
 
 def _as_int(value: Any, field: str) -> int | None:
@@ -127,6 +131,11 @@ class SessionEntry:
     # Set while Close ends the CLI a terminal runs the session in (A61): what the
     # CLI's going says of the session waits for the close's own one publish.
     ending: bool = False
+    # When such a close last filed the session, on the hub's monotonic clock: a
+    # bridge that came before that may be the one of the CLI it has ended.
+    closed_at: float = 0.0
+    # What `updated_at` was when a terminal last let go of the session, which moves it too.
+    let_go_at: int = 0
 
 
 class SessionHub:
@@ -200,6 +209,14 @@ class SessionHub:
         self._unsaid_queues: set[str] = set()
         # The CLIs whose bridge closed while they lived on, watched for their end, by pid.
         self._exit_watches: dict[int, asyncio.Task[None]] = {}
+        # The bridges of background sessions nobody has said anything in yet (A72).
+        self.quiet = QuietBridges(self)
+        # The proxies the last scan found abandoned, by pid and start time, and when one first did
+        # (A72). The clock is replaceable, so a test need not wait.
+        self._abandoned: dict[tuple[int, str], float] = {}
+        self.monotonic: Callable[[], float] = time.monotonic
+        # The CLIs the last scan found without their proxy that have been continued (A72).
+        self._woken: set[tuple[int, str]] = set()
 
     # ------------------------------------------------------------- accessors
 
@@ -295,15 +312,14 @@ class SessionHub:
             await self._publish_control(entry, "remote")
 
     def own_process(self, entry: SessionEntry) -> bool:
-        """Whether the session runs in a process this device started, holds, and may stop.
+        """Whether the session runs in a process this device started and may stop.
 
         A runner says so with `private_process`: Claude's and pi's always, Antigravity's while
-        `agy` has nothing of its own still to come (A64).
+        `agy` has nothing of its own still to come (A64). The session of a Take over counts too,
+        though the device does not hold it (A58): a terminal that comes back to it is to have it
+        alone as well.
         """
-        runner = entry.runner
-        if runner is None or not self.holds(entry):
-            return False
-        return bool(getattr(runner, "private_process", False))
+        return bool(getattr(entry.runner, "private_process", False))
 
     async def release_process(self, entry: SessionEntry, *, keep_queue: bool = False) -> bool:
         """Stop the device's own process of a session nothing is going on in; the row stays (A58).
@@ -328,7 +344,7 @@ class SessionHub:
         return True
 
     async def _make_way(self, session_id: str) -> None:
-        """A terminal is taking a session the device holds: its own idle process goes first (A58).
+        """A terminal is taking a session the device runs: its own idle process goes first (A58).
 
         Two processes writing one transcript would interleave two
         conversations; the device's gives way when nothing is going on in it,
@@ -448,6 +464,7 @@ class SessionHub:
         await self.idle.stop()
         for watch in list(self._exit_watches.values()):
             watch.cancel()
+        self.quiet.clear()
         for entry in list(self.entries.values()):
             await self._cancel_drain(entry)
             # The queue lives in memory, so its messages end with the daemon,
@@ -1358,9 +1375,12 @@ class SessionHub:
         """
         entry = self.entry(str(params.get("session_id") or ""))
         archived = bool(params.get("archived"))
-        if archived and holds_terminal(entry):
-            # A61: the terminal's CLI is ended first, or nothing changes at all.
-            await close_terminal(self, entry)
+        if archived and entry.runner is None and not holds_terminal(entry):
+            # A Take over or a message may be starting the agent, which is this close's to end too.
+            async with entry.lock:
+                pass
+        if archived and holds_terminal(entry) and await close_terminal(self, entry):
+            # A61: the terminal's CLI was ended first; a refusal changes nothing at all.
             return {"session": entry.session.to_dict()}
         if archived and (entry.runner is not None or self.holds(entry)):
             await self._close_session(entry)
@@ -1451,38 +1471,76 @@ class SessionHub:
         from ..agents.claude.holders import release_holder
 
         entry = self.entry(str(params.get("session_id") or ""))
-        if self._is_shared(entry):
-            raise RcError("conflict", "already attached")
-        info = self.agent_info(entry.session.agent)
-        if "takeover" not in info.capabilities:
-            raise RcError("unsupported", f"{entry.session.agent} sessions cannot be taken over")
-        if entry.session.control != "terminal":
-            raise RcError("conflict", "this session is not controlled by a terminal")
-        if entry.session.state == "running":
-            raise RcError("conflict", "the terminal session is busy; try again when it is idle")
-        if entry.holder_pid is None or entry.holder_identity is None:
-            raise RcError("conflict", "cannot identify the terminal process holding this session")
-        released = await release_holder(entry.holder_pid, entry.holder_identity)
-        if not released:
-            raise RcError("conflict", "the terminal process did not release the session")
-        entry.holder_pid = None
-        entry.holder_identity = None
-        entry.session.control = "none"
-        await entry.channel.notice("info", "took over from the terminal")
-        await self._resume(entry)
+        # A close, a message or a bridge that crosses it waits until it is over, or is over first.
+        async with entry.lock:
+            if self._is_shared(entry):
+                raise RcError("conflict", "already attached")
+            info = self.agent_info(entry.session.agent)
+            if "takeover" not in info.capabilities:
+                raise RcError("unsupported", f"{entry.session.agent} sessions cannot be taken over")
+            if entry.session.control != "terminal":
+                raise RcError("conflict", "this session is not controlled by a terminal")
+            if entry.session.state == "running":
+                raise RcError("conflict", "the terminal session is busy; try again when it is idle")
+            if entry.holder_pid is None or entry.holder_identity is None:
+                raise RcError(
+                    "conflict", "cannot identify the terminal process holding this session"
+                )
+            released = await release_holder(entry.holder_pid, entry.holder_identity)
+            if not released:
+                raise RcError("conflict", "the terminal process did not release the session")
+            entry.holder_pid = None
+            entry.holder_identity = None
+            entry.session.control = "none"
+            try:
+                await entry.channel.notice("info", "took over from the terminal")
+                await self._resume(entry)
+            except BaseException:
+                # The apps were last told that a terminal has it, and that one is gone.
+                entry.session.control = "terminal"
+                await self.terminal_holds(entry, False)
+                raise
         return {"session": entry.session.to_dict()}
 
     # ------------------------------------------------------------ attachment
 
     async def attach_registered(self, attachment: Attachment) -> None:
-        """A channel bridge claimed a terminal session (A10: `terminal → shared`)."""
-        entry = await self._attach_entry(attachment)
+        """A channel bridge claimed a terminal session (A10: `terminal → shared`).
+
+        One in a background session nobody has said anything in is kept aside, and the session is
+        not announced: it has no conversation, and no terminal anybody sits at (A72).
+        """
+        arrived = self.monotonic()
+        start, background = await self._bound_start(attachment)
+        session_id = start.session_id if start is not None else attachment.session_id
+        if background and self.never_used(session_id):
+            attachment.session_id = session_id
+            self.quiet.keep(attachment)
+            return
+        await self._attach(attachment, start, arrived)
+
+    async def attach_in_session(self, attachment: Attachment) -> None:
+        """Put a bridge that was kept aside in its session, as its registering would have (A72)."""
+        arrived = self.monotonic()
+        start, _ = await self._bound_start(attachment)
+        await self._attach(attachment, start, arrived)
+
+    async def _attach(
+        self, attachment: Attachment, start: SessionStart | None, arrived: float
+    ) -> None:
         # What the hook map said when the bridge was placed: nothing awaited since.
         heard = self.bindings.get(attachment.pid)
+        entry = await self._attach_entry(attachment, start)
         if entry is None:
             attachment.detach()
             return
         async with entry.lock:
+            if entry.runner is not None or entry.closed_at > arrived:
+                # A Take over or a close (A61) was what it waited for here, and the CLI it came
+                # from went with that. If it is there after all, it dials again at once.
+                log.info("let go of a bridge whose session was taken over or closed meanwhile")
+                attachment.detach()
+                return
             await self.shared.registered(entry, attachment)
         await self._follow_hook(attachment, heard)
 
@@ -1501,7 +1559,9 @@ class SessionHub:
         if entry is not None:
             await self._move_attachment(entry, current.start)
 
-    async def _attach_entry(self, attachment: Attachment) -> SessionEntry | None:
+    async def _attach_entry(
+        self, attachment: Attachment, start: SessionStart | None
+    ) -> SessionEntry | None:
         """The session this bridge speaks for, which is not always the one it names.
 
         Claude Code hands an MCP server the environment it was spawned with, so
@@ -1509,9 +1569,8 @@ class SessionHub:
         Where its CLI's hook has said otherwise, now or before the daemon
         restarted, the hook is the fresher account and the attachment follows
         it; so does Claude Code's own record of the CLI where the hook said
-        nothing.
+        nothing. `start` is that account, None when there is neither.
         """
-        start = await self._bound_start(attachment)
         if start is not None and start.session_id != attachment.session_id:
             log.info("a bridge was put in the session its CLI is in", source=start.source)
             attachment.session_id = start.session_id
@@ -1520,18 +1579,20 @@ class SessionHub:
         await self._make_way(attachment.session_id)
         return self._terminal_entry(attachment.session_id, attachment.cwd, "")
 
-    async def _bound_start(self, attachment: Attachment) -> SessionStart | None:
+    async def _bound_start(self, attachment: Attachment) -> tuple[SessionStart | None, bool]:
         """Where the CLI behind this bridge is: its hook's last word or Claude Code's record.
 
         Both are checked against the process, because a pid that a later process was given is not
         the CLI that had it. A process whose start time cannot be read cannot be told from its
-        predecessor, so the hook's word stands and the record's is not believed. Where the two
-        disagree the later one wins: the CLI may have moved since the hook spoke, with the daemon
-        down to miss the next one, or the record may be the older account.
+        predecessor, so the hook's word stands and the record's is not believed, unless it names
+        the background job that the bridge's environment names. Where the two disagree the later
+        one wins: the CLI may have moved since the hook spoke, with the daemon down to miss the
+        next one, or the record may be the older account. The record alone says whether Claude Code
+        runs the session in the background, which is the second answer (A72).
         """
         pid = attachment.pid
         if pid <= 0:
-            return None
+            return None, False
         process = await self.process_start(pid)
         records = await asyncio.to_thread(live.read_records)
         # After everything awaited, so a hook heard while the file was being read is not missed.
@@ -1539,19 +1600,21 @@ class SessionHub:
         if binding is not None and process is not None and not binding.is_process(pid, process):
             self.bindings.forget(pid)
             binding = None
-        record = live.verified(records, pid, process)
+        record = live.verified(records, pid, process, attachment.job_id)
+        background = record is not None and record.background
         if record is not None and (
             binding is None
             or (record.session_id != binding.start.session_id and record.updated_at > binding.at)
         ):
-            return SessionStart(
+            named = SessionStart(
                 session_id=record.session_id,
                 cwd=attachment.cwd,
                 pid=pid,
                 source="startup",
                 transcript_path="",
             )
-        return binding.start if binding is not None else None
+            return named, background
+        return (binding.start if binding is not None else None), background
 
     def _terminal_entry(self, session_id: str, cwd: str, transcript: str) -> SessionEntry | None:
         """The entry a terminal CLI attaches to, created the first time it is seen."""
@@ -1580,6 +1643,7 @@ class SessionHub:
     async def attach_permission_request(
         self, attachment: Attachment, payload: dict[str, Any]
     ) -> None:
+        await self.quiet.wake(attachment.session_id)
         entry = self.entries.get(attachment.session_id)
         if entry is None:
             return
@@ -1588,6 +1652,7 @@ class SessionHub:
 
     async def attach_question(self, question: HookQuestion) -> None:
         """A `PermissionRequest` hook: the CLI is asking its person something (A20)."""
+        await self.quiet.wake(question.session_id)
         entry = self.entries.get(question.session_id)
         if entry is None or entry.shared is None:
             # Nothing is attached to this session, so there is nobody to ask;
@@ -1606,6 +1671,9 @@ class SessionHub:
 
     async def attach_turn(self, hook: TurnHook) -> dict[str, str]:
         """A turn hook of an attached CLI (A51); a session nothing is attached to gets nothing."""
+        if hook.prompt_kind != "command":
+            # A slash command may only open a dialog; anything else a hook tells of is a turn.
+            await self.quiet.wake(hook.session_id)
         entry = self.entries.get(hook.session_id)
         if entry is None or entry.shared is None:
             return {}
@@ -1618,22 +1686,24 @@ class SessionHub:
         it happens; one that is still there after `EXIT_SETTLE` is looked for in the process
         table as before, and one that is, is watched on for `EXIT_WATCH` more. Not while the
         daemon is stopping: every bridge goes with it, and a turn the CLI is still running is not
-        ended, nor the session handed back, nor its queue let go.
+        ended, nor the session handed back, nor its queue let go. One kept aside takes nothing
+        with it: its session was never announced (A72).
         """
+        if await self.quiet.closed(attachment):
+            return
         entry = self.entries.get(attachment.session_id)
         if entry is None or entry.shared is None:
             return
         gone = False
         if not self._closed:
             gone = await self._cli_ended(attachment.pid, EXIT_SETTLE)
+        if entry.ending and not await self._left_by_close(entry, attachment):
+            return
         if self._closed:
             # Before the settle or during it: the daemon is stopping, and that is why this bridge
             # went, or the one that went was about to be taken down with the rest.
             async with entry.lock:
                 await self.shared.stopped(entry, attachment)
-            return
-        if entry.ending:
-            # A close from an app ended the CLI (A61), and says what became of the session.
             return
         held_by_terminal = not gone and await self._holder_control(entry) == "terminal"
         if not held_by_terminal:
@@ -1648,6 +1718,15 @@ class SessionHub:
             self._watch_exit(entry, attachment.pid)
         elif self._is_ghost(entry):
             await self.withdraw(entry)
+
+    async def _left_by_close(self, entry: SessionEntry, attachment: Attachment) -> bool:
+        """Whether the close from an app that is under way leaves the session as it was (A61).
+
+        One that ends the CLI says what became of the session. One that fails has said nothing,
+        and the session is still for a bridge that went meanwhile to hand back.
+        """
+        async with entry.lock:
+            return entry.shared is not None and entry.shared.attachment is attachment
 
     async def _cli_ended(self, pid: int, timeout: float) -> bool:
         """Whether the CLI with this pid ends within `timeout`; an unknown one is waited for."""
@@ -1707,6 +1786,8 @@ class SessionHub:
             await entry.channel.set_state("stopped" if entry.session.archived else "idle")
         if changed:
             await entry.channel.publish_summary()
+            if not holds:
+                entry.let_go_at = entry.session.updated_at
         if not holds and control == "remote" and entry.queue:
             # What waited in the queue while the terminal had it goes out now (A64).
             self.schedule_drain(entry)
@@ -1724,6 +1805,7 @@ class SessionHub:
         if not self.bindings.remember(start, await self.process_start(start.pid), heard):
             # A later hook of this CLI got past the look at the process first.
             return
+        self.quiet.follow(start)
         entry = self._attached_to(start.pid)
         if entry is None or entry.session.session_id == start.session_id:
             return
@@ -1755,6 +1837,9 @@ class SessionHub:
             await self.shared.closed(entry, attachment, self.released_control(entry))
         async with target.lock:
             await self.shared.registered(target, attachment)
+        if not attachment.alive:
+            # Its connection ended while it was between the two, where that closed nothing.
+            await self.attach_closed(attachment)
         if self._is_ghost(entry):
             await self.withdraw(entry)
 
@@ -1770,12 +1855,21 @@ class SessionHub:
         `last_seq`, which counts the `meta` and `status` events an attachment
         publishes about itself and is never 0 for a session that was attached.
         """
+        return entry.shared is None and self._unspoken(entry)
+
+    def never_used(self, session_id: str) -> bool:
+        """Whether a session a terminal CLI is in has no conversation, known here or not (A72)."""
+        entry = self.entries.get(session_id)
+        if entry is not None:
+            return self._unspoken(entry)
+        return transcripts.find_transcript(session_id) is None
+
+    def _unspoken(self, entry: SessionEntry) -> bool:
+        """Whether nothing was ever said in this session, which a terminal announced."""
         session = entry.session
         if session.agent != "claude" or session.origin != "terminal":
             return False
-        if entry.shared is not None or entry.runner is not None:
-            return False
-        if entry.transcript is not None:
+        if entry.runner is not None or entry.transcript is not None:
             return False
         if self.registry.has_events(session.session_id):
             return False
@@ -1787,12 +1881,47 @@ class SessionHub:
         Run from the mirror's scan, which also runs once the gateway link comes
         up: a `session.removed` published while the link was down was dropped,
         and the gateway keeps every session a device has ever announced, so an
-        unrepeated removal would leave the ghost in the apps.
+        unrepeated removal would leave the ghost in the apps. A background
+        session that has been used since is no ghost, so those are attached first (A72).
         """
         await self._repeat_removals()
+        await self.quiet.sweep()
         for entry in list(self.entries.values()):
             if self._is_ghost(entry):
                 await self.withdraw(entry)
+
+    async def hang_up_abandoned(self, scan: HolderScan) -> None:
+        """End the device's own pseudo-terminals whose person's terminal is gone (A72).
+
+        A proxy goes with its window by itself. One from before it did, or one that is stuck, would
+        stay for ever, and hold a CLI on a terminal nobody can reach. Every scan has to have found
+        it so for `ABANDONED_FOR`: one whose window has only just closed is seeing its CLI out.
+        A CLI that has lost its proxy already is continued, so that it leaves as well.
+        """
+        if not scan.complete:
+            return
+        now = self.monotonic()
+        since = {
+            proxy.identity: self._abandoned.get(proxy.identity, now) for proxy in scan.abandoned
+        }
+        # Before anything is waited for: a scan cut off here leaves the next one all it knew.
+        self._abandoned = since
+        for proxy in scan.abandoned:
+            if now - since[proxy.identity] >= ABANDONED_FOR and await hang_up(proxy):
+                log.info("ended a terminal proxy whose window is gone", pid=proxy.pid)
+        await self._wake_orphaned(scan)
+
+    async def _wake_orphaned(self, scan: HolderScan) -> None:
+        """Continue every CLI whose proxy is gone, once: a stopped one could never leave (A72).
+
+        `kill -9` on a job stopped with Ctrl-Z ends the proxy alone. On macOS the CLI then stayed
+        stopped for ever, and its session in the list with it.
+        """
+        self._woken &= {cli.identity for cli in scan.orphaned}
+        for cli in scan.orphaned:
+            if cli.identity not in self._woken and await wake(cli):
+                self._woken.add(cli.identity)
+                log.info("continued a CLI whose terminal proxy is gone", pid=cli.pid)
 
     async def withdraw(self, entry: SessionEntry) -> None:
         """Remove a session nobody asked about, and keep saying so until a link carries it.
@@ -1800,24 +1929,37 @@ class SessionHub:
         The gateway keeps every session a device has ever announced, so a
         `session.removed` the device sends of its own accord — a ghost (A16), a
         thread another application owns (A18) — has to survive a link that was
-        down when it went out.
+        down when it went out. It is on record before it goes out, as one no
+        link has carried: the scan this runs in can be cut off in between, and
+        the session would be gone here and stay in the apps for good.
         """
         session_id = entry.session.session_id
         # With no room the frame `_remove` publishes is dropped, so the removal is said again on
         # the next pass rather than on the next link.
         link = self._link if self.link_up() and self.link_room() > 0 else UNSAID
-        await self._remove(entry)
-        self._removed.append((link, session_id))
+        record = (UNSAID, session_id)
+        self._removed.append(record)
         lost = len(self._removed) - MAX_PENDING_REMOVALS
         if lost > 0:
             del self._removed[:lost]
             log.warning("removals the gateway may never hear of were forgotten", count=lost)
+        await self._remove(entry)
+        self._went_out(record, link)
+
+    def _went_out(self, record: tuple[int, str], link: int) -> None:
+        """Note which link a removal on record went out on, unless a pass has said it since."""
+        for index in reversed(range(len(self._removed))):
+            if self._removed[index] == record:
+                self._removed[index] = (link, record[1])
+                return
 
     async def _repeat_removals(self) -> None:
         """Announce again every removal that went out over an earlier link.
 
         Only while the link is up: a repeat published into a gap would be
-        dropped like the original, and the record with it.
+        dropped like the original, and the record with it. Not for a session
+        that is here: it has come back since, or its withdrawal was cut off
+        before it went.
         """
         self._settle_removals()
         if not self.link_up():
@@ -1827,7 +1969,9 @@ class SessionHub:
         # next pass, which comes with the next scan.
         room = max(0, self.link_room() - REMOVAL_HEADROOM)
         stale = [
-            item for item in self._removed if item[0] < current and item[1] not in self._unwritten
+            item
+            for item in self._removed
+            if item[0] < current and item[1] not in self._unwritten and item[1] not in self.entries
         ][:room]
         said: set[tuple[int, str]] = set()
         for item in stale:

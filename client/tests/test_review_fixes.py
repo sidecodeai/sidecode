@@ -621,20 +621,13 @@ async def test_a_helper_that_vanishes_leaves_the_scan_unfinished(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`ProcessLookupError` used to escape and abort the whole scan round."""
-    import asyncio
-
     from rc_client import procscan
+    from rc_client.helper_process import Finished
 
-    class Vanishing:
-        returncode = 0
+    async def vanishes(*args: Any, **kwargs: Any) -> Finished:
+        raise ProcessLookupError
 
-        async def communicate(self) -> tuple[bytes, bytes]:
-            raise ProcessLookupError
-
-    async def spawn(*args: Any, **kwargs: Any) -> Vanishing:
-        return Vanishing()
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(procscan, "run_helper", vanishes)
     # The helpers are the macOS path; Linux reads `/proc` and runs none.
     monkeypatch.setattr(procscan, "IS_LINUX", False)
     assert await procscan.scan_processes() == procscan.Scan(procs=[], complete=False)
@@ -642,20 +635,16 @@ async def test_a_helper_that_vanishes_leaves_the_scan_unfinished(
     assert await procscan.file_writers(frozenset({"codex"})) == procscan.Writers({}, False)
 
 
-# ------------------------------- a child that exits between timeout and signal
+# ------------------------------------- a child that exits before the signal
 
 
 class VanishingChild:
-    """A process that never answers and is already gone when it is signalled."""
+    """A process that is already gone when it is signalled, before anything has said so."""
 
     returncode: int | None = None
 
     def __init__(self) -> None:
         self.signals: list[str] = []
-
-    async def communicate(self) -> tuple[bytes, bytes]:
-        await asyncio.sleep(30)
-        return b"", b""
 
     def kill(self) -> None:
         self.signals.append("kill")
@@ -665,37 +654,10 @@ class VanishingChild:
         self.signals.append("terminate")
         raise ProcessLookupError
 
-    async def wait(self) -> int:
-        return 0
 
-
-async def test_a_child_that_exits_before_the_kill_is_not_an_error(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
-) -> None:
-    """Every helper here signals a child it has just timed out on."""
-    import asyncio as aio
-
-    from rc_client import git
-    from rc_client.agents.claude import runtime as claude_runtime
-    from rc_client.agents.codex import runtime as codex_runtime
+async def test_an_app_server_that_has_gone_when_its_session_closes_is_not_an_error() -> None:
     from rc_client.agents.codex.rpc import CodexAppServer
 
-    children: list[VanishingChild] = []
-
-    async def spawn(*args: Any, **kwargs: Any) -> VanishingChild:
-        child = VanishingChild()
-        children.append(child)
-        return child
-
-    monkeypatch.setattr(aio, "create_subprocess_exec", spawn)
-    monkeypatch.setattr(claude_runtime, "VERSION_TIMEOUT", 0.01)
-    monkeypatch.setattr(codex_runtime, "VERSION_TIMEOUT", 0.01)
-    assert await git._git(str(tmp_path), "status", timeout=0.01) == (124, "", "git timed out")
-    assert await claude_runtime.probe_version("/bin/claude") is None
-    assert await codex_runtime.probe_version("/bin/codex") is None
-    assert [child.signals for child in children] == [["kill"], ["kill"], ["kill"]]
-
-    # And the app-server child that has already gone when the session is closed.
     parting = VanishingChild()
     server = CodexAppServer("/bin/codex")
     server._process = parting  # type: ignore[assignment]

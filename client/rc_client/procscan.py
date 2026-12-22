@@ -9,15 +9,18 @@ reads `/proc` directly.
 from __future__ import annotations
 
 import asyncio
-import contextlib
+import calendar
 import os
 import stat
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .helper_process import run_helper
 from .logging_setup import logger
+from .rounds import own_thread
 
 log = logger("rc_client.procscan")
 
@@ -28,6 +31,8 @@ IS_LINUX = sys.platform.startswith("linux")
 # time means the same to every run of the daemon, whatever the shell it was started from, and
 # reads the way Claude Code writes the `procStart` of its own records (`agents/claude/live.py`).
 START_ENV = {"TZ": "UTC", "LC_ALL": "C"}
+# How `ps` writes a start time then.
+START_FORMAT = "%a %b %d %H:%M:%S %Y"
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,25 +81,14 @@ async def _run(
     escaping here takes down the whole scan round with it. `env` is added to
     the environment the helper inherits.
     """
+    whole = {**os.environ, **env} if env else None
     try:
-        process = await asyncio.create_subprocess_exec(
-            *args,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-            env={**os.environ, **env} if env else None,
-        )
+        done = await run_helper(*args, timeout=timeout, env=whole)
+    except TimeoutError:
+        return 124, ""
     except (FileNotFoundError, PermissionError, ProcessLookupError):
         return 127, ""
-    try:
-        out, _ = await asyncio.wait_for(process.communicate(), timeout=timeout)
-    except TimeoutError:
-        with contextlib.suppress(ProcessLookupError):
-            process.kill()
-            await process.wait()
-        return 124, ""
-    except ProcessLookupError:
-        return 127, ""
-    return process.returncode or 0, out.decode("utf-8", "replace")
+    return done.code, done.out.decode("utf-8", "replace")
 
 
 def _linux_scan() -> Scan:
@@ -139,6 +133,33 @@ def _linux_start(pid: int) -> str | None:
     return tail[19] if len(tail) > 19 else None
 
 
+def _linux_boot() -> int | None:
+    """When the machine was started, in whole seconds since the epoch."""
+    try:
+        with open("/proc/stat", encoding="ascii") as handle:
+            booted = [line.split()[1] for line in handle if line.startswith("btime ")]
+        return int(booted[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def started_at(proc: Proc) -> int | None:
+    """When a process was started, in milliseconds since the epoch; None when that is unreadable.
+
+    It is a second or two early at the most, and never late: `ps` prints whole seconds, and so is
+    the time of the boot that Linux counts from.
+    """
+    if IS_LINUX:
+        boot = _linux_boot() if proc.start.isdigit() else None
+        if boot is None:
+            return None
+        return (boot + int(proc.start) // os.sysconf("SC_CLK_TCK")) * 1000
+    try:
+        return calendar.timegm(time.strptime(proc.start, START_FORMAT)) * 1000
+    except ValueError:
+        return None
+
+
 async def process_start(pid: int) -> str | None:
     """When one process started, as `Proc.start` says it, or None when it is gone or unreadable.
 
@@ -154,7 +175,7 @@ async def process_start(pid: int) -> str | None:
 async def scan_processes() -> Scan:
     """Every visible process with its pid, ppid, start marker and command line."""
     if IS_LINUX:
-        return await asyncio.to_thread(_linux_scan)
+        return await own_thread("processes", _linux_scan)
     code, out = await _run("ps", "-axww", "-o", "pid=,ppid=,lstart=,tty=,command=", env=START_ENV)
     if code != 0:
         return Scan(procs=[], complete=False)
@@ -350,7 +371,7 @@ async def file_writers(names: frozenset[str]) -> Writers:
 async def _written_paths(pids: list[int]) -> tuple[dict[int, list[str]], bool]:
     """The regular files each pid holds open for writing. The bool is False when unknown."""
     if IS_LINUX:
-        return await asyncio.to_thread(_linux_written_paths, pids), True
+        return await own_thread("open-files", _linux_written_paths, pids), True
     code, out = await _run(
         LSOF, "-n", "-P", "-w", "-p", ",".join(str(pid) for pid in pids), "-F", "pfatn"
     )

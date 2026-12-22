@@ -10,11 +10,10 @@ Each outcome but the item is logged by class and exit status; what `security` pr
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import sys
 from typing import Any
 
+from ...helper_process import run_helper
 from ...logging_setup import logger
 
 log = logger("rc_client.claude.keychain")
@@ -41,30 +40,24 @@ async def read_keychain() -> str | None:
     if not IS_MACOS:
         return None
     try:
-        process = await asyncio.create_subprocess_exec(
+        done = await run_helper(
             "security",
             "find-generic-password",
             "-s",
             KEYCHAIN_SERVICE,
             "-w",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
+            timeout=KEYCHAIN_TIMEOUT,
         )
+    except TimeoutError:
+        raise _unreadable("timeout") from None
     except (OSError, ValueError):
         raise _unreadable("spawn_failed") from None
-    try:
-        out, _ = await asyncio.wait_for(process.communicate(), KEYCHAIN_TIMEOUT)
-    except TimeoutError:
-        with contextlib.suppress(ProcessLookupError):
-            process.kill()
-            await process.wait()
-        raise _unreadable("timeout") from None
-    if process.returncode == 0:
-        return out.decode("utf-8", "replace").strip() or None
-    if process.returncode == NOT_FOUND:
+    if done.code == 0:
+        return done.out.decode("utf-8", "replace").strip() or None
+    if done.code == NOT_FOUND:
         log.info("claude keychain read", outcome="missing", exit=NOT_FOUND)
         return None
-    raise _unreadable("unreadable", process.returncode)
+    raise _unreadable("unreadable", done.code)
 
 
 def _unreadable(outcome: str, status: int | None = None) -> KeychainUnreadable:

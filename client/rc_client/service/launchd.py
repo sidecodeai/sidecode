@@ -22,6 +22,10 @@ UNLOAD_TIMEOUT = 15.0
 RUNNING_TIMEOUT = 15.0
 BOOTSTRAP_ATTEMPTS = 6
 POLL_INTERVAL = 0.5
+# How long launchd lets a daemon it has asked to stop finish before it kills it. Left to itself it
+# waits 5 s, and a stop that finds an agent's process on its way out waits for that one. Below
+# `UNLOAD_TIMEOUT`, so a daemon that had to be killed is gone when the next one is loaded.
+EXIT_TIMEOUT = 12
 RECOVERY_HINT = "run `rc-client service start` to bring it up"
 # No `ProcessType`: `Background` puts the job in the lowest scheduling band and
 # throttles its disk I/O, which on a loaded machine stalls the event loop long
@@ -41,6 +45,7 @@ PLIST_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
   <key>ThrottleInterval</key><integer>5</integer>
+  <key>ExitTimeOut</key><integer>{exit_timeout}</integer>
   <key>WorkingDirectory</key><string>{home}</string>
   <key>StandardOutPath</key><string>{stdout}</string>
   <key>StandardErrorPath</key><string>{stderr}</string>
@@ -71,6 +76,7 @@ def render(executable: str) -> str:
     return PLIST_TEMPLATE.format(
         label=escape(LABEL),
         executable=escape(executable),
+        exit_timeout=EXIT_TIMEOUT,
         home=escape(str(Path.home())),
         stdout=escape(str(log_dir() / "rc-client.out.log")),
         stderr=escape(str(log_dir() / "rc-client.err.log")),

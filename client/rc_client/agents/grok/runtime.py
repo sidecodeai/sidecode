@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
+
+from ...helper_process import run_helper
 
 VERSION_TIMEOUT = 3.0
 _VERSION_RE = re.compile(r"(?<!\d)(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?)")
@@ -86,21 +87,10 @@ def resolve_binary() -> str | None:
 async def probe_version(path: str) -> str | None:
     """`agent --version` prints `grok <version> (<commit>)`."""
     try:
-        process = await asyncio.create_subprocess_exec(
-            path,
-            "--version",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-    except OSError:
+        done = await run_helper(path, "--version", timeout=VERSION_TIMEOUT, stderr=subprocess.PIPE)
+    except (OSError, TimeoutError):
         return None
-    try:
-        out, err = await asyncio.wait_for(process.communicate(), timeout=VERSION_TIMEOUT)
-    except TimeoutError:
-        # The child may have exited between the timeout and the signal.
-        with contextlib.suppress(ProcessLookupError):
-            process.kill()
-            await process.wait()
-        return None
-    match = _VERSION_RE.search(out.decode("utf-8", "replace") + err.decode("utf-8", "replace"))
+    match = _VERSION_RE.search(
+        done.out.decode("utf-8", "replace") + done.err.decode("utf-8", "replace")
+    )
     return match.group(1) if match else None

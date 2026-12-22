@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 from ..errors import AgentStarting, RcError, TerminalNotReady
 from ..logging_setup import logger
 from ..models import Session, SessionResume, now_ms
+from ..rounds import run_round
 from .busy import BUSY_STATES
 from .limits import FIVE_HOURS, LimitStop
 
@@ -146,12 +147,9 @@ class ResumeScheduler:
 
     async def _loop(self) -> None:
         while True:
-            try:
-                await self.tick()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("the resume scheduler failed a pass")
+            # Never cut off: a resume is stored as sent before its prompt goes out, so a pass
+            # stopped in between would lose it.
+            await run_round(self.tick, log, "the resume scheduler failed a pass", limit=None)
             await asyncio.sleep(CHECK_INTERVAL)
 
     # ------------------------------------------------------------ preference

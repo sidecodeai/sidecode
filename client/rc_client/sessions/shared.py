@@ -662,6 +662,8 @@ class SharedControl:
                 await release(item)
             await entry.channel.publish_queue(self.hub.queue_snapshot(entry))
         await entry.channel.publish_summary()
+        if control != "terminal":
+            entry.let_go_at = entry.session.updated_at
 
     async def stopped(self, entry: SessionEntry, attachment: Attachment) -> None:
         """The daemon is stopping and its bridge goes with it; the CLI does not.

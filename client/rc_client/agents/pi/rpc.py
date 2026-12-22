@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from ...errors import RcError
+from ...helper_process import end_child
 from ...logging_setup import logger
 
 log = logger("rc_client.pi.rpc")
@@ -94,18 +95,12 @@ class PiProcess:
         self._reader = None
         self._worker = None
         process = self._process
-        if process is not None and process.returncode is None:
-            # Closing stdin is how pi is asked to stop; signalling a child that
-            # has already exited raises rather than returning.
-            with contextlib.suppress(ProcessLookupError, BrokenPipeError):
-                if process.stdin is not None:
+        if process is not None:
+            # Closing stdin is how pi is asked to stop.
+            if process.stdin is not None:
+                with contextlib.suppress(BrokenPipeError):
                     process.stdin.close()
-                process.terminate()
-                try:
-                    await asyncio.wait_for(process.wait(), timeout=5.0)
-                except TimeoutError:
-                    process.kill()
-                    await process.wait()
+            await end_child(process)
         self._process = None
 
     # ---------------------------------------------------------------- writes

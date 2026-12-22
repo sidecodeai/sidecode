@@ -39,6 +39,7 @@ from rc_client.sessions import mirror as mirror_module
 from rc_client.sessions import offsets
 from rc_client.sessions.hub import SessionHub
 from rc_client.sessions.mirror import MirrorService
+from tests.process_helpers import SOON
 from tests.test_gateway_link import FakeGateway
 from tests.test_mirroring import seed_transcript
 
@@ -267,13 +268,31 @@ async def test_a_first_scan_that_fails_still_settles(
 ) -> None:
     mirror, registry = bare_mirror(tmp_path)
 
-    async def failing(*, settings: bool = True) -> None:
+    async def failing(**options: Any) -> None:
         raise OSError("the state directory is unreadable")
 
     monkeypatch.setattr(mirror, "scan_once", failing)
     mirror.start()
     try:
         assert await asyncio.wait_for(mirror.wait_settled(30), timeout=5) is True
+    finally:
+        await mirror.stop()
+        registry.close()
+
+
+async def test_a_first_scan_that_never_ends_still_settles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mirror, registry = bare_mirror(tmp_path)
+    monkeypatch.setattr(mirror_module, "ROUND_LIMIT", 0.05, raising=False)
+
+    async def stuck(**options: Any) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(mirror, "scan_once", stuck)
+    mirror.start()
+    try:
+        assert await mirror.wait_settled(SOON) is True
     finally:
         await mirror.stop()
         registry.close()
