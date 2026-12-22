@@ -33,8 +33,9 @@ and `WS /ws/stt`. It ships two devices and five sessions covering the states the
 handle — running, needs approval, idle, terminal-controlled, and a Codex session. Opening the
 running session plays a scripted turn: streamed thinking, streamed Markdown, tool rows with a
 live output box, a failing shell run, two diffs, an approval, and a question. Answering the
-approval and the question drives the turn to completion. `POST /api/devices/pairing` starts a
-pairing that walks `waiting → enrolled → online → agents` over about six seconds, and the STT
+approval and the question drives the turn to completion, in that session or any other remote one
+a message was sent to, and Stop takes back the rest of the turn (`mock/turns.ts`).
+`POST /api/devices/pairing` starts a pairing that walks `waiting → enrolled → online → agents` over about six seconds, and the STT
 socket returns scripted partials and a final transcript. `RC_MOCK_STT=batch` makes it a gateway
 whose speech backend transcribes afterwards (`stt.streaming: false`), which sends no partials.
 The MCP connector's web half (A71) is mocked too (`mock/connect.ts`): `/connect` asks about the

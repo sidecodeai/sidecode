@@ -40,7 +40,22 @@ const LIVE_OUTPUT = [
  */
 export const ECHO_DELAY_MS = 400;
 
-export function turnScript(prompt: string, blockId?: string): Step[] {
+/**
+ * The ids of one run of the scripted turn. Every run has its own, kept through
+ * the steps after its approval and its question, so a later turn in the same
+ * session never reuses or reopens an earlier one's blocks, approval or question.
+ */
+export function turnIds(run: string) {
+  return {
+    turn: `turn-${run}`,
+    block: (name: string) => `blk-${name}-${run}`,
+    approval: `req-${run}-approval`,
+    question: `req-${run}-question`,
+  };
+}
+
+export function turnScript(prompt: string, run: string, blockId?: string): Step[] {
+  const ids = turnIds(run);
   const steps: Step[] = [];
   let at = 0;
   const push = (delay: number, event: Step['event']) => {
@@ -48,7 +63,7 @@ export function turnScript(prompt: string, blockId?: string): Step[] {
     steps.push({ after: at, event });
   };
 
-  push(0, (seq, ts) => ({ seq, ts, kind: 'turn_started', turn_id: 'turn-live', trigger: 'remote' }));
+  push(0, (seq, ts) => ({ seq, ts, kind: 'turn_started', turn_id: ids.turn, trigger: 'remote' }));
   push(ECHO_DELAY_MS, (seq, ts) => ({
     seq,
     ts,
@@ -60,27 +75,27 @@ export function turnScript(prompt: string, blockId?: string): Step[] {
   push(120, (seq, ts) => ({ seq, ts, kind: 'status', state: 'running' }));
 
   THINKING.forEach((delta, index) => {
-    push(240, (seq, ts) => ({ seq, ts, kind: 'thinking', block_id: 'blk-think', delta, done: false }));
+    push(240, (seq, ts) => ({ seq, ts, kind: 'thinking', block_id: ids.block('think'), delta, done: false }));
     void index;
   });
   push(200, (seq, ts) => ({
     seq,
     ts,
     kind: 'thinking',
-    block_id: 'blk-think',
+    block_id: ids.block('think'),
     text: THINKING.join(''),
     done: true,
     duration_ms: 12_000,
   }));
 
   ANSWER.forEach((delta) => {
-    push(180, (seq, ts) => ({ seq, ts, kind: 'assistant_text', block_id: 'blk-text', delta, done: false }));
+    push(180, (seq, ts) => ({ seq, ts, kind: 'assistant_text', block_id: ids.block('text'), delta, done: false }));
   });
   push(160, (seq, ts) => ({
     seq,
     ts,
     kind: 'assistant_text',
-    block_id: 'blk-text',
+    block_id: ids.block('text'),
     text: ANSWER.join(''),
     done: true,
   }));
@@ -101,7 +116,7 @@ export function turnScript(prompt: string, blockId?: string): Step[] {
     seq,
     ts,
     kind: 'tool_call',
-    block_id: 'blk-read',
+    block_id: ids.block('read'),
     tool: 'Read',
     tool_kind: 'read',
     title: '4 files in tests/ and auth/',
@@ -117,7 +132,7 @@ export function turnScript(prompt: string, blockId?: string): Step[] {
     seq,
     ts,
     kind: 'tool_call',
-    block_id: 'blk-bash-1',
+    block_id: ids.block('bash-1'),
     tool: 'Bash',
     tool_kind: 'shell',
     title: 'pytest -k refresh --count 20',
@@ -135,7 +150,7 @@ export function turnScript(prompt: string, blockId?: string): Step[] {
     seq,
     ts,
     kind: 'tool_call',
-    block_id: 'blk-edit-1',
+    block_id: ids.block('edit-1'),
     tool: 'Edit',
     tool_kind: 'edit',
     title: 'auth/session.py',
@@ -171,7 +186,7 @@ export function turnScript(prompt: string, blockId?: string): Step[] {
     seq,
     ts,
     kind: 'tool_call',
-    block_id: 'blk-edit-2',
+    block_id: ids.block('edit-2'),
     tool: 'Edit',
     tool_kind: 'edit',
     title: 'tests/conftest.py',
@@ -199,13 +214,13 @@ export function turnScript(prompt: string, blockId?: string): Step[] {
   }));
 
   CLOSING.forEach((delta) => {
-    push(200, (seq, ts) => ({ seq, ts, kind: 'assistant_text', block_id: 'blk-text-2', delta, done: false }));
+    push(200, (seq, ts) => ({ seq, ts, kind: 'assistant_text', block_id: ids.block('text-2'), delta, done: false }));
   });
   push(160, (seq, ts) => ({
     seq,
     ts,
     kind: 'assistant_text',
-    block_id: 'blk-text-2',
+    block_id: ids.block('text-2'),
     text: CLOSING.join(''),
     done: true,
   }));
@@ -214,7 +229,7 @@ export function turnScript(prompt: string, blockId?: string): Step[] {
     seq,
     ts,
     kind: 'tool_call',
-    block_id: 'blk-bash-live',
+    block_id: ids.block('bash-live'),
     tool: 'Bash',
     tool_kind: 'shell',
     title: 'pytest tests/test_auth.py --count 100 -q',
@@ -232,7 +247,7 @@ export function turnScript(prompt: string, blockId?: string): Step[] {
         seq,
         ts,
         kind: 'tool_call',
-        block_id: 'blk-bash-live',
+        block_id: ids.block('bash-live'),
         tool: 'Bash',
         tool_kind: 'shell',
         title: 'pytest tests/test_auth.py --count 100 -q',
@@ -248,8 +263,8 @@ export function turnScript(prompt: string, blockId?: string): Step[] {
     seq,
     ts,
     kind: 'approval',
-    block_id: 'blk-approval',
-    request_id: 'req-live-1',
+    block_id: ids.block('approval'),
+    request_id: ids.approval,
     tool: 'Bash',
     tool_kind: 'shell',
     title: 'git commit -am "fix: isolate the auth clock"',
@@ -266,8 +281,9 @@ export function turnScript(prompt: string, blockId?: string): Step[] {
   return steps;
 }
 
-/** Emitted once the approval is answered. */
-export function afterApproval(): Step[] {
+/** Emitted once the approval of run `run` is answered. */
+export function afterApproval(run: string): Step[] {
+  const ids = turnIds(run);
   const steps: Step[] = [];
   let at = 0;
   const push = (delay: number, event: Step['event']) => {
@@ -280,7 +296,7 @@ export function afterApproval(): Step[] {
     seq,
     ts,
     kind: 'tool_call',
-    block_id: 'blk-bash-live',
+    block_id: ids.block('bash-live'),
     tool: 'Bash',
     tool_kind: 'shell',
     title: 'pytest tests/test_auth.py --count 100 -q',
@@ -295,8 +311,8 @@ export function afterApproval(): Step[] {
     seq,
     ts,
     kind: 'question',
-    block_id: 'blk-question',
-    request_id: 'req-live-2',
+    block_id: ids.block('question'),
+    request_id: ids.question,
     status: 'pending',
     questions: [
       {
@@ -316,8 +332,9 @@ export function afterApproval(): Step[] {
   return steps;
 }
 
-/** Emitted once the question is answered: the turn finishes. */
-export function afterAnswer(): Step[] {
+/** Emitted once the question of run `run` is answered: the turn finishes. */
+export function afterAnswer(run: string): Step[] {
+  const ids = turnIds(run);
   const steps: Step[] = [];
   let at = 0;
   const push = (delay: number, event: Step['event']) => {
@@ -341,7 +358,7 @@ export function afterAnswer(): Step[] {
     seq,
     ts,
     kind: 'assistant_text',
-    block_id: 'blk-text-3',
+    block_id: ids.block('text-3'),
     done: true,
     text: 'Done. `auth/session.py` now takes an injectable clock and the refresh path holds the session lock:\n\n```python\nwith self._lock:\n    if self._expired(token):\n        raise TokenExpired(token)\n    return self._rotate(token)\n```\n\n100 consecutive runs are green.',
   }));
@@ -349,7 +366,7 @@ export function afterAnswer(): Step[] {
     seq,
     ts,
     kind: 'turn_completed',
-    turn_id: 'turn-live',
+    turn_id: ids.turn,
     stop_reason: 'completed',
     duration_ms: 68_000,
     usage: {

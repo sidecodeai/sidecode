@@ -66,7 +66,10 @@ a `PATCH` fans `preferences.updated` out to every app socket of the account, so 
 signed in as the same person follow each other.
 Opening the running session plays a scripted turn: streamed thinking, streamed Markdown, tool rows
 with a live output box, a failing shell run, two diffs, an approval and a question. Both drive the
-turn to completion. The shared session plays the A10 path end to end: a send while the terminal is
+turn to completion. Every remote session in the mock plays that whole turn for a message sent to it,
+a new session's included (`mock/turns.ts`): the approval, then the question, then the end, and only
+the end takes the next queued message; Stop, or a send with `mode: "interrupt"`, cancels whatever of
+the turn is still on its way. The shared session plays the A10 path end to end: a send while the terminal is
 idle is injected at once and answers with a relayed Allow/Deny approval, a send during that turn is
 held as a queue entry and becomes a bubble only when the turn ends and the CLI takes it (A19), and
 `session.set`, `session.stop` and `session.takeover` answer with the errors the contract specifies.

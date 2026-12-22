@@ -49,16 +49,13 @@ import {
 } from './accounts';
 import {
   ECHO_DELAY_MS,
-  afterAnswer,
-  afterApproval,
   codexSharedAfterApproval,
   codexSharedTurn,
   commandScript,
   sharedAfterApproval,
   sharedTurn,
-  turnScript,
-  type Step,
 } from './script';
+import { turnPlayer } from './turns';
 import {
   ANSWER_THE_PROMPT,
   TERMINAL_BUSY,
@@ -347,31 +344,25 @@ function applyToSummary(sessionId: string, event: SessionEvent): void {
   broadcast({ type: 'session.updated', session });
 }
 
-/** Play a list of scripted steps against a session. */
-function play(sessionId: string, steps: Step[], done?: () => void): void {
-  for (const step of steps) {
-    setTimeout(() => {
-      const ts = Date.now();
-      emit(sessionId, step.event(nextSeq(sessionId), ts));
-    }, step.after);
-  }
-  const total = steps.at(-1)?.after ?? 0;
-  if (done) setTimeout(done, total + 20);
-}
+/** Every session's scripted steps, which Stop can take back (`turns.ts`). */
+const turns = turnPlayer(
+  (sessionId, step) => emit(sessionId, step.event(nextSeq(sessionId), Date.now())),
+  (sessionId) => drainQueue(sessionId),
+);
+const { play, later } = turns;
 
 /**
- * A remote turn, followed by whatever the queue collected while it ran. The
- * dequeued message keeps its original request id as its `block_id` (A12).
+ * A remote turn, in any session: it stops at its approval and at its question,
+ * and only its end takes whatever the queue collected meanwhile. The dequeued
+ * message keeps its original request id as its `block_id` (A12).
  */
-function playRemote(sessionId: string, text: string, blockId: string): void {
-  play(sessionId, turnScript(text, blockId), () => drainQueue(sessionId));
-}
+const playRemote = turns.startTurn;
 
 function drainQueue(sessionId: string): void {
   const [next, ...rest] = state.queues.get(sessionId) ?? [];
   if (!next) return;
   emit(sessionId, { seq: nextSeq(sessionId), ts: Date.now(), kind: 'queue', pending: rest });
-  setTimeout(() => playRemote(sessionId, next.text, next.id), 400);
+  later(sessionId, 400, () => playRemote(sessionId, next.text, next.id));
 }
 
 /**
@@ -1424,10 +1415,8 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       reply(conn, id, { session });
       if (typeof frame.first_message === 'string' && frame.first_message.length > 0) {
         // No `session.send` behind it, so the device mints the block id here.
-        setTimeout(() => {
-          const sid = session.session_id;
-          play(sid, turnScript(frame.first_message as string), () => drainQueue(sid));
-        }, 400);
+        const firstMessage = frame.first_message;
+        later(session.session_id, 400, () => playRemote(session.session_id, firstMessage));
       }
       return;
     }
@@ -1473,6 +1462,12 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
         emit(sessionId, { seq: nextSeq(sessionId), ts: Date.now(), kind: 'queue', pending });
         replySend(conn, id, sessionId, { accepted: 'queued', queued_id: queuedId });
         return;
+      }
+      // `interrupt` on a running turn ends it as Stop does, so nothing of it
+      // arrives once the new turn has started.
+      if (running) {
+        turns.cancel(sessionId);
+        interruptTurn(sessionId);
       }
       replySend(conn, id, sessionId, { accepted: 'sent' });
       playRemote(sessionId, text, String(id));
@@ -1535,8 +1530,13 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       if (session && typedSession(session, agentFor(session)) && promptOnScreen(session)) {
         return replyError(conn, id, 'conflict', ANSWER_THE_PROMPT);
       }
+      // A remote turn ends here: the rest of its script never arrives, and, as
+      // a device does after an interrupt, the queue goes on.
+      const remote = session !== undefined && session.control !== 'shared';
+      if (remote) turns.cancel(sessionId);
       interruptTurn(sessionId);
       reply(conn, id, {});
+      if (remote) drainQueue(sessionId);
       return;
     }
 
@@ -1568,7 +1568,7 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
         });
       }
       reply(conn, id, {});
-      if (sessionId === 'ses-flaky') play(sessionId, afterApproval());
+      if (approval?.kind === 'approval' && !shared) turns.approved(sessionId, requestId);
       if (shared && session) {
         const allowed = optionId !== 'deny';
         const steps =
@@ -1606,7 +1606,7 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
         }
       }
       reply(conn, id, {});
-      if (sessionId === 'ses-flaky') play(sessionId, afterAnswer());
+      if (question?.kind === 'question') turns.answered(sessionId, requestId);
       return;
     }
 
@@ -2160,7 +2160,7 @@ function maybeStartDemoTurn(): void {
   demoStarted = true;
   const prompt = 'test_refresh_flow fails ~1 in 5 on CI, never locally. Find the race and fix it.';
   // A device-minted block id, the way a pre-A12 device or a terminal sends one.
-  setTimeout(() => play('ses-flaky', turnScript(prompt), () => drainQueue('ses-flaky')), 600);
+  later('ses-flaky', 600, () => playRemote('ses-flaky', prompt));
 }
 
 /* ---------------------------------------------------------------- ws/stt */
