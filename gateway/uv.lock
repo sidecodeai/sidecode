@@ -872,7 +872,7 @@ wheels = [
 
 [[package]]
 name = "rc-gateway"
-version = "1.24.1"
+version = "1.24.2"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
