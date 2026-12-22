@@ -711,9 +711,12 @@ without removing the session — a thread gone from `thread/list` would otherwis
 deleted one and the row removed — and, when an app writes to a closed session (A15), resumes it
 through `thread/unarchive` first when Codex refuses the resume for being archived. `publish_control`
 counts a live subscription as loaded, so a session reopened this way reads `remote` before the next
-scan rather than `none`. End to end on the real hub: close → the row is archived, unowned and stopped
-and the thread is unloaded; send again → unarchive, resume, a second turn completes, `control` back
-to `remote`.
+scan rather than `none`. A thread a terminal started is not archived, so Codex unloads it instead, a
+minute after the device and its TUI have left it, when the grace is long over: it sends
+`thread/status/changed` with `notLoaded` and then `thread/closed` (seen on Codex 0.179.0). That is
+no word in the thread, so `_notification` does not take the session out of the Archive for it. End
+to end on the real hub: close → the row is archived, unowned and stopped and the thread is unloaded;
+send again → unarchive, resume, a second turn completes, `control` back to `remote`.
 
 ### Held until Close (A58)
 
@@ -2544,50 +2547,50 @@ carries `originator: "codex-tui"` and `source: "vscode"`. On top of the connecti
   Rollout mirroring stays only for the threads the daemon does not know about.
 - `origin` and `control` follow the table in PROTOCOL.md 4.4. An unloaded thread is `none` unless
   the device holds it (A58, "Held until Close"), and the next `session.send` resumes it.
-- The daemon says nothing at all when a TUI exits, and a thread it once loaded stays loaded for as
-  long as the daemon lives, so the TUI process is the only signal there is. **Being loaded therefore
-  proves nothing**: a directory somebody works in holds one loaded thread for every `codex` ever
-  started there, and treating them all as attached is what once put a row in the apps for each of
-  them. A thread is `shared` only while a terminal is known to be in *that* thread. Two things say
-  so. A thread another client opens or resumes is that client's, announced by `thread/started`; and
-  a `userMessage` carrying a `clientId` that is not ours is somebody typing. Failing both, the
-  ten-second process scan decides, and it decides by directory: it counts the live bare `codex`
-  processes running in each `cwd` and hands out that many claims, to the thread that already had one
-  first and then to whichever the daemon saw used most recently. A thread this device started is
-  never handed a claim that way — it is not a thread a terminal opened — until somebody has been
-  seen typing in it, after which a `codex resume` on it is as ordinary as any other terminal, until
-  a complete scan finds no `codex` in its directory at all: `terminal_left` then unsays the terminal
-  seen (A70), and the next TUI proves itself the same way. A claim lost to another thread in the
-  same directory, or an incomplete scan, unsays nothing. Every thread `publish_control` would call
-  loaded — listed by the daemon or subscribed to — is scanned, so a `shared` the scan no longer
-  confirms is always one scan from `remote`. Codex announces a thread it has just started, and a
-  setting changed on it (`thread/settings/updated` for the speed tier), to every client, the one that
-  asked included, and may do so before that client has its answer: the runner is filed in the
-  service's `_starting`, by the thread's id, from the answer to `thread/start` until the hub has
-  rekeyed the session or abandoned it (`_filing`), and `_session` finds it there. A thread the hub
-  resumes (`SessionHub._resume`) speaks the moment it is resumed, so a `CodexDaemonSession` goes on
-  the entry before it starts, as the service's own `_attach` puts it. Either way those words reach
-  the runner that asked and never pass for a terminal through `_retry_attach`, which would attach a
-  second runner and `claim_terminal` (A70). A
-  thread with no claim becomes `remote` when the device holds it (A58), and so does one the device
-  created before A58 while it is loaded; any other becomes `remote` while a turn this device started
-  is running and `none` when it is idle. `origin` never changes, the subscription is kept, and the
-  next message typed in that terminal makes it `shared` again. Evidence gathered since the last scan
-  outranks the scan, so a TUI resumed from a different directory is not written off while it is
-  being used, and a scan that cannot be completed changes nothing. The process test is by what the
-  process holds, never by its flags: a `codex` on a terminal with no helper subcommand
-  (`app-server`, `exec`, `mcp`, `mcp-server`, `proto`, `daemon`), minus any that is holding a
-  rollout under `$CODEX_HOME/sessions` open, which is how a TUI running its own embedded app-server
-  gives itself away.
+- The daemon says nothing at all when a TUI exits, and a thread stays loaded for as long as any
+  client is subscribed to it, as this device is, so the TUI process is the only signal there is.
+  **Being loaded therefore proves nothing**: a directory somebody works in holds one loaded thread
+  for every `codex` ever started there, and treating them all as attached is what once put a row in
+  the apps for each of them. A thread is `shared` only while a terminal is known to be in *that*
+  thread. Two things say so. A thread another client opens or resumes is that client's, announced by
+  `thread/started`; and a `userMessage` carrying a `clientId` that is not ours is somebody typing.
+  Failing both, the ten-second process scan decides, and it decides by directory: it counts the live
+  bare `codex` processes running in each `cwd` and hands out that many claims, to the thread that
+  already had one first and then to whichever the daemon saw used most recently. A thread this
+  device started is never handed a claim that way — it is not a thread a terminal opened — until
+  somebody has been seen typing in it, after which a `codex resume` on it is as ordinary as any
+  other terminal, until a complete scan finds no `codex` in its directory at all: `terminal_left`
+  then unsays the terminal seen (A70), and the next TUI proves itself the same way. A claim lost to
+  another thread in the same directory, or an incomplete scan, unsays nothing. Every thread
+  `publish_control` would call loaded — listed by the daemon or subscribed to — is scanned, so a
+  `shared` the scan no longer confirms is always one scan from `remote`. Codex announces a thread it
+  has just started, and a setting changed on it (`thread/settings/updated` for the speed tier), to
+  every client, the one that asked included, and may do so before that client has its answer: the
+  runner is filed in the service's `_starting`, by the thread's id, from the answer to
+  `thread/start` until the hub has rekeyed the session or abandoned it (`_filing`), and `_session`
+  finds it there. A thread the hub resumes (`SessionHub._resume`) speaks the moment it is resumed,
+  so a `CodexDaemonSession` goes on the entry before it starts, as the service's own `_attach` puts
+  it. Either way those words reach the runner that asked and never pass for a terminal through
+  `_retry_attach`, which would attach a second runner and `claim_terminal` (A70). A thread with no
+  claim becomes `remote` when the device holds it (A58), and so does one the device created before
+  A58 while it is loaded; any other becomes `remote` while a turn this device started is running and
+  `none` when it is idle. `origin` never changes, the subscription is kept, and the next message
+  typed in that terminal makes it `shared` again. Evidence gathered since the last scan outranks the
+  scan, so a TUI resumed from a different directory is not written off while it is being used, and a
+  scan that cannot be completed changes nothing. The process test is by what the process holds,
+  never by its flags: a `codex` on a terminal with no helper subcommand (`app-server`, `exec`,
+  `mcp`, `mcp-server`, `proto`, `daemon`), minus any that is holding a rollout under
+  `$CODEX_HOME/sessions` open, which is how a TUI running its own embedded app-server gives itself
+  away.
 - **A thread with nothing in it is not a session yet.** A TUI opens a thread the moment it starts,
   before anything is typed into it, and that thread has no name, no preview and no rollout to
   resume. Publishing it would put an untitled row in every app the moment a terminal window opens,
-  and another one for every window opened and walked away from — the daemon never unloads them and
-  never closes them either. Such a thread is remembered rather than published; the first thing it
-  says both publishes it and proves whose it is, because the only client that can be in it is the
-  one that opened it. A thread has no rollout until that first turn, so `thread/resume` refuses it
-  until then; `turn/start` works throughout. The same applies in reverse: a thread created from an
-  app can only be reopened with `codex resume <id>` **after** its first turn.
+  and another one for every window opened and walked away from. Such a thread is remembered rather
+  than published; the first thing it says both publishes it and proves whose it is, because the only
+  client that can be in it is the one that opened it. A thread has no rollout until that first turn,
+  so `thread/resume` refuses it until then; `turn/start` works throughout. The same applies in
+  reverse: a thread created from an app can only be reopened with `codex resume <id>` **after** its
+  first turn.
 - The daemon echoes the prompt that started a turn back as a `userMessage` item, on `item/started`
   and again on `item/completed` with the same item id, and the observed `clientId` of our own
   injection is `null`. The device matches that echo against the prompts it has sent, keyed by text,
@@ -3853,9 +3856,6 @@ and Codex out of step.
   word is `mcp`, `daemon` or `app-server` is taken for a helper process of Claude Code's for as long
   as it runs. Its bridge attaches and messages reach it, but the terminal scan does not see it, and
   Close is `unsupported`.
-- Whether the daemon would unload a thread once its last subscriber leaves is unverified: this
-  device subscribes to every loaded thread, so there is no moment without one, and answering it
-  would mean stopping the user's own client.
 - On Codex 0.154.0 the daemon's originator and user agent are set globally by whichever client
   connects first, so with the device first, terminal threads read `remote-control`; newer releases
   may assign provenance differently. On Codex 0.160.0 a terminal thread reads

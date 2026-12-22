@@ -196,12 +196,12 @@ async def test_a_claude_with_words_in_its_prompt_box_is_ended_with_a_signal(
     terminal = Terminal(process.pid, draft=5)
     await attached(built, process.pid, terminal)
     signalled: list[int] = []
-    real = procscan.terminate
 
     async def terminate(pid: int, identity: tuple[int, str], **kwargs: Any) -> bool:
         signalled.append(pid)
         process.terminate()
-        return await real(pid, (pid, "s"), deadline=kwargs["deadline"], expect=None)
+        await process.wait()
+        return True
 
     monkeypatch.setattr(procscan, "terminate", terminate)
     result = await built.hub.archive({"session_id": "s-1", "archived": True})

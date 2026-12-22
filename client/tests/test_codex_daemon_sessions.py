@@ -179,7 +179,7 @@ def test_the_amendment_table_maps_every_situation() -> None:
 
 
 def test_being_loaded_is_not_being_held_by_a_terminal() -> None:
-    """The daemon never unloads a thread, so `loaded` alone proves nothing."""
+    """The daemon keeps every thread this device follows, so `loaded` alone proves nothing."""
     assert threads.resolve(created_here=False, loaded=True, terminal_holds=False) == (
         "terminal",
         "none",
@@ -380,8 +380,8 @@ async def test_a_terminal_opening_an_archived_thread_takes_it_out_of_the_archive
 async def test_one_terminal_claims_one_thread_in_its_directory(harness: Harness) -> None:
     """The duplicate-session bug, in the shape the real daemon produces it.
 
-    Codex never unloads a thread, so every `codex` ever run in a directory is
-    still loaded there. One live TUI must therefore speak for one thread, not
+    Codex keeps a thread while a client follows it, so every `codex` ever run in
+    a directory is still loaded there. One live TUI must therefore speak for one thread, not
     for the whole directory.
     """
     await started(harness, loaded=[])
@@ -1796,7 +1796,7 @@ async def test_a_status_turning_active_takes_a_resumed_thread_out_of_the_archive
 
 
 async def test_a_thread_that_is_only_loaded_stays_archived(harness: Harness) -> None:
-    """Being in the daemon's loaded list is not speaking: the daemon never unloads."""
+    """Being in the daemon's loaded list is not speaking: a closed one is in it for a minute."""
     await archived_here(harness)
     harness.daemon.replies["thread/loaded/list"] = {"data": [THREAD]}
     await harness.service.refresh()

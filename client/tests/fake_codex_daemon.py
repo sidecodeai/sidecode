@@ -208,6 +208,12 @@ class FakeDaemon:
             self._thread_status(str(params.get("threadId") or ""), status)
         await connection.send(json.dumps({"jsonrpc": "2.0", "method": method, "params": params}))
 
+    async def unload(self, thread_id: str) -> None:
+        """Put a thread away, as the real daemon does a minute after its last client has left."""
+        status = {"type": "notLoaded"}
+        await self.notify("thread/status/changed", {"threadId": thread_id, "status": status})
+        await self.notify("thread/closed", {"threadId": thread_id})
+
     async def echo_prompt(
         self,
         thread_id: str,

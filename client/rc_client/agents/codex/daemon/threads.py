@@ -41,6 +41,11 @@ def is_active(status: Any) -> bool:
     return isinstance(status, dict) and status.get("type") == "active"
 
 
+def is_unloaded(status: Any) -> bool:
+    """Whether a `ThreadStatus` says the daemon has put the thread away."""
+    return isinstance(status, dict) and status.get("type") == "notLoaded"
+
+
 def parent_of(thread: dict[str, Any]) -> str | None:
     """The thread that spawned this one, when a subagent runs in it.
 
@@ -80,15 +85,16 @@ def resolve(
     A loaded thread is `shared` only while a terminal is known to be in it,
     which the daemon never reports: `terminal_holds` is what the service has
     pieced together from the thread's own evidence and the process scan.
-    "Loaded" on its own says nothing, because the daemon never unloads a thread —
-    a directory holds every thread ever opened in it — so taking it for a
-    terminal would put a row in the app for every `codex` the user has ever run
-    there. A thread the device holds — one an app launched or an app's message
-    took since A58 — is the device's until the person closes it: with no
-    terminal in it it is `remote`, loaded or not, and the next message resumes
-    it. One this device created before then is `remote` while it is loaded, as
-    it always was; any other only while a turn this device started runs. The
-    rest is `none`, and so is a `closed` thread. `origin` never changes.
+    "Loaded" on its own says nothing, because the daemon keeps every thread
+    this device is subscribed to — a directory holds each one ever opened in it
+    — so taking it for a terminal would put a row in the app for every `codex`
+    the user has ever run there. A thread the device holds — one an app
+    launched or an app's message took since A58 — is the device's until the
+    person closes it: with no terminal in it it is `remote`, loaded or not, and
+    the next message resumes it. One this device created before then is
+    `remote` while it is loaded, as it always was; any other only while a turn
+    this device started runs. The rest is `none`, and so is a `closed` thread.
+    `origin` never changes.
     """
     origin = "remote" if created_here else "terminal"
     if loaded and terminal_holds:

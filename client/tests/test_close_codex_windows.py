@@ -400,8 +400,7 @@ async def test_an_empty_thread_that_is_no_longer_loaded_has_no_window_in_it(
     await shared_thread(harness, monkeypatch)
     abandoned = opened(60)
     await opens(harness, abandoned)
-    # Codex drops a thread a minute after the last client has left it, and says so.
-    await harness.daemon.notify("thread/closed", {"threadId": abandoned})
+    await harness.daemon.unload(abandoned)
     await lists(harness, used(THREAD, 0))
     assert await ended(harness, monkeypatch, window()) == [WINDOW]
 
@@ -553,6 +552,20 @@ async def test_a_listing_that_fails_ends_nothing(
 # -------------------------------------------------------------- the rows left behind
 
 
+async def test_a_closed_row_stays_closed_when_codex_unloads_its_thread(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """That is a minute after the device let go of it, so the close itself is long over."""
+    monkeypatch.setattr(service_module, "CLOSING_GRACE_S", 0.0)
+    entry = await shared_thread(harness, monkeypatch)
+    assert await ended(harness, monkeypatch, window()) == [WINDOW]
+    resumed = harness.daemon.sent("thread/resume")
+    await harness.daemon.unload(THREAD)
+    await opens(harness, opened(60))
+    assert state_of(entry.session.to_dict()) == FILED
+    assert harness.daemon.sent("thread/resume") == resumed
+
+
 async def test_closing_the_row_of_a_closed_window_leaves_the_others_shared(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -574,6 +587,13 @@ async def test_closing_the_row_of_a_closed_window_leaves_the_others_shared(
 
     assert control() == {THREAD: "shared", second: "none", third: "shared"}
     assert await ended(harness, monkeypatch, window(59, pid=4200), window(119, pid=4300)) == []
+    await harness.service.refresh()
+    assert control() == {THREAD: "none", second: "shared", third: "shared"}
+
+    # Nor does it take the place of one of them when Codex unloads its thread.
+    await harness.daemon.unload(THREAD)
+    harness.daemon.replies["thread/loaded/list"] = {"data": [second, third]}
+    await harness.service.refresh()
     await harness.service.refresh()
     assert control() == {THREAD: "none", second: "shared", third: "shared"}
     assert harness.hub.entry(THREAD).session.archived is True

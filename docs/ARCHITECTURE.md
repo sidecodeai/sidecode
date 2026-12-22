@@ -611,14 +611,13 @@ missing, does the bootstrap and the supervision; `rc-client codex status` verifi
 rather than a file test and reports the two versions. Details are in
 [`docs/CLIENT.md`](CLIENT.md#codex-on-the-shared-daemon).
 
-Four things about the daemon are known to be untested, and all four are properties of Codex rather
+Three things about the daemon are known to be untested, and all three are properties of Codex rather
 than of this project. What happens when a TUI and the device start a turn on the same thread within
-milliseconds is unknown. Nothing observed unloads a thread, so whether there is an eviction policy
-matters for a daemon that lives for weeks. Whether subscriptions survive a dropped socket, and
-whether anything emitted while disconnected is replayable beyond re-reading history, was not
-established — the device re-resumes and backfills on every reconnect precisely because it is not.
-And the updater loop replaces the app-server under connected clients on a new release; what they see
-during that swap was never observed.
+milliseconds is unknown. Whether subscriptions survive a dropped socket, and whether anything
+emitted while disconnected is replayable beyond re-reading history, was not established — the device
+re-resumes and backfills on every reconnect precisely because it is not. And the updater loop
+replaces the app-server under connected clients on a new release; what they see during that swap was
+never observed.
 
 ## Slash commands
 

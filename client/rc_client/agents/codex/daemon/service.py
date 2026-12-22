@@ -499,15 +499,15 @@ class CodexDaemonService:
     async def refresh_terminals(self) -> None:
         """Decide which threads a terminal is in, on the scan interval.
 
-        The daemon emits nothing when a TUI exits and never unloads a thread,
-        so the TUI processes are the whole signal — and there are always fewer
-        of them than there are loaded threads in the directory they run in. A
-        directory with one live `codex` therefore hands its claim to one
-        thread: the one that already had it, else the one used most recently.
-        Everything else in that directory is a thread the user finished with.
-        An incomplete scan changes nothing. A thread is watched whenever
-        `publish_control` would call it loaded — listed by the daemon or
-        subscribed to — so a `shared` it was given is always one scan from
+        The daemon emits nothing when a TUI exits and unloads no thread this
+        device follows, so the TUI processes are the whole signal — and there
+        are always fewer of them than there are loaded threads in the directory
+        they run in. A directory with one live `codex` therefore hands its
+        claim to one thread: the one that already had it, else the one used
+        most recently. Everything else in that directory is a thread the user
+        finished with. An incomplete scan changes nothing. A thread is watched
+        whenever `publish_control` would call it loaded — listed by the daemon
+        or subscribed to — so a `shared` it was given is always one scan from
         being taken back (A70).
         """
         watched = [
@@ -1060,6 +1060,10 @@ class CodexDaemonService:
             return
         session = self._session(thread_id)
         if session is None:
+            if method == "thread/status/changed" and threads.is_unloaded(params.get("status")):
+                # Codex puts a thread away a minute after its last client has left it, one whose
+                # session was closed here (A39) like any other. That is no word in the thread.
+                return
             # A thread we are not following just spoke: take it, then let it
             # speak, so the word that made it a session is not the one lost.
             await self._retry_attach(thread_id)

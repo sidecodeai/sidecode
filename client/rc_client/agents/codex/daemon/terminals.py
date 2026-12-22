@@ -2,11 +2,11 @@
 
 The shared daemon announces nothing when a terminal TUI exits and offers no way
 to ask who is attached to a thread, so the TUI process itself is the only
-evidence there is. A directory is not an identity, though: the daemon never
-unloads a thread, so a directory a person works in accumulates one loaded
-thread per `codex` they have ever run there, and a single live TUI must not
-speak for all of them. The scan therefore counts the TUIs per directory, and
-the service hands out that many claims.
+evidence there is. A directory is not an identity, though: the daemon keeps a
+thread loaded while this device is subscribed to it, so a directory a person
+works in accumulates one loaded thread per `codex` they have ever run there,
+and a single live TUI must not speak for all of them. The scan therefore
+counts the TUIs per directory, and the service hands out that many claims.
 
 A TUI is classified by what it holds open, never by the flags it was started
 with. A TUI running its own embedded app-server writes its thread's rollout
