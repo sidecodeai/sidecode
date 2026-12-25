@@ -510,14 +510,15 @@ the live partial text and sends no `partials`. Recognition on the phone itself n
 | GET | `/api/polish/models` | — | `PolishModelsResponse` | `503` with code `unsupported` when no polish model is configured; `502` with code `upstream` when the provider fails and no list has loaded since the gateway started; while one has, a failure answers with the last list it loaded |
 | POST | `/api/polish` | `PolishRequest` | `PolishResponse` | `503` `unsupported`; `400` `bad_request` for an empty or over-long text, an unknown strength or a malformed context; `502` `upstream` when the provider fails or times out |
 
-Dictation polish (amendment A29) is one of two places the gateway calls a language model — the other
-is the task board (A62, 4.12), kept from the device's own history — and it does so only on an app's
-request: the operator configures an OpenAI-compatible base URL and key for it, the
-gateway lists that provider's models, and an app whose user turned the feature on sends the text a
-dictation produced together with the recent conversation and gets the same request back said
-cleanly. `hello` and `GET /api/config` report `polish.enabled` so an app can show or disable the
-setting. The gateway stores nothing from either call and never forwards the polished text to a
-device: the result is a draft in the app's composer, and sending it is the user's own action.
+Dictation polish (amendment A29) is one of three places the gateway has a language model write text
+— the others are the task board (A62, 4.12) and, for connected apps, project summaries (A74, 3.10),
+both made from the device's own history — and it does so only on an app's request: the operator
+configures an OpenAI-compatible base URL and key for it, the gateway lists that provider's models,
+and an app whose user turned the feature on sends the text a dictation produced together with the
+recent conversation and gets the same request back said cleanly. `hello` and `GET /api/config`
+report `polish.enabled` so an app can show or disable the setting. The gateway stores nothing from
+either call and never forwards the polished text to a device: the result is a draft in the app's
+composer, and sending it is the user's own action.
 
 An app makes no request of this section — `POST /api/stt/transcribe`, `POST /api/polish` — and
 opens no `/ws/stt` (3.8) before the person has given it the permission for that feature, dictation

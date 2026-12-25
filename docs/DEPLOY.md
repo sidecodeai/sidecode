@@ -508,8 +508,8 @@ empty answer` with a `reason`: "the model reached its output limit before answer
 The gateway asks the provider for its model list each time an app's Settings asks for it (requests
 a few seconds apart share one fetch), so a model you add upstream is offered the next time Settings
 opens; while the provider fails, the apps get the last list it gave.
-Only polish and the task board and the project summaries below use this key: the gateway still runs
-no agent and holds no agent credential.
+Only polish, the task board and the project summaries below use this key: the gateway still runs no
+agent and holds no agent credential.
 
 ## Task board
 

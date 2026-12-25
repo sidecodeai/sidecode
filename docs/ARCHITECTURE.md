@@ -38,9 +38,11 @@ before its `hello_ack`: the connection holds whatever is sent to it during the h
 it behind the ack and the preferences, so a request that was parked for a returning device cannot
 cost it the link.
 
-The gateway never inspects message text, tool input or tool output. It parses the envelope
-(`type`, `id`, `device_id`, `session_id`, `seq`) and the `Session` summaries it indexes, and treats
-the rest as opaque bytes bounded by size limits.
+The gateway never inspects message text, tool input or tool output. It parses the envelope (`type`,
+`id`, `device_id`, `session_id`, `seq`) and the `Session` summaries it indexes, and treats the rest
+as opaque bytes bounded by size limits. That is the forwarding path. The voice assistant, the task
+board, the MCP connector and the project summaries read conversations for what they do, and
+dictation polish is given messages by the app; each has its section below.
 
 ### What one process is allowed to hold
 
@@ -814,23 +816,25 @@ or an admin route, and a login session's token can never call tools.
 
 *What it does.* `/mcp` is a stateless Streamable HTTP endpoint. Each request checks the token, the
 grant and the account, nothing is billed, and each tool turns into the request an app would send,
-through the hub, under the grant's account: `session.create`, `session.send`, `session.answer`, `session.approve`,
-`session.stop`, `device.dirs` and the brief `session.history`, or a read of the hub's own device and
-session index. Another account's ids are not found, as on the app socket. `wait_for_session` holds
-its request open until the session's turn ends or it needs the person, at most 50 seconds (the call
-ends within 55, inside a proxy's usual 60-second read timeout), so a client can follow a turn
-without polling hard. `/mcp` is a plain `POST` route on the `mcp` Python SDK (2.3), not a mounted
-app; every other method answers `405`. Nothing is pushed to the client.
+through the hub, under the grant's account: `session.create`, `session.send`, `session.answer`,
+`session.approve`, `session.stop`, `device.dirs` and the brief `session.history`, or a read of the
+hub's own device and session index. One tool is more than that, and is there only where the operator
+set it up: `get_project_summary` ([Project summaries](#project-summaries)). Another account's ids
+are not found, as on the app socket. `wait_for_session` holds its request open until the session's
+turn ends or it needs the person, at most 50 seconds (the call ends within 55, inside a proxy's
+usual 60-second read timeout), so a client can follow a turn without polling hard. `/mcp` is a plain
+`POST` route on the `mcp` Python SDK (2.3), not a mounted app; every other method answers `405`.
+Nothing is pushed to the client.
 
 *What it keeps.* Grants (`mcp_grants`, of the kind `oauth` or `token`) and token hashes
 (`mcp_tokens`: access, refresh and key tokens, SHA-256 only), in `auth.sqlite3` beside the login
 sessions; no table of clients, since a registered client's id carries it, signed with a key derived
 from `RC_SECRET` for that alone; client ID metadata documents in a cache, 24 hours for a document
 and 60 seconds for a failure; authorization codes and the page's tickets in memory only. It keeps no
-session content, and its log line per tool call holds the tool, the grant, the account, the outcome
-and the time taken. Agent-written text goes back to the client marked untrusted, as the voice
-assistant marks it for its model, because a client that follows instructions found in a session
-could act on them.
+session content (project summaries are kept by their own service, below), and its log line per tool
+call holds the tool, the grant, the account, the outcome and the time taken. Agent-written text goes
+back to the client marked untrusted, as the voice assistant marks it for its model, because a client
+that follows instructions found in a session could act on them.
 
 ## Project summaries
 
@@ -858,7 +862,7 @@ an overview's call: one question at a time for an account, whose answer goes to 
 came meanwhile. A refusal is that tool's error; every other tool answers as before.
 `quota_exceeded`, the account cannot use them for now, is neither an error nor a failure: nothing is
 added to the back-off, what was read so far stays with its cursor, the summaries there are are
-returned, and for 60 seconds nothing of the account begins.
+returned, and for 60 seconds no summary of the account begins.
 
 *What a project is.* The protocol has no project, so it is a folder (`folders.py`): the account's
 sessions whose `cwd` is that folder or lies below it, compared by path parts, on one computer or on
