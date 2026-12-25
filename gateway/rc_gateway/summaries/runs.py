@@ -48,11 +48,6 @@ class Run:
     def finished(self) -> bool:
         return self.task is not None and self.task.done()
 
-    @property
-    def ended(self) -> bool:
-        """Whether it was ended before it was done, as its account or the gateway was."""
-        return self.task is not None and self.task.cancelled()
-
     def tasks(self) -> list[asyncio.Task[None]]:
         return [task for task in (self.task, self.interim) if task is not None]
 
@@ -123,6 +118,9 @@ class Runs:
             await self._ended([run.task], until)
 
     def _begin_interim(self, run: Run) -> None:
+        # One that was ended may not be over yet, and nobody would end what is begun for it now.
+        if self._runs.get(run.project) is not run:
+            return
         if not run.reading or run.interim is not None:
             return
         kept = self._overviews.get(run.project)

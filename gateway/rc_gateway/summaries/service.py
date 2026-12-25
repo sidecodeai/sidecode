@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import math
+from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
@@ -50,6 +51,10 @@ class SummaryService:
         self._refresher = Refresher(around, self._book, self._calls, forget=self._forget)
         self._overviews = Overviews(around, self._book, self._calls)
         self._runs = Runs(around, self._book, self._refresher, self._overviews)
+        #: How often each account's work was ended, kept for a deleted account too, and whether the
+        #: gateway's was. Nothing is begun after that for a call that came before.
+        self._ends: Counter[str] = Counter()
+        self._stopped = False
 
     # ---- lifecycle ----
 
@@ -79,11 +84,15 @@ class SummaryService:
 
     async def stop(self) -> None:
         """End everything under way; what is kept is taken up again at the next start."""
+        self._stopped = True
         host = self._around.host
         with contextlib.suppress(ValueError):
             host.session_listeners.remove(self.on_session)
             host.session_drop_listeners.remove(self.on_session_dropped)
-        tasks: list[asyncio.Task[Any]] = [*self._overviews.under_way(), *self._runs.end_all()]
+        # The model may take longer than the gateway has, so no call is only waited for. Nor does
+        # one that was ended lead to another: overviews are made of the book, which is empty by
+        # the time anybody hears of it.
+        tasks: list[asyncio.Task[Any]] = [*self._overviews.end_all(), *self._runs.end_all()]
         for entry in self._book:
             tasks.extend(entry.tasks())
             self._book.drop(entry.session_id)
@@ -102,18 +111,29 @@ class SummaryService:
         """When a call that began just now and waits ``seconds`` has to answer, ms."""
         return self._around.now_ms() + seconds * 1000
 
+    def ends(self, username: str) -> int:
+        """How often the account's work was ended so far, which a call asks as it comes."""
+        return self._ends[username]
+
+    def _ended_since(self, username: str, ends: int) -> bool:
+        return self._stopped or self._ends[username] != ends
+
     def in_picture(self, session: Session) -> bool:
         return self._book.in_picture(session)
 
     async def bring_up_to_date(
-        self, project: Project, sessions: Sequence[Session], until: int
+        self, project: Project, sessions: Sequence[Session], until: int, ends: int
     ) -> bool:
         """Refresh what is due of the sessions' summaries, as a call has just found them, and
-        write the project's overview.
+        write the project's overview. ``ends`` is what it was as the call came: nothing is begun
+        for one that was there before its account's work, or the gateway's, was ended.
 
-        True once nothing more can be done now, False at ``until`` (ms) while the work goes on.
+        True once nothing more can be done now, False when there is more to do: at ``until`` (ms),
+        while the work goes on, or once it was ended.
         """
         for _ in range(ROUNDS):
+            if self._ended_since(project.username, ends):
+                break
             run = self._runs.join(project, sessions, until)
             if run is None:
                 break
@@ -121,9 +141,9 @@ class SummaryService:
             if not run.finished:
                 return False
             sessions = [session for session in sessions if self._book.entry_of(session)]
-            if run.ended or self._around.now_ms() >= until:
+            if self._around.now_ms() >= until:
                 break
-        return True
+        return not self._ended_since(project.username, ends)
 
     def standing(self, session: Session) -> Standing | None:
         """How far the session's summary goes, for a call that found it as ``session``; ``None``
@@ -185,8 +205,11 @@ class SummaryService:
         self._forget(session_id)
 
     def end_account(self, username: str) -> None:
-        """End what is under way for an account that was disabled. Nothing that is kept goes, so a
-        call goes on from there once the account is enabled again."""
+        """End what is under way for an account that was disabled, and begin nothing more for the
+        calls there are. Nothing that is kept goes, so a call goes on from there once the account
+        is enabled again."""
+        self._ends[username] += 1
+        self._overviews.end_account(username)
         self._runs.end_account(username)
         self._refresher.end_account(username)
 

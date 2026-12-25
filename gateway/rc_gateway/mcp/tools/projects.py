@@ -79,10 +79,10 @@ async def get_project_summary(account: Account, summaries: SummaryService, args:
     timeout = read.integer(
         args, "timeout_seconds", default=WAIT_DEFAULT_SECONDS, low=0, high=WAIT_MAX_SECONDS
     )
-    until = summaries.deadline(timeout)
+    until, ends = summaries.deadline(timeout), summaries.ends(account.username)
     project = Project(account.username, computer_id, folder_of(folder))
     asked = (await _look(account, summaries, project)).open[:SESSIONS_PER_PROJECT]
-    done = await summaries.bring_up_to_date(project, asked, until)
+    done = await summaries.bring_up_to_date(project, asked, until, ends)
     now = await _look(account, summaries, project)
     # Everything from here on is read from memory at one moment.
     rows = _rows(summaries, asked, now.open)

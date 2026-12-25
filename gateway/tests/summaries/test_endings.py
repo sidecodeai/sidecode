@@ -18,10 +18,12 @@ from typing import Any
 import pytest
 
 from rc_gateway.mcp.tools.errors import ToolFailure
+from rc_gateway.summaries.folders import Project, folder_of
 from rc_gateway.summaries.store import SummaryStore
 
 from .fakes import (
     DEVICE,
+    FOLDER,
     OWNER,
     SECOND,
     SESSION,
@@ -442,6 +444,32 @@ async def test_a_summary_being_written_as_the_gateway_stops_is_kept_whole(
     kept = (await rig.stored())[SESSION]
     assert (kept.through_seq, kept.checked_seq) == (2, 2)
     assert kept.summary is not None and kept.summary.text == "summary 1"
+
+
+@pytest.mark.parametrize("leaving", [False, True], ids=["all_stay", "one_leaves"])
+async def test_a_gateway_that_stops_waits_for_no_overview_and_begins_no_other(
+    tmp_path: Path, leaving: bool
+) -> None:
+    """Whoever has it written: here it is no project's work, with which it would end by itself, and
+    somebody else waits for what comes of it."""
+    rig = await make_rig(tmp_path)
+    sessions = (SESSION, SECOND, THIRD)
+    for session_id in sessions:
+        rig.open(session_id)
+        rig.say("a question", session_id=session_id)
+    await done(rig.ask())
+    rig.change(title="Another name")
+    rig.model.overview_gate = asyncio.Event()
+    write = rig.service._overviews.write_interim
+    projects = [Project(OWNER, None, folder_of(folder)) for folder in (FOLDER, "/work")]
+    writing = [asyncio.create_task(write(project, sessions)) for project in projects]
+    await until(lambda: len(rig.model.overview_calls) == 2)
+    await settle()
+    if leaving:
+        rig.change(THIRD, archived=True)
+    await asyncio.wait_for(rig.service.stop(), 1)
+    await asyncio.wait_for(asyncio.gather(*writing), 1)
+    assert (len(rig.model.overview_calls), rig.model.active) == (2, 0)
 
 
 async def test_a_restart_goes_on_with_what_was_kept(tmp_path: Path) -> None:

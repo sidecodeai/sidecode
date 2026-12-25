@@ -350,10 +350,21 @@ class Overviews:
             log.info("project overview", **fields, interim=interim, outcome=outcome, ms=took)
         return _Answer(outcome, overview)
 
-    # ---- what takes one away ----
+    # ---- what ends a call, and what takes an overview away ----
 
-    def under_way(self) -> list[asyncio.Task[_Answer]]:
-        return [call.task for call in self._under_way]
+    def end_account(self, username: str) -> None:
+        """End the account's calls. Whoever has one made would do it too, but a moment later, in
+        which the model could still be asked."""
+        for call in self._under_way:
+            if call.username == username:
+                call.task.cancel()
+
+    def end_all(self) -> list[asyncio.Task[_Answer]]:
+        """End every call, whoever has it made, and return the tasks to wait for."""
+        tasks = [call.task for call in self._under_way]
+        for task in tasks:
+            task.cancel()
+        return tasks
 
     def forget_session(self, username: str, session_id: str) -> None:
         """A session left: so does every overview that holds something of it."""
