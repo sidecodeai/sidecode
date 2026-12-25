@@ -17,6 +17,7 @@ from rc_gateway.board.window import (
     round_lines,
     select,
     split_rounds,
+    transcript,
     untrusted,
 )
 
@@ -408,3 +409,34 @@ def test_the_newest_round_alone_keeps_its_message_and_its_end() -> None:
     assert text[2].startswith("… (") and text[2].endswith(" lines left out)")
     # The report, the round's last reply, is there in full; the queue follows it.
     assert text[-2].startswith("AGENT: 0119") and text[-1] == "QUEUED: next"
+
+
+# ---- everything, for a project summary (A74) ----
+
+
+def test_a_transcript_holds_every_round_and_labels_none() -> None:
+    events = [reply(1, "hello"), person(2, "go"), tool(3, "ls"), person(4, "on"), reply(5, "done")]
+    assert transcript(reversed(events)).splitlines() == [
+        "--- round 1 ---",
+        "AGENT: hello",
+        "--- round 2 ---",
+        "USER: go",
+        "TOOL succeeded shell: ls",
+        "--- round 3 ---",
+        "USER: on",
+        "AGENT: done",
+    ]
+    # However many there are: nothing is chosen from them and nothing is cut off as a whole.
+    many = [person(seq, "x" * 3000) for seq in range(1, 200)]
+    assert transcript(many).count("USER: ") == 199
+    assert len(transcript(many)) > WINDOW_MAX_CHARS
+
+
+def test_a_transcript_of_events_that_say_nothing_is_empty() -> None:
+    silent: list[Event] = [
+        {"seq": 1, "ts": 1, "kind": "turn_started", "turn_id": "t", "trigger": "remote"},
+        {"seq": 2, "ts": 2, "kind": "thinking", "block_id": "b", "text": "hm", "done": True},
+        {"seq": 3, "ts": 3, "kind": "notice", "level": "info", "text": "restarted"},
+        reply(4, "half a word", done=False),
+    ]
+    assert transcript([]) == transcript(silent) == ""

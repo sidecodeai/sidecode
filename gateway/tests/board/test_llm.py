@@ -26,8 +26,13 @@ def model(handler: Any) -> tuple[ChatModel, list[httpx.Request]]:
     return ChatModel("https://models.invalid/v1/", "sk-board", "board-model", client), seen
 
 
-def completion(content: str, usage: dict[str, Any] | None = None) -> httpx.Response:
-    body: dict[str, Any] = {"choices": [{"message": {"role": "assistant", "content": content}}]}
+def completion(
+    content: str, usage: dict[str, Any] | None = None, *, finish_reason: str | None = None
+) -> httpx.Response:
+    choice: dict[str, Any] = {"message": {"role": "assistant", "content": content}}
+    if finish_reason is not None:
+        choice["finish_reason"] = finish_reason
+    body: dict[str, Any] = {"choices": [choice]}
     if usage is not None:
         body["usage"] = usage
     return httpx.Response(200, json=body)
@@ -51,10 +56,54 @@ async def test_the_request_is_two_messages_without_streaming() -> None:
     assert request.extensions["timeout"]["read"] == MODEL_TIMEOUT_SECONDS == 45
 
 
+async def test_another_feature_asks_under_its_own_name_and_time_and_without_a_ceiling(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The project summaries (A74) use the same client; the board's numbers and words stay."""
+    answers = [completion("{}"), httpx.Response(503)]
+    client = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: answers.pop(0)))
+    chat = ChatModel(
+        "https://models.invalid/v1",
+        "sk",
+        "summary-model",
+        client,
+        feature="summary",
+        timeout=90,
+        max_output_tokens=None,
+    )
+    assert chat.body(MESSAGES) == {
+        "model": "summary-model",
+        "messages": MESSAGES,
+        "temperature": TEMPERATURE,
+        "stream": False,
+    }
+    assert await chat.complete(MESSAGES) == Completion("{}")
+    with pytest.raises(ModelFailure, match="the summary model answered 503"):
+        await chat.complete(MESSAGES)
+    [line] = [record for record in caplog.records if record.name == "rc_gateway.board.llm"]
+    assert line.getMessage() == "summary model refused the request"
+
+
 async def test_usage_is_read_when_the_provider_reports_it() -> None:
     usage = {"prompt_tokens": 3100, "completion_tokens": 240, "total_tokens": 3340}
     chat, _ = model(lambda request: completion("{}", usage))
     assert await chat.complete(MESSAGES) == Completion("{}", 3100, 240)
+
+
+@pytest.mark.parametrize(
+    ("finish_reason", "cut_off"),
+    [("length", True), ("stop", False), ("content_filter", False), (None, False)],
+)
+async def test_an_answer_ended_at_its_length_is_marked(
+    finish_reason: str | None, cut_off: bool
+) -> None:
+    chat, _ = model(lambda request: completion('{"items": [', finish_reason=finish_reason))
+    assert (await chat.complete(MESSAGES)).cut_off is cut_off
+    # One of a model that was still thinking says nothing at all.
+    chat, _ = model(lambda request: completion("<think>Well", finish_reason=finish_reason))
+    with pytest.raises(ModelFailure, match="empty answer") as failure:
+        await chat.complete(MESSAGES)
+    assert failure.value.cut_off is cut_off
 
 
 async def test_reasoning_written_into_the_answer_is_dropped_before_parsing() -> None:

@@ -3,12 +3,13 @@
 The gateway asks on its own account, as A56's catch-up does, and only for what the selection needs:
 the newest page, then older ones while they could still hold it, at most `HISTORY_PAGES`. A reply
 that is not `ok`, that does not come in time or that is larger than `HISTORY_PAGE_BYTES` ends the
-read. Nothing of what comes back is logged or kept beyond the update that asked for it.
+read. Nothing of what comes back is logged or kept beyond the update that asked for it. The project
+summaries (A74) read the other way, forwards from a cursor, with the same page and other numbers.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,7 +41,8 @@ async def read_history(
     events: list[Event] = []
     before: int | None = None
     for page in range(1, HISTORY_PAGES + 1):
-        fetched = await _page(ask, device_id, session_id, before)
+        cursor = {} if before is None else {"before_seq": before}
+        fetched = await read_page(ask, device_id, session_id, cursor)
         if fetched is None:
             return None
         found, has_more = fetched
@@ -51,21 +53,31 @@ async def read_history(
     return History(tuple(events), True, HISTORY_PAGES)
 
 
-async def _page(
-    ask: Ask, device_id: str, session_id: str, before: int | None
+async def read_page(
+    ask: Ask,
+    device_id: str,
+    session_id: str,
+    cursor: Mapping[str, int],
+    *,
+    limit: int = HISTORY_PAGE_EVENTS,
+    seconds: float = HISTORY_PAGE_SECONDS,
+    max_bytes: int = HISTORY_PAGE_BYTES,
 ) -> tuple[list[Event], bool] | None:
+    """One brief page and whether there is more of it, or ``None`` when it could not be had.
+
+    ``cursor`` is the request's ``before_seq`` or ``after_seq``, or nothing for the newest page.
+    """
     request: Frame = {
         "type": "session.history",
         "session_id": session_id,
-        "limit": HISTORY_PAGE_EVENTS,
+        "limit": limit,
         "brief": True,
+        **cursor,
     }
-    if before is not None:
-        request["before_seq"] = before
-    reply = await ask(device_id, request, HISTORY_PAGE_SECONDS)
+    reply = await ask(device_id, request, seconds)
     if reply is None or reply.get("ok") is not True:
         return None
-    if len(encode(reply).encode("utf-8")) > HISTORY_PAGE_BYTES:
+    if len(encode(reply).encode("utf-8")) > max_bytes:
         return None
     result = reply.get("result")
     events = result.get("events") if isinstance(result, dict) else None

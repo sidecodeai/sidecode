@@ -9,15 +9,16 @@ for its account for a minute without asking again.
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Sequence
 
 from .limits import BACKOFF_SECONDS, HOURLY_CALLS_PER_ACCOUNT, VERDICT_CACHE_SECONDS
 
 HOUR_MS = 3600 * 1000
 
 
-def backoff_until(failures: int, now_ms: int) -> int:
+def backoff_until(failures: int, now_ms: int, steps: Sequence[int] = BACKOFF_SECONDS) -> int:
     """When the back-off after ``failures`` failures in a row ends, ms."""
-    step = BACKOFF_SECONDS[min(max(failures, 1), len(BACKOFF_SECONDS)) - 1]
+    step = steps[min(max(failures, 1), len(steps)) - 1]
     return now_ms + step * 1000
 
 
@@ -53,9 +54,10 @@ class HourlyCalls:
 
 
 class Verdicts:
-    """The last refusal the policy gave each account, for `VERDICT_CACHE_SECONDS`."""
+    """The last refusal the policy gave each account, for ``seconds``."""
 
-    def __init__(self) -> None:
+    def __init__(self, seconds: int = VERDICT_CACHE_SECONDS) -> None:
+        self.seconds = seconds
         self._refusals: dict[str, tuple[str, int]] = {}
 
     def get(self, username: str, now_ms: int) -> str | None:
@@ -63,7 +65,7 @@ class Verdicts:
         if found is None:
             return None
         reason, at = found
-        if now_ms - at >= VERDICT_CACHE_SECONDS * 1000:
+        if now_ms - at >= self.seconds * 1000:
             del self._refusals[username]
             return None
         return reason

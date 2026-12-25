@@ -140,12 +140,13 @@ names the missing one.
 | `POLISH_TIMEOUT_SECONDS` | `20` | How long one polish request may take before the gateway answers `502` |
 | `POLISH_MAX_OUTPUT_TOKENS` | empty | Optional cap on one polish answer, sent as `max_tokens`. Empty sends none, which suits thinking models, whose reasoning counts against the cap and can use it all before they answer; a whole number above zero bounds what one request may cost. Anything else stops the gateway at startup |
 | `BOARD_MODEL` | empty | The model task boards are made by (A62), on the polish provider above; with the provider and this set, `GET /api/config` reports `board.enabled: true`. Empty leaves the feature off |
+| `SUMMARY_MODEL` | empty | The model project summaries for connected apps are made by (A74), on the polish provider above; with the provider, this and `MCP_ENABLED`, connected apps have the tool `get_project_summary`: [Project summaries](#project-summaries). Empty leaves the feature off and deletes the summaries at the next start |
 | `LIVE_ASSISTANT_ENABLED` | `false` | Switches on the experimental voice assistant, which also needs `LIVE_OPENAI_API_KEY`, and `LIVE_ALLOWED_USERS` to name who may use it; these and the other `LIVE_*` settings are described under [Voice assistant](#voice-assistant-experimental) |
 | `STT_PROVIDER_NAME` | empty | The name the apps show for the speech provider before dictation through the gateway sends any audio (A65), reported as `stt.provider_name` by `GET /api/config` and `hello`. Plain text of at most 40 characters; a control character or a longer value stops the gateway. Unset, the apps use wording that names no provider: [AI provider names](#ai-provider-names) |
 | `POLISH_PROVIDER_NAME` | empty | The same for dictation polish, reported as `polish.provider_name` |
 | `BOARD_PROVIDER_NAME` | empty | The same for the task board, reported as `board.provider_name`. Setting, changing or clearing it turns every account's task board off at the next start |
 | `LIVE_PROVIDER_NAME` | empty | The same for the voice assistant, reported as `provider_name` by `GET /api/live/status` |
-| `MCP_ENABLED` | `true` | The MCP connector (A71): `/mcp`, its OAuth routes, the `/connect` page's API and Settings › Connected apps. `false` answers all of them `404` and keeps the connections already made, unusable until it is `true` again. It needs no other setting: [MCP.md](MCP.md) |
+| `MCP_ENABLED` | `true` | The MCP connector (A71): `/mcp`, its OAuth routes, the `/connect` page's API and Settings › Connected apps. `false` answers all of them `404` and keeps the connections already made, unusable until it is `true` again; it also turns project summaries off. It needs no other setting: [MCP.md](MCP.md) |
 | `IOS_MIN_APP_VERSION` | the build's own constant | Overrides the oldest iOS app this gateway supports (`major.minor.patch`, A31). Normally left unset: the constant `IOS_MINIMUM_APP_VERSION` in `rc_gateway/compat.py` is raised in the release that breaks compatibility |
 | `IOS_UPDATE_URL` | empty | Where the iPhone app's "Update required" screen sends people, such as the app's App Store page, `https://` only |
 | `MACOS_MIN_APP_VERSION` | the build's own constant | Overrides the oldest Mac app this gateway supports (`major.minor.patch`, A45). Normally left unset: the constant `MACOS_MINIMUM_APP_VERSION` in `rc_gateway/compat.py` is raised in the release that breaks the Mac app's compatibility, apart from the iOS one |
@@ -201,7 +202,7 @@ which `client_max_body_size` does not apply to; the gateway caps those itself at
 
 The gateway pings every WebSocket every 25 seconds, so nginx's default 60 second
 `proxy_read_timeout` never fires on an idle session. The MCP connector (A71) needs no setting of its
-own: its longest request, `wait_for_session`, ends within 55 seconds.
+own: its longest requests, `wait_for_session` and `get_project_summary`, end within 55 seconds.
 
 **Connections.** Every online user holds two WebSockets, a device's `/ws/device` and an app's
 `/ws/app`, and the proxy spends two connections on each, one to the client and one to the gateway.
@@ -293,14 +294,16 @@ container serving while the image is made, and one `--force-recreate` takes the 
 changed `.env` together (`restart` takes neither). What the apps and devices see across the swap is
 described under [What a restart looks like](#what-a-restart-looks-like).
 
-Each of the six databases (with the task board turned on also `boards.sqlite3`) applies its own
-additive migrations when it is opened, so an existing `DATA_DIR` is brought up to the new schema in
-place and an upgrade needs no manual step. A release that adds a database — `preferences.sqlite3`
-in 1.4.0 — creates it on the first start and needs no manual step either, and brings no new
-environment variable with it. The task board's `boards.sqlite3` (A62) is the exception: it is
-created on the first start of a gateway whose board is turned on, which takes `BOARD_MODEL` beside
-`POLISH_BASE_URL` and `POLISH_API_KEY` (the board uses the polish provider); without them the
-gateway creates no such file and keeps no boards. A release that adds a column —
+Each of the six databases (with the task board turned on also `boards.sqlite3`, and with project
+summaries also `summaries.sqlite3`) applies its own additive migrations when it is opened, so an
+existing `DATA_DIR` is brought up to the new schema in place and an upgrade needs no manual step. A
+release that adds a database — `preferences.sqlite3` in 1.4.0 — creates it on the first start and
+needs no manual step either, and brings no new environment variable with it. The task board's
+`boards.sqlite3` (A62) is the exception: it is created on the first start of a gateway whose board
+is turned on, which takes `BOARD_MODEL` beside `POLISH_BASE_URL` and `POLISH_API_KEY` (the board
+uses the polish provider); without them the gateway creates no such file and keeps no boards.
+`summaries.sqlite3` (A74) is another: it is created on the first start with `SUMMARY_MODEL` beside
+the same two. A release that adds a column —
 `devices.update_failed_build` in 1.4.7 (A36), `devices.terminal` in 1.5.0 (A38), the six Settings
 columns of `preferences` in 1.7.0 (A41) — is applied the
 same way. From 1.4.7 the gateway also
@@ -505,8 +508,8 @@ empty answer` with a `reason`: "the model reached its output limit before answer
 The gateway asks the provider for its model list each time an app's Settings asks for it (requests
 a few seconds apart share one fetch), so a model you add upstream is offered the next time Settings
 opens; while the provider fails, the apps get the last list it gave.
-Only polish and the task board below use this key: the gateway still runs no agent and holds no
-agent credential.
+Only polish and the task board and the project summaries below use this key: the gateway still runs
+no agent and holds no agent credential.
 
 ## Task board
 
@@ -526,6 +529,33 @@ provider with the operator's key. The boards are kept in `DATA_DIR/boards.sqlite
 board off deletes an account's boards, and the daily sweep deletes the ones nobody opened for 30
 days. Each update writes one `board run` log line, with ids and counts only. Calls are paced: one
 per session a minute, four at once per gateway, sixty per account an hour.
+
+## Project summaries
+
+Off until `SUMMARY_MODEL` is set beside the polish provider, with the MCP connector on (A74,
+[MCP.md](MCP.md) § "Project summaries", [ARCHITECTURE.md](ARCHITECTURE.md) § "Project summaries"):
+
+```
+SUMMARY_MODEL=gpt-4.1-mini
+```
+
+With it set, an app a person connected through MCP can ask where a project stands. When one asks,
+and at no other time, the gateway reads the conversations of the open sessions in that folder from
+the devices, never tool output, and sends them to your provider with the operator's key: each from
+its start the first time, and only what is new after that. It keeps one summary per open session in
+`DATA_DIR/summaries.sqlite3` and deletes it when the session is closed or archived. It is a tool
+like the connector's others, for every account, with nothing to turn on: leave `SUMMARY_MODEL` empty
+if the conversations must not go to your provider this way.
+
+What it costs is one model call per 80,000 characters of new conversation, and one more call for a
+project's overview. A usual session takes one or two calls the first time and a very long one about
+thirty; asked again, only what is new. One account causes at most 600 calls an hour, ten a minute,
+and the gateway makes four at once. The calls are plain chat completions with a `temperature` and,
+unlike the task board's, no `max_tokens`, so that a model that thinks has room for it. The model
+needs a context window of 128,000 tokens or more and answers within 90 seconds; one that refuses the
+request, takes longer or stops at a length limit of its own shows as `model_failed`. Each refresh of
+a session writes one `session summary` log line and each overview one `project overview` line, with
+ids, counts, the tokens the provider reported and the outcome.
 
 ## Voice assistant (experimental)
 
@@ -667,6 +697,8 @@ to `HEAD`.
 | Device flaps | `device disconnected` every few minutes | The proxy is timing out idle WebSockets; the gateway pings every 25 s, so allow at least 60 s. nginx's 60 s default is enough |
 | Sessions listed but every action fails | `device_offline` replies | The daemon is not connected; the index still shows its last known summaries |
 | Voice button missing | `GET /api/config` shows `stt.enabled: false` | `STT_PROVIDER` is `none` |
+| Connected apps have no `get_project_summary` | `gateway ready` says `summaries: false` | `SUMMARY_MODEL`, `POLISH_BASE_URL` or `POLISH_API_KEY` is empty, or `MCP_ENABLED` is `false`. When it says `true`, the assistant still has the list of tools it read before: refresh or connect it again |
+| Project summaries stay `behind` with `model_failed` | `summary model refused the request` with `status`, `summary model unreachable`, or `summary model took too long`; or a `session summary` or `project overview` line with `outcome: cut_off` | Wrong `SUMMARY_MODEL`, or the provider refuses, is down or needs more than 90 seconds; with `cut_off`, the model reached its own limit on an answer's length. § "Project summaries" says what a model must take. The session, or the project's overview, is tried again after 1, 5 and then 30 minutes, when asked for |
 | Upload rejected with 413 | nginx returns it before the gateway logs anything | `client_max_body_size` is still at nginx's 1 MB default; set it to `80m` in the proxy host's Advanced tab |
 | Dictation fails mid-utterance | `stt backend unreachable` or `stt backend rejected the request` | Wrong `STT_BASE_URL`, missing `STT_API_KEY`, or an unknown `STT_MODEL` |
 | Dictation refused with `too_many_requests` | `stt upgrade rate limited` or `transcription rate limited` | Thirty speech requests a minute per address, or eight live streams for one account. Check `TRUSTED_PROXIES` if everyone shares one bucket |

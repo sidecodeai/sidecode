@@ -107,6 +107,15 @@ def parse(raw: str, items: Sequence[Item]) -> Answer | None:
 
 
 def _entries(raw: str) -> list[Any] | None:
+    data = json_object(raw)
+    entries = None if data is None else data.get("items")
+    if not isinstance(entries, list) or len(entries) > OUTPUT_ENTRIES_MAX:
+        return None
+    return entries
+
+
+def json_object(raw: str) -> dict[str, Any] | None:
+    """The JSON object in a model's answer, fences and prose around it set aside, or ``None``."""
     lines = raw.strip().splitlines()
     if lines and lines[0].strip().startswith(_FENCE):
         lines = lines[1:]
@@ -120,10 +129,7 @@ def _entries(raw: str) -> list[Any] | None:
         data = json.loads(text[start : end + 1])
     except ValueError:
         return None
-    entries = data.get("items") if isinstance(data, dict) else None
-    if not isinstance(entries, list) or len(entries) > OUTPUT_ENTRIES_MAX:
-        return None
-    return entries
+    return data if isinstance(data, dict) else None
 
 
 def _entry(entry: Any) -> tuple[str | None, str, str] | None:

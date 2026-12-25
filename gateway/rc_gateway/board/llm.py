@@ -2,7 +2,8 @@
 
 Two messages, no streaming, a low temperature and a fixed ceiling on the answer. What comes back
 is text for `prompt.parse`; the call itself only says whether there was an answer. Neither the
-messages nor the answer are ever logged.
+messages nor the answer are ever logged. The project summaries (A74) ask their model with the same
+client, under their own name and timeout and without a ceiling.
 """
 
 from __future__ import annotations
@@ -21,9 +22,19 @@ log = logger("rc_gateway.board.llm")
 
 Message = Mapping[str, str]
 
+#: The `finish_reason` of an answer that ended at a length limit, the model's or the request's.
+ENDED_AT_LENGTH = "length"
+
 
 class ModelFailure(RuntimeError):
-    """The model could not be asked, or gave no usable answer: the update failed, not the board."""
+    """The model could not be asked, or gave no usable answer: the update failed, not the board.
+
+    ``cut_off`` says that the answer ended at its length before it said anything.
+    """
+
+    def __init__(self, message: str, *, cut_off: bool = False) -> None:
+        super().__init__(message)
+        self.cut_off = cut_off
 
 
 @dataclass(frozen=True)
@@ -32,6 +43,8 @@ class Completion:
     #: What the provider reported in `usage`, when it reported it.
     input_tokens: int | None = None
     output_tokens: int | None = None
+    #: The answer ended at its length, so it may be half of one.
+    cut_off: bool = False
 
 
 class BoardModel(Protocol):
@@ -39,7 +52,12 @@ class BoardModel(Protocol):
 
 
 class ChatModel:
-    """One endpoint, one key and one model, asked once per update."""
+    """One endpoint, one key and one model, asked once per update.
+
+    ``feature`` is whose model it is, in the log and in a failure's words. With no
+    ``max_output_tokens`` the request sets no ceiling: a model that thinks spends its tokens before
+    it answers.
+    """
 
     def __init__(
         self,
@@ -47,16 +65,23 @@ class ChatModel:
         api_key: str,
         model: str,
         client: httpx.AsyncClient | None = None,
+        *,
+        feature: str = "board",
+        timeout: float = MODEL_TIMEOUT_SECONDS,
+        max_output_tokens: int | None = MAX_OUTPUT_TOKENS,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
+        self.feature = feature
+        self.timeout = timeout
+        self.max_output_tokens = max_output_tokens
         self._client = client
         self._owns_client = client is None
 
     def _http(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=MODEL_TIMEOUT_SECONDS, trust_env=False)
+            self._client = httpx.AsyncClient(timeout=self.timeout, trust_env=False)
         return self._client
 
     async def close(self) -> None:
@@ -65,11 +90,12 @@ class ChatModel:
             self._client = None
 
     def body(self, messages: Sequence[Message]) -> dict[str, Any]:
+        ceiling = {} if self.max_output_tokens is None else {"max_tokens": self.max_output_tokens}
         return {
             "model": self.model,
             "messages": [dict(message) for message in messages],
             "temperature": TEMPERATURE,
-            "max_tokens": MAX_OUTPUT_TOKENS,
+            **ceiling,
             "stream": False,
         }
 
@@ -80,31 +106,41 @@ class ChatModel:
                 f"{self.base_url}/chat/completions",
                 json=self.body(messages),
                 headers=headers,
-                timeout=MODEL_TIMEOUT_SECONDS,
+                timeout=self.timeout,
             )
         except httpx.HTTPError as exc:
-            log.warning("board model unreachable", error=type(exc).__name__)
-            raise ModelFailure("the board model is unreachable") from exc
+            log.warning(f"{self.feature} model unreachable", error=type(exc).__name__)
+            raise ModelFailure(f"the {self.feature} model is unreachable") from exc
         if response.status_code >= 400:
-            log.warning("board model refused the request", status=response.status_code)
-            raise ModelFailure(f"the board model answered {response.status_code}")
+            log.warning(f"{self.feature} model refused the request", status=response.status_code)
+            raise ModelFailure(f"the {self.feature} model answered {response.status_code}")
         try:
             payload = response.json()
         except ValueError as exc:
-            raise ModelFailure("the board model answered with something other than JSON") from exc
-        # Reasoning a model wrote into its answer is not part of the JSON the board parses.
-        text = drop_reasoning(_content(payload))
+            raise ModelFailure(
+                f"the {self.feature} model answered with something other than JSON"
+            ) from exc
+        choice = _choice(payload)
+        cut_off = choice.get("finish_reason") == ENDED_AT_LENGTH
+        # Reasoning a model wrote into its answer is not part of the JSON that is parsed.
+        text = drop_reasoning(_content(choice))
         if not text.strip():
-            raise ModelFailure("the board model returned an empty answer")
+            raise ModelFailure(
+                f"the {self.feature} model returned an empty answer", cut_off=cut_off
+            )
         prompt_tokens, completion_tokens = _usage(payload)
-        return Completion(text, prompt_tokens, completion_tokens)
+        return Completion(text, prompt_tokens, completion_tokens, cut_off)
 
 
-def _content(payload: Any) -> str:
-    """``choices[0].message.content`` of a chat completion."""
+def _choice(payload: Any) -> dict[str, Any]:
+    """``choices[0]`` of a chat completion."""
     choices = payload.get("choices") if isinstance(payload, dict) else None
     first = choices[0] if isinstance(choices, list) and choices else None
-    message = first.get("message") if isinstance(first, dict) else None
+    return first if isinstance(first, dict) else {}
+
+
+def _content(choice: dict[str, Any]) -> str:
+    message = choice.get("message")
     content = message.get("content") if isinstance(message, dict) else None
     return content if isinstance(content, str) else ""
 

@@ -1,9 +1,11 @@
 """The SideCode MCP connector (A71): an OAuth 2.1 authorization server on the gateway's accounts,
 and an MCP server at ``/mcp`` whose tools read and drive one account's computers and sessions.
 
-It is remote control: nothing billed, no model of the gateway's. ``mount_mcp`` takes the account
-label the connection page shows, the username by default. ``MCP_ENABLED=false`` answers every
-connector path with 404.
+It is remote control: nothing billed, no model of the gateway's. One tool is more than that and is
+offered only where the gateway makes project summaries (A74, ``summaries/``): a model writes them,
+for whom and on whose account the deployment's policy says. ``mount_mcp`` takes the account label
+the connection page shows, the username by default. ``MCP_ENABLED=false`` answers every connector
+path with 404.
 """
 
 from __future__ import annotations

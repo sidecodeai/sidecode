@@ -14,10 +14,12 @@ import mcp_types as types
 
 from ...logging import logger
 from ...state import GatewayState
+from ...summaries.service import SummaryService
 from ..context import Caller, current_caller
-from . import actions, errors, reads, results
+from . import actions, errors, projects, reads, results
 from .account import Account
 from .errors import ToolFailure
+from .specs import PROJECT_SUMMARY, TOOLS
 from .waits import SessionWaits, wait_for_session
 
 log = logger("rc_gateway.mcp.tools")
@@ -41,6 +43,11 @@ class ToolBox:
             "stop_session": actions.stop_session,
             "wait_for_session": _waiter(waits),
         }
+        #: What a client is offered: the project summary only where the gateway makes one (A74).
+        self.specs: tuple[types.Tool, ...] = TOOLS
+        if state.summaries is not None:
+            self.specs = (*TOOLS, PROJECT_SUMMARY)
+            self._handlers[PROJECT_SUMMARY.name] = _summarizer(state.summaries)
 
     @property
     def names(self) -> frozenset[str]:
@@ -86,5 +93,12 @@ def _reader(read: Callable[[Account, Frame], Awaitable[Frame]]) -> Handler:
 def _waiter(waits: SessionWaits) -> Handler:
     async def handler(account: Account, caller: Caller, args: Frame) -> Frame:
         return await wait_for_session(account, waits, args)
+
+    return handler
+
+
+def _summarizer(summaries: SummaryService) -> Handler:
+    async def handler(account: Account, caller: Caller, args: Frame) -> Frame:
+        return await projects.get_project_summary(account, summaries, args)
 
     return handler

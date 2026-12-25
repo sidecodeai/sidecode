@@ -5,7 +5,8 @@ in memory and on its own disk, so a `board.get` reply never waits on anyone else
 asked before any update reads the device or calls a model, and returns the model the update calls,
 or refuses with one of the four reasons a deployment's policy may give. A self-hosted gateway uses
 ``OperatorPolicy``: every account, the operator's own model, the operator pays. A gateway that bills
-its model calls hands the service a policy of its own; this package imports none of it.
+its model calls hands the service a policy of its own; this package imports none of it. The project
+summaries (``summaries/``, A74) ask the same two things, ``admit`` before each piece of their work.
 """
 
 from __future__ import annotations

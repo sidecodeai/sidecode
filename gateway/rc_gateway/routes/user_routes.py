@@ -195,6 +195,8 @@ async def _delete_account(state: GatewayState, account: UserRecord) -> None:
     await state.preference_store.remove_for_user(account.username)
     if state.board is not None:
         await state.board.forget_account(account.username)
+    if state.summaries is not None:
+        await state.summaries.forget_account(account.username)
     await revoke_sign_ins(state, account.username)
     await state.users.delete(account.username)
     log.info("account deleted", username=account.username)

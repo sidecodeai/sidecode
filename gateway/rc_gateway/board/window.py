@@ -323,7 +323,7 @@ class Rendered:
 def _compose(bodies: Sequence[tuple[str, list[_Line]]], queued: Sequence[str]) -> str:
     out: list[str] = []
     for number, (label, lines) in enumerate(bodies, start=1):
-        out.append(f"--- round {number} · {label} ---")
+        out.append(f"--- round {number} · {label} ---" if label else f"--- round {number} ---")
         out.extend(line.text for line in lines)
     out.extend(queued)
     return "\n".join(out)
@@ -369,3 +369,12 @@ def render(window: Window, queued: Sequence[str]) -> Rendered:
         rounds_new=sum(1 for label, _ in bodies if label == NEW),
         rounds_context=sum(1 for label, _ in bodies if label == CONTEXT),
     )
+
+
+def transcript(events: Iterable[Event]) -> str:
+    """Every round of ``events`` as text, oldest first: what a project summary reads (A74).
+
+    A round that says nothing is left out, so events that are never shown come to an empty text.
+    """
+    rounds = split_rounds(display_order(events), reached_start=True)
+    return _compose([("", lines) for lines in map(round_lines, rounds) if lines], ())

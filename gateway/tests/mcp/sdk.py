@@ -18,7 +18,7 @@ from rc_gateway.mcp.grant_store import GrantRecord, TokenPair
 from rc_gateway.mcp.tokens import ACCESS_PREFIX, REFRESH_PREFIX, digest, new_secret
 from rc_gateway.state import GatewayState
 
-from ..conftest import ORIGIN
+from ..conftest import ORIGIN, PASSWORD
 
 
 @asynccontextmanager
@@ -64,6 +64,14 @@ async def mcp_client(app: FastAPI, token: str, mode: str = "legacy") -> AsyncIte
     transport = streamable_http_client(f"{ORIGIN}/mcp", http_client=http_client(app, token))
     async with Client(transport, mode=mode) as client:
         yield client
+
+
+async def signed_in(app: FastAPI) -> str:
+    """The token of the admin's own login, for what the web does."""
+    login = {"username": "admin", "password": PASSWORD}
+    async with http_client(app, "") as web:
+        answer = await web.post("/api/login", json=login, headers={"Origin": ORIGIN})
+    return str(answer.json()["token"])
 
 
 async def call(client: Client, name: str, **arguments: Any) -> Any:

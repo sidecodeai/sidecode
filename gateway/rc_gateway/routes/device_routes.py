@@ -93,6 +93,8 @@ async def remove_device(state: GatewayState, device_id: str, username: str) -> b
     await state.hub.forget_device_sessions(device_id, username)
     if state.board is not None:
         await state.board.forget_device(device_id)
+    if state.summaries is not None:
+        await state.summaries.forget_device(device_id)
     await state.hub.broadcast_user(username, {"type": "device.removed", "device_id": device_id})
     log.info("device revoked", device_id=device_id)
     return True

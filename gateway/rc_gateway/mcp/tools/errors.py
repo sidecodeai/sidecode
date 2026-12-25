@@ -5,10 +5,13 @@ from __future__ import annotations
 COMPUTER_NOT_FOUND = "That computer was not found."
 SESSION_NOT_FOUND = "That session was not found."
 REQUEST_NOT_FOUND = "That request was not found."
+PROJECT_NOT_FOUND = "No session works in that folder. list_sessions shows each session's folder."
 OFFLINE = "The computer is offline."
 TIMEOUT = "The computer did not answer in time."
 UNSUPPORTED = "This agent does not support that."
 CONSENT = "Reconnect SideCode to allow sending to coding agents."
+SUMMARIES_PLAN = "This account's plan does not include project summaries. Every other tool works."
+SUMMARIES_UNAVAILABLE = "This gateway cannot make project summaries right now."
 FAILED = "SideCode could not complete that request."
 
 

@@ -34,6 +34,7 @@ from .users import UserStore
 if TYPE_CHECKING:
     from .board.service import BoardService
     from .mcp.grant_store import GrantStore
+    from .summaries.service import SummaryService
 
 VERSION = __version__
 
@@ -61,6 +62,8 @@ class GatewayState:
     polisher: Polisher | None = None
     #: The task boards (A62), when this gateway keeps them; mounted by ``board.mount_board``.
     board: BoardService | None = None
+    #: The project summaries (A74), when this gateway makes them: ``summaries.mount_summaries``.
+    summaries: SummaryService | None = None
     apns: ApnsProvider | None = None
     #: Refused `/ws/device` upgrades, so an orphaned daemon is visible without flooding the log.
     device_rejects: RejectionLog = field(default_factory=RejectionLog)

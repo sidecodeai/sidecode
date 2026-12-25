@@ -350,6 +350,8 @@ class Hub:
         #: A71: told of every summary the gateway indexes, on the device's read loop, so they must
         #: only touch memory. The MCP connector's ``wait_for_session`` listens here.
         self.session_listeners: list[Callable[[IndexedSession], None]] = []
+        #: A74: told of every session that leaves the gateway, by its id, under the same rule.
+        self.session_drop_listeners: list[Callable[[str], None]] = []
         self.index = index
         self.device_store = device_store
         self.request_timeout = request_timeout
@@ -1912,6 +1914,8 @@ class Hub:
     async def _drop_session(self, device_id: str, session_id: str, owner: str) -> None:
         if self.board is not None:
             self.board.on_session_dropped(session_id)
+        for listener in self.session_drop_listeners:
+            listener(session_id)
         self._catchups.forget(session_id)
         self._buffers.pop(session_id, None)
         self._queues.pop(session_id, None)

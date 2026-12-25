@@ -35,6 +35,7 @@ SQLite files, each created 0600 in a directory created 0700, alongside the gener
 | `sessions.sqlite3` | the last known summary of every agent session, and the gateway's own `unseen` mark on it (A47) |
 | `push.sqlite3` | Web Push subscriptions, APNs tokens and the delivery journal, badge-only deliveries included |
 | `boards.sqlite3` | only on a gateway that keeps task boards (A62): one board per session an app opened with the account's `task_board` on, its items, the cursors and time of its last update, when it was last opened and its back-off, and one revision counter for all boards; never the conversation it was made from. A board is deleted with its session, its device or its account, when the account turns the board off, and after 30 days unopened unless an app is watching it |
+| `summaries.sqlite3` | only on a gateway that makes project summaries for connected apps (A74): one summary per open session a connected app asked about, with its cursors, when it was made and its back-off, never the conversation it was made from. A summary is deleted with its session (closed or archived as well as removed), its device or its account, 15 minutes after nothing holds its session any more or at the next start if that comes first, and at the start of a gateway that makes none |
 
 Schema changes are applied in place when a store opens: `rc_gateway/migrations.py` compares each
 table against the columns added since its first release and issues the missing `ALTER TABLE`
@@ -84,6 +85,7 @@ own client over an in-process transport.
 | `rc_gateway/mcp/` | the MCP connector (A71): the OAuth 2.1 authorization server on the gateway's accounts (discovery documents, client metadata documents and registration, the connection page's API, tokens), the Streamable HTTP MCP server at `/mcp` and its tools; `MCP_ENABLED=false` answers its paths with 404 |
 | `rc_gateway/signins.py` | signing an account out everywhere: its login sessions and its connected apps |
 | `rc_gateway/board/` | the task board (A62): `board.get` and `board.refresh`, the boards followed for seven days, the updates that read a session's history from its device and ask the operator's model, their pacing and policy, `boards.sqlite3`, and every account's board turned off when `BOARD_PROVIDER_NAME` changes (A65) (`docs/ARCHITECTURE.md` § "The task board") |
+| `rc_gateway/summaries/` | project summaries for connected apps (A74): which sessions a folder's project has, reading each one's history forwards from its cursor in parts, the summaries and overviews a model writes, whose the deployment's policy says, one piece of work per project that its callers share, the limits and `summaries.sqlite3`; its tool is `mcp/tools/projects.py` (`docs/ARCHITECTURE.md` § "Project summaries") |
 
 ## Docker
 

@@ -7,11 +7,12 @@ sends messages, answers your agents' questions, responds to their approval reque
 running turn. The work is still done by the coding agents on your computers, through SideCode,
 exactly as if you had done it from a SideCode app.
 
-A client you connect is a **connected app**. It is part of remote control: every account may
-connect one, nothing it does is billed or counted, and the gateway calls no AI model for it. The
-normative text is § 3.10, rule 25 and the M lines of § 8.1 in
-[protocol/PROTOCOL.md](../protocol/PROTOCOL.md) (amendment A71); where this guide and PROTOCOL.md
-disagree, PROTOCOL.md wins.
+A client you connect is a **connected app**. It is part of remote control: every account may connect
+one, nothing it does is billed or counted, and the gateway calls no AI model for it. The one
+exception is a tool that only a gateway set up for it offers: when an assistant asks for a
+[project summary](#project-summaries), an AI model reads your open sessions. The normative text is
+§ 3.10, rule 25 and the M lines of § 8.1 in [protocol/PROTOCOL.md](../protocol/PROTOCOL.md)
+(amendments A71 and A74); where this guide and PROTOCOL.md disagree, PROTOCOL.md wins.
 
 ## The address
 
@@ -138,11 +139,13 @@ The connector is on by default. What it needs:
   there. A client that runs on your machine, such as Claude Code, connects from that machine.
 - **The reverse proxy** forwards `/mcp`, `/oauth/`, `/.well-known/` and `/api/connect` like
   everything else (a proxy for the whole host does this already) and passes the original `Host`,
-  the `Authorization` header and `X-API-Key`. It needs no timeout of its own: the longest request,
-  `wait_for_session`, ends within 55 seconds, inside the usual 60-second read timeout.
+  the `Authorization` header and `X-API-Key`. It needs no timeout of its own: the longest requests,
+  `wait_for_session` and `get_project_summary`, end within 55 seconds, inside the usual 60-second
+  read timeout.
 
-Nothing else is configured: the connector adds no host name, no port and no keys. Its limits count
-against a connection or an account, never against an address at `/mcp` — 120 requests a minute
+Nothing else is needed: the connector adds no host name, no port and no keys. Only
+[project summaries](#project-summaries), which are optional, need a model. The connector's limits
+count against a connection or an account, never against an address at `/mcp` — 120 requests a minute
 and 4 at once per connection — because assistants call from a few shared cloud addresses, and a
 request without a usable token there always gets the sign-in answer (`401`), never a rate limit.
 Only the token endpoint's requests that prove no connection (an unknown code or refresh token),
@@ -162,6 +165,7 @@ revocations and registrations are limited by address, an IPv6 address by its /64
 | `respond_to_approval` | Answers an approval request with any option it offers, Always allow included, optionally with a message | Yes: may let the agent act |
 | `stop_session` | Stops the session's running turn | Yes |
 | `wait_for_session` | Waits up to 45 seconds (at most 50) for the turn to end or the session to need you, then returns what `get_session` returns for the last 10 items and whether anything changed | No |
+| `get_project_summary` | Where the project in a folder stands: an overview, and a short summary of each open session there, made from the whole conversations. Listed only on a gateway that makes [project summaries](#project-summaries) | No |
 
 Ids come from the list tools, and times are RFC 3339 in UTC. A computer, session or request of
 another account is "not found", like one that does not exist. A tool that fails says why in one
@@ -173,6 +177,95 @@ instructions. The computer refused: " and its message.
 
 Not offered through the connector: attachments, slash commands, archiving, device terminals,
 renaming, and MCP resources, prompts, tasks and elicitation.
+
+## Project summaries
+
+`get_session` shows an assistant the last messages of one session. When you ask it where a whole
+project stands, it needs something else: what moved, what was decided and what waits for you, over
+every session at work there. A gateway whose operator set up a model for it can give it that (A74):
+the model reads the conversations, the gateway keeps a short summary of each open session, and
+`get_project_summary` returns those with an overview of the project.
+
+**Setting them up** is the operator's part. In the root `.env`:
+
+```sh
+POLISH_BASE_URL=https://api.openai.com/v1   # the polish provider; dictation polish may stay unused
+POLISH_API_KEY=<key>
+SUMMARY_MODEL=gpt-4.1-mini
+```
+
+and `docker compose up -d`. The tool is then there for every account, like the others: there is
+nothing to turn on, and no app has to be connected again, though an assistant that was connected
+before may have to refresh its list of tools to see it.
+
+**What a project is.** A folder: the sessions that work in it or in a folder below it, on all your
+computers or, with `computer_id`, on one. The summaries are of the open sessions, those a SideCode
+app lists outside its Archive; the others are only counted.
+
+**What is sent.** When a connected app asks, and at no other time, the gateway reads the open
+sessions' conversations from your computers and sends them to the model's provider: your messages,
+the agents' replies and plans, the commands they ran and the names of the files they worked on (the
+tools' titles, as a timeline shows them) and how each ended, approvals, questions and errors. Tool
+input and output and an agent's thinking are never sent. The first time that is the whole
+conversation, from its start; after that it is the summary so far and what is new. The overview
+takes one more call, over the summaries and the sessions' titles and states. What comes of it goes
+to the app that asked, like everything a connected app reads.
+
+**What is kept, and when it goes.** The gateway keeps one summary per open session in
+`DATA_DIR/summaries.sqlite3`, not the messages, and the project's overview in memory only.
+
+| What happens | What goes |
+| --- | --- |
+| A session is closed, archived or deleted | Its summary, at once |
+| Only the session's terminal is gone, or its computer's client restarts | Its summary after 15 minutes, or when the gateway restarts before that, unless something holds the session again |
+| A computer is removed, or an account is deleted | The summaries of its sessions, at once |
+| The operator clears `SUMMARY_MODEL` or the polish provider, or turns the connector off | Every summary, at the next start |
+
+An overview goes with any session it holds something of.
+
+**Asking regularly.** An assistant that checks a project every few minutes is what this is made for.
+Each check reads only what is new, a check with nothing new costs no model call, and nothing runs in
+between: there is no timer. `status` says how far the answer goes:
+
+- `current`: everything the sessions had when the call looked is in it.
+- `updating`: new messages are still being read. This is the usual first answer for long
+  conversations: the call returns after `timeout_seconds` (45 by default, 0 to 50) with what is
+  there, the work goes on without it, and later calls get the rest. `read_percent` says how far each
+  session is. With `timeout_seconds` 0 a call never waits.
+- `behind`: something new was not read now. Each session says why (`reason`) and, where that is
+  known, when asking again helps (`retry_after_seconds`): `refreshed_recently`, it was read less
+  than a minute ago; `hourly_limit`, the account's calls of this hour are used up; `model_failed`;
+  `history_unavailable`, its computer did not give the conversation; `computer_offline`; and, only
+  where a deployment has a policy of its own on who may have summaries, `quota_exceeded`, the
+  account cannot use them for now. The overview says it too (`overview_reason`,
+  `overview_retry_after_seconds`), for the first three and the last.
+
+**Limits.** A session is read again, and an overview written again, at most once a minute, so asking
+more often than that brings nothing. An overview waits for sessions that are still being read, but 2
+minutes at most: a project whose sessions never rest has a new one about every one to three minutes,
+depending on how many they are and how fast the model answers. However many apps ask at once, each
+session is read once; the gateway reads 8 sessions at a time, at most 4 of one account, and makes 4
+model calls. An account causes at most 600 model calls an hour. That is ten a minute, one for each
+session that went on and one for each project's overview, which is enough for nine busy sessions of
+one project asked about once a minute; with more than that some fall `behind` with `hourly_limit`,
+and asking less often is the cure. After a failure the session, or the project's overview, is left
+alone for 1 minute, then 5, then 30. An answer covers the 30 newest open sessions of a project.
+PROTOCOL.md § 3.10 has every number.
+
+**What it costs the operator.** One model call for every 80,000 characters of new conversation
+(roughly 20,000 tokens of English, and up to about 100,000 of Chinese), and one for the overview
+when more than one session is summarized (with an interim one now and then while a project is read
+for the first time). A usual session takes one or two calls the first time and a very long one about
+thirty; after that, a check costs one small call for each session that went on and one for the
+overview. A fast, inexpensive model fits, but it needs a context window of 128,000 tokens or more
+and has to answer such a call within 90 seconds. The request sets no limit on the length of the
+answer, because a model that thinks spends its tokens on that first. The log has a line per refresh
+(`session summary`) and per overview (`project overview`) with the tokens the provider reported and
+how it ended, and never a text.
+
+**What it is worth.** A summary is made by AI from text that others wrote. It can be wrong or miss
+something, and it can repeat what an agent printed, secrets included, although the model is told not
+to. For a session's exact words there is `get_session`.
 
 ## Security
 
@@ -206,11 +299,12 @@ renaming, and MCP resources, prompts, tasks and elicitation.
   a limiter that fills up forgets its oldest entries instead of turning new callers away.
 - **What the gateway keeps and logs.** It keeps each connection (the assistant's name, its host,
   when it was connected and last used, and an access token's expiry) and the SHA-256 hashes of its
-  tokens until it is disconnected, expires or the account is deleted. A client that registers itself is
-  stored nowhere: its client id carries what the gateway needs, signed. For each tool call the
+  tokens until it is disconnected, expires or the account is deleted. A client that registers itself
+  is stored nowhere: its client id carries what the gateway needs, signed. For each tool call the
   gateway logs the tool, the connection, the account, the outcome and how long it took — never
-  what was sent or returned. Signed-in access lasts an hour and renews with a refresh token that
-  lasts 30 days and changes at each use; one used twice ends the connection.
+  what was sent or returned. What it keeps and logs for project summaries is in their section above.
+  Signed-in access lasts an hour and renews with a refresh token that lasts 30 days and changes at
+  each use; one used twice ends the connection.
 - **Isolation.** The connector's tokens work only at `/mcp`: they cannot sign in to the web app or
   any other API, and the apps' and computers' tokens do not work at `/mcp`. A connection never
   carries an administrator's powers.

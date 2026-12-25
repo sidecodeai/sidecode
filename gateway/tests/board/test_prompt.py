@@ -6,7 +6,7 @@ import json
 
 from rc_gateway.board.limits import ITEM_TEXT_CHARS, NEW_ITEMS_MAX, OUTPUT_ENTRIES_MAX
 from rc_gateway.board.merge import Item
-from rc_gateway.board.prompt import SYSTEM, Answer, messages, parse
+from rc_gateway.board.prompt import SYSTEM, Answer, json_object, messages, parse
 from rc_gateway.board.window import render, select
 
 from .fakes import person, reply
@@ -87,6 +87,13 @@ def test_an_answer_is_read_through_fences_and_prose() -> None:
     )
     assert parse(raw, []) == Answer({}, (("todo", "Fix it"),))
     assert parse('{"items": []}', [item(1)]) == Answer({}, ())
+
+
+def test_the_object_in_an_answer_is_found_or_there_is_none() -> None:
+    for raw in ('{"text": "x"}', '```json\n{"text": "x"}\n```', 'Here: {"text": "x"} Done.'):
+        assert json_object(raw) == {"text": "x"}, raw
+    for raw in ("", "no", "[1]", '"text"', "{", "{not json}"):
+        assert json_object(raw) is None, raw
 
 
 def test_an_answer_that_is_not_a_board_is_refused_whole() -> None:

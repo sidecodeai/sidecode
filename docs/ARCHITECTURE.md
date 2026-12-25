@@ -7,7 +7,7 @@ do. `protocol/PROTOCOL.md` is the normative contract; this document explains the
 
 | Component | Runs on | Owns |
 | --- | --- | --- |
-| `rc_gateway` | Your VPS, in Docker | Authentication, device enrollment, routing between apps and devices, the session index, a bounded replay buffer, the speech-to-text proxy, dictation polish, push, the MCP connector and its OAuth server (A71), and serving the web app and the installer |
+| `rc_gateway` | Your VPS, in Docker | Authentication, device enrollment, routing between apps and devices, the session index, a bounded replay buffer, the speech-to-text proxy, dictation polish, push, the MCP connector and its OAuth server (A71), the project summaries for connected apps (A74), and serving the web app and the installer |
 | `rc-client` | Every developer machine | Agent discovery, session lifecycle, the Claude, Codex, Grok Build and pi adapters, terminal-session mirroring and attaching, the full event history, and the local `seq` counter |
 | `web` | A browser | The four screens, live rendering of the block timeline, voice capture, Web Push |
 | SideCode apps | iPhone, Android, Mac, Windows | Distributed separately, not in this repository. The same screens natively, speaking the same `WS /ws/app` and `/api` surface as the web app to any gateway, the official one or yours; on-device or gateway dictation; their own notifications (§ "Push") |
@@ -21,7 +21,9 @@ and the MCP connector's `/mcp`, `/oauth/*` and discovery documents for connected
 **Device to app.** The daemon assigns a `seq` to every session event, writes it to its own SQLite
 history, and pushes it to the gateway as `session.event`. The gateway appends it to that session's
 replay buffer, stamps `device_id` (amendment A5), and fans it out to the app connections subscribed
-to that session. Nothing is stored beyond the buffer and the latest session summary.
+to that session. Nothing of the event is stored beyond the buffer and the session's latest summary
+object. (Two features keep something made from conversations: the task board, once the person has
+turned it on, and the project summaries a connected app asks for, both below.)
 
 **App to device.** An app sends a request such as `session.send` on `/ws/app`. The gateway resolves
 the owning device, adds `device_id` when the request is addressed by `session_id`, stamps an opaque
@@ -691,10 +693,11 @@ sense with the screen in front of the speaker — "the green blinking thing" for
 status dot. Sent as-is it makes the agent guess. So the gateway can hold one more key of the
 operator's (A29): `POLISH_BASE_URL` and `POLISH_API_KEY` name an OpenAI-compatible provider, and
 with them set the gateway serves that provider's models at `GET /api/polish/models` and polishes a
-dictation at `POST /api/polish`. Apart from the voice assistant and the task board below, this is
-the only language model the gateway calls, it does so only when an app asks, and the request is the app's own words:
-the dictated text, the model and strength the user chose in Settings, a language hint, and up to
-twenty of the conversation's most recent user and assistant messages exactly as the app shows them.
+dictation at `POST /api/polish`. Apart from the voice assistant, the task board and the project
+summaries below, this is the only language model the gateway calls, it does so only when an app
+asks, and the request is the app's own words: the dictated text, the model and strength the user
+chose in Settings, a language hint, and up to twenty of the conversation's most recent user and
+assistant messages exactly as the app shows them.
 The gateway never reads a device's history for this, stores nothing from the call, and hands the
 answer back to the app alone — it is a draft in the composer, and sending it is still the person's
 action.
@@ -828,6 +831,75 @@ session content, and its log line per tool call holds the tool, the grant, the a
 and the time taken. Agent-written text goes back to the client marked untrusted, as the voice
 assistant marks it for its model, because a client that follows instructions found in a session
 could act on them.
+
+## Project summaries
+
+A connected app that is asked where a project stands had `get_session`, the last items of one
+session at a time. A project's summary (A74, PROTOCOL 3.10) is made from the whole conversations of
+the project's open sessions instead, by a language model. It lives in
+`gateway/rc_gateway/summaries/`, with its tool in `mcp/tools/projects.py`; `rc-client`, the apps
+and both sockets did not change.
+
+*What starts it.* A call to `get_project_summary` and nothing else: there is no timer, and a session
+event only ever takes a summary away. A project has one piece of work at a time (`runs.py`). It
+starts the refreshes that are due, waits for those there are at that moment, for two minutes at
+most, and then writes the overview of the summaries it has. Calls join it, each for as long as it
+can wait, and it goes on without them. What a later call starts is left to the next piece of work,
+so sessions that never rest cannot hold an overview back, and neither can one very long
+conversation. A refresh belongs to its session, not to the project: calls for a folder and for the
+folder above it share it, and it goes on by itself, for 15 minutes from when it was asked for.
+
+*Who may, on whose model.* A policy the service is given, by the task board's own interface
+(`board/policy.py`): a self-hosted gateway's `OperatorPolicy` makes summaries for every account on
+the operator's polish provider with `SUMMARY_MODEL`. A deployment that passes a policy of its own
+may refuse an account with one of the board's four reasons. The policy is asked when a call comes
+in, from what the gateway holds itself, and again before a refresh reads its first page and before
+an overview's call: one question at a time for an account, whose answer goes to all the work that
+came meanwhile. A refusal is that tool's error; every other tool answers as before.
+`quota_exceeded`, the account cannot use them for now, is neither an error nor a failure: nothing is
+added to the back-off, what was read so far stays with its cursor, the summaries there are are
+returned, and for 60 seconds nothing of the account begins.
+
+*What a project is.* The protocol has no project, so it is a folder (`folders.py`): the account's
+sessions whose `cwd` is that folder or lies below it, compared by path parts, on one computer or on
+all. Its picture is of the sessions the apps list outside their Archive and, for 15 minutes more, of
+one that has a summary and that nothing holds any longer, because `control: none` also comes and
+goes while a computer's client restarts. Those minutes are counted in memory only, so a gateway that
+starts drops the summary of a session nothing holds. An entry (`book.py`) is one account's and one
+computer's: a session id that turns up under another is begun anew, whether or not the hub has said
+yet that it left.
+
+*Where the input comes from.* From the device, as for the task board and through the same reader
+(`board/history.py`), but forwards: the brief `session.history` from the summary's cursor on, and
+from the first event when there is none. `reader.py` cuts what it read into parts of whole events,
+at most 80,000 characters rendered by the board's `window.py`, so what the board never sends (tool
+input and output, thinking, notices) is not sent here either. `refresh.py` gives the model each part
+with the summary so far and stores the new summary with the part's cursor before it goes on, so a
+refresh that stops half-way, for a limit, a failure or a restart, continues there, with nothing left
+out and nothing read twice. `last_seq` also counts events a device never stores, so a row holds,
+beside the cursor, the `last_seq` its session had when its history was last read to the end; a
+session that is still there is not asked for.
+
+*What the model does.* One chat completion per part and one per overview, each with a fixed system
+message that names its input as data others wrote, and with no ceiling on the answer: a model that
+thinks would run into one before it said anything, so 90 seconds are the bound. The answers are read
+leniently and checked entry by entry (`prompt.py`, `summary.py`); one that is no JSON object changes
+nothing and counts as a failure, logged as `cut_off` when the provider ended it at its length. The
+overview (`overview.py`) is made of the summaries, the titles and the states, with labels in place
+of ids, and stands while those are the same; it is given no more than one part's 80,000 characters,
+for which the sessions that were quiet longest go without their progress and conclusions. A project
+with one summarized session takes that session's summary and no call. Until there is an overview of
+two or more sessions, one whose sessions take longer than a call can wait has an interim one made of
+the summaries there are.
+
+*Limits.* All in `limits.py`: a session is refreshed and an overview made at most once a minute;
+eight sessions are read at once in the process, at most four of them one account's, because each
+holds a part of its conversation while it waits for the model, and four model calls run at once (one
+of them kept for overviews, so that a caller never queues behind a long history); an account causes
+600 an hour, ten a minute; and failures back off for one, five and then thirty minutes, a session's
+and an overview's alike. A session or an overview that is held back is answered from the last one,
+with the reason and the time when asking again helps. The chat client, the hourly count, the
+back-off, the history reader and the rendering are the board's own, with other numbers.
 
 ## A terminal on a device
 
@@ -1021,17 +1093,18 @@ sessions delivered to that person's phone.
 
 | Where | What |
 | --- | --- |
-| Gateway `DATA_DIR` | `auth.sqlite3` (issued login sessions and the MCP connector's grants and token hashes, A71), `devices.sqlite3` (devices, pairing codes — both hashed — and, between a clean stop and the next start, the ids of the devices that were online and when, A56), `sessions.sqlite3` (the latest summary per session, with its `unseen` mark in a column of its own, A47), `push.sqlite3` (Web Push subscriptions, APNs tokens, a delivery journal), `users.sqlite3` (the accounts and their hashed passwords), `preferences.sqlite3` (one row of preferences per account, A35, A41), `boards.sqlite3` (one task board per session an app opened with the account's board on, A62), `session_secret` and `vapid_private.pem`. The databases and both secrets are created at 0600 |
-| Gateway memory | Live connections, the per-session replay buffer, and a cache in front of the login-session store that also holds the event which closes a socket the moment its session is signed out |
+| Gateway `DATA_DIR` | `auth.sqlite3` (issued login sessions and the MCP connector's grants and token hashes, A71), `devices.sqlite3` (devices, pairing codes — both hashed — and, between a clean stop and the next start, the ids of the devices that were online and when, A56), `sessions.sqlite3` (the latest summary per session, with its `unseen` mark in a column of its own, A47), `push.sqlite3` (Web Push subscriptions, APNs tokens, a delivery journal), `users.sqlite3` (the accounts and their hashed passwords), `preferences.sqlite3` (one row of preferences per account, A35, A41), `boards.sqlite3` (one task board per session an app opened with the account's board on, A62), `summaries.sqlite3` (on a gateway that makes project summaries, one per open session a connected app asked about, A74), `session_secret` and `vapid_private.pem`. The databases and both secrets are created at 0600 |
+| Gateway memory | Live connections, the per-session replay buffer, the overviews of projects (A74), and a cache in front of the login-session store that also holds the event which closes a socket the moment its session is signed out |
 | Device `~/.rc-client` | `config.toml` at 0600 (gateway origin, device id, device token, name), `state/rc-client.sqlite3` (sessions, events, a key-value table, and request ids for `session.send` idempotency), `state/attachments/`, `state/channel.sock` and `state/claude-mcp.json` for the attachment, `state/daemon.lock` (the single-instance lock), `bin/claude` when the shim is installed, `logs/` |
 | Browser | The session cookie, plus whatever the service worker caches of the built app |
 
 Schema changes on the gateway are additive only: `CREATE TABLE IF NOT EXISTS` cannot add a column to
-a database that already exists, so each of the seven stores declares the columns it has gained since
+a database that already exists, so each of the eight stores declares the columns it has gained since
 its first release and applies the missing ones every time it opens the file. An existing `DATA_DIR`
 is migrated in place, which is what makes an image update over a live volume safe. A new store is
-the other additive move: `preferences.sqlite3`, and later `boards.sqlite3`, appeared beside the rest
-on the first start after the upgrade, with no migration to run. Nothing is dropped or renamed.
+the other additive move: `preferences.sqlite3`, and later `boards.sqlite3` and `summaries.sqlite3`,
+appeared beside the rest on the first start after the upgrade or with their feature turned on, with
+no migration to run. Nothing is dropped or renamed.
 
 A login session is a row rather than a process-local entry, so a token issued before a restart is
 still valid afterwards: the first request that presents it misses the memory cache, finds the row,
@@ -1080,7 +1153,7 @@ deliberately absent: a device is one person's machine.
 
 ## The contract
 
-`protocol/PROTOCOL.md` is normative. Its amendments (A1…A72, dated at the end of it) are all part of
+`protocol/PROTOCOL.md` is normative. Its amendments (A1…A74, dated at the end of it) are all part of
 the frozen contract; the first eleven, which shaped the architecture above, are:
 
 | Amendment | Ruling |
