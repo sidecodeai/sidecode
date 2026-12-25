@@ -6,13 +6,15 @@
  * does — moves nothing. An effect that depended on `onClose` would be torn down
  * and set up again by each of those renders, giving focus back to the opener and
  * then to the first field in the middle of what the person is typing, and ending
- * an input method's composition, in every dialog.
+ * an input method's composition, in every dialog. Tab does not leave the one on
+ * top (`keepTabIn.ts`).
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConfirmDialog, Drawer, Modal } from '../src/components/Modal';
+import { Menu } from '../src/components/Popover';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -186,5 +188,250 @@ describe('several overlays', () => {
     );
     await userEvent.keyboard('{Escape}');
     expect(outer).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Tab in a dialog', () => {
+  const nothing = (): void => undefined;
+  const button = (name: string): HTMLElement => screen.getByRole('button', { name });
+
+  /** What has the focus, by name, and again after each of so many presses. */
+  async function walk(times: number, shift = false): Promise<string[]> {
+    const name = (): string => {
+      const el = document.activeElement;
+      return el?.getAttribute('aria-label') ?? (el === document.body ? 'nothing' : (el?.textContent ?? ''));
+    };
+    const trail = [name()];
+    for (let i = 0; i < times; i += 1) {
+      await userEvent.tab({ shift });
+      trail.push(name());
+    }
+    return trail;
+  }
+
+  /** A page with a control on either side of where the dialog is written. */
+  const page = (dialog: ReactNode) => (
+    <>
+      <button type="button">Before</button>
+      {dialog}
+      <button type="button">After</button>
+    </>
+  );
+
+  const form = (busy = false) => (
+    <Modal
+      open
+      onClose={nothing}
+      title="Dialog"
+      footer={
+        <>
+          <button type="button" disabled={busy}>
+            Cancel
+          </button>
+          <button type="button" disabled={busy}>
+            Save
+          </button>
+        </>
+      }
+    >
+      <input aria-label="Field" disabled={busy} />
+    </Modal>
+  );
+
+  it('goes round in it: from the last control on to the first, and from the first back to the last', async () => {
+    render(page(form()));
+
+    expect(await walk(4)).toEqual(['Field', 'Cancel', 'Save', 'Field', 'Cancel']);
+    expect(await walk(4, true)).toEqual(['Cancel', 'Field', 'Save', 'Cancel', 'Field']);
+  });
+
+  it('passes over what the keyboard does not stop at, at either end', async () => {
+    render(
+      <Modal
+        open
+        onClose={nothing}
+        title="Dialog"
+        footer={
+          <button type="button" disabled>
+            Save
+          </button>
+        }
+      >
+        <button type="button" tabIndex={-1}>
+          Not a stop
+        </button>
+        <input aria-label="Field" />
+        <button type="button">Browse</button>
+      </Modal>,
+    );
+    field().focus();
+
+    expect(await walk(3)).toEqual(['Field', 'Browse', 'Field', 'Browse']);
+    expect(await walk(3, true)).toEqual(['Browse', 'Field', 'Browse', 'Field']);
+  });
+
+  it('selects what is in the field it comes round to, as it does in any other', async () => {
+    render(form());
+    await userEvent.type(field(), 'abcdef');
+
+    await walk(3);
+    expect(field()).toHaveFocus();
+    expect([field().selectionStart, field().selectionEnd]).toEqual([0, 6]);
+  });
+
+  describe('whose text scrolls', () => {
+    /** The text as a browser has it: a box that scrolls takes the focus, and its `tabIndex` is -1. */
+    function scrolling(): HTMLElement {
+      const text = screen.getByText('A great deal of text').parentElement as HTMLElement;
+      text.style.overflow = 'auto';
+      text.focus = () => {
+        text.tabIndex = -1;
+        HTMLElement.prototype.focus.call(text);
+        text.removeAttribute('tabindex');
+      };
+      return text;
+    }
+
+    const terms = (link?: ReactNode) => (
+      <Modal open onClose={nothing} title="Terms" footer={<button type="button">Agree</button>}>
+        <p>A great deal of text</p>
+        {link}
+      </Modal>
+    );
+
+    it('stops at the text itself, which the arrow keys scroll from there', async () => {
+      render(terms());
+      const text = scrolling();
+      expect(button('Agree')).toHaveFocus();
+
+      await userEvent.tab();
+      expect(text).toHaveFocus();
+    });
+
+    it('stops at what is in the text, if anything, from where the arrow keys scroll it as well', async () => {
+      render(terms(<a href="/privacy">Policy</a>));
+      scrolling();
+
+      await userEvent.tab();
+      expect(screen.getByRole('link', { name: 'Policy' })).toHaveFocus();
+    });
+  });
+
+  it('stays on the dialog while nothing in it can be pressed, and goes on when something can', async () => {
+    const { rerender } = render(page(form()));
+    const dialog = screen.getByRole('dialog', { name: 'Dialog' });
+    // A browser takes the focus from what is disabled under it, and jsdom does not.
+    field().blur();
+    rerender(page(form(true)));
+
+    for (const shift of [false, false, true, true]) {
+      await userEvent.tab({ shift });
+      expect(dialog).toHaveFocus();
+    }
+
+    rerender(page(form()));
+    await userEvent.tab();
+    expect(field()).toHaveFocus();
+    // Nor is it a place for the focus any longer, which a press on its text would give it.
+    expect(dialog).not.toHaveAttribute('tabindex');
+  });
+
+  it('is in the dialog from the start, though nothing in it can be pressed yet', () => {
+    render(page(form(true)));
+
+    expect(screen.getByRole('dialog', { name: 'Dialog' })).toHaveFocus();
+  });
+
+  it('stays in the dialog on top, and in the one under it once that has closed', async () => {
+    function Page() {
+      const [asking, setAsking] = useState(false);
+      return page(
+        <Modal open onClose={nothing} title="Under" footer={<button type="button">Done</button>}>
+          <button type="button" onClick={() => setAsking(true)}>
+            Ask
+          </button>
+          <ConfirmDialog
+            open={asking}
+            title="Top"
+            body="Really?"
+            confirmLabel="Yes"
+            onConfirm={nothing}
+            onClose={() => setAsking(false)}
+          />
+        </Modal>,
+      );
+    }
+    render(<Page />);
+    await userEvent.click(button('Ask'));
+
+    expect(await walk(3)).toEqual(['Cancel', 'Yes', 'Cancel', 'Yes']);
+    expect(await walk(3, true)).toEqual(['Yes', 'Cancel', 'Yes', 'Cancel']);
+
+    await userEvent.keyboard('{Escape}');
+    expect(await walk(3)).toEqual(['Ask', 'Done', 'Ask', 'Done']);
+    expect(await walk(3, true)).toEqual(['Done', 'Ask', 'Done', 'Ask']);
+  });
+
+  it('goes on into a list that is open over the dialog, and back out of it', async () => {
+    render(
+      <Modal open onClose={nothing} title="Dialog" footer={<button type="button">Done</button>}>
+        <Menu
+          label="One"
+          ariaLabel="Choice"
+          value="one"
+          options={[
+            { id: 'one', label: 'One' },
+            { id: 'two', label: 'Two' },
+          ]}
+          onSelect={nothing}
+        />
+      </Modal>,
+    );
+    const trigger = button('Choice, One');
+    await userEvent.keyboard('{Enter}');
+
+    expect(await walk(3)).toEqual(['Choice, One', 'Done', 'One', 'Two']);
+    expect(await walk(3, true)).toEqual(['Two', 'One', 'Done', 'Choice, One']);
+
+    await userEvent.keyboard('{Escape}');
+    expect(trigger).toHaveFocus();
+    expect(await walk(2)).toEqual(['Choice, One', 'Done', 'Choice, One']);
+  });
+
+  it('comes into the dialog from the browser’s own bar, though the page behind is first', async () => {
+    render(page(form()));
+    field().blur();
+
+    // The first stop of the page is Before.
+    await userEvent.tab();
+    expect(field()).toHaveFocus();
+  });
+
+  it('comes back into the dialog from where a script has put the focus, which is let go', async () => {
+    render(page(form()));
+
+    button('Before').focus();
+    expect(button('Before')).toHaveFocus();
+    await userEvent.tab();
+    expect(field()).toHaveFocus();
+  });
+
+  it('is told to nobody: beside the dialog there is nothing for a screen reader', () => {
+    render(form());
+    const dialog = screen.getByRole('dialog');
+    const beside = [...(dialog.parentElement as HTMLElement).children].filter((el) => el !== dialog);
+
+    expect(beside).toHaveLength(2);
+    for (const el of beside) {
+      expect(el).toHaveAttribute('aria-hidden', 'true');
+      expect(el).toBeEmptyDOMElement();
+    }
+  });
+
+  it('is the page’s again once the dialog has closed', async () => {
+    const { rerender } = render(page(form()));
+    rerender(page(null));
+
+    expect(await walk(3)).toEqual(['nothing', 'Before', 'After', 'nothing']);
   });
 });

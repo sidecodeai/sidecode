@@ -1052,6 +1052,12 @@ Nothing of this reaches the gateway.
   it there itself: the Add device modal moves it to the one-liner's Copy when a code arrives, a new
   one included. `tests/Modal.test.tsx` holds the effect and `tests/AddDeviceModal.test.tsx` the
   dialog.
+- **Tab stays in a dialog** (`src/components/keepTabIn.ts`, from the same effect). The browser would
+  go on from its last control to its own bar, and back from its first to the page behind. An unseen
+  stop on either side of the panel passes the focus on to the panel's other end. In between the
+  order is the browser's, so a long text has its turn, for the arrow keys. A list opened in the
+  dialog comes after its last control, the dialog has the focus itself while nothing in it can be
+  pressed, and Tab from the browser's bar comes into the dialog. `tests/Modal.test.tsx` holds it.
 - **Escape closes the top overlay alone.** Dialogs, drawers and popovers share one stack
   (`useEscapeLayer`, `src/components/escapeLayer.ts`), so Escape in a list open in the New session
   drawer closes the list, gives focus back to its trigger and keeps the drawer and what was chosen

@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { cx } from '../lib/cx';
 import { strings } from '../strings';
 import { useEscapeLayer } from './escapeLayer';
+import { keepTabIn } from './keepTabIn';
 import './overlay.css';
 
 interface Props {
@@ -103,15 +104,18 @@ function useOverlay(
   useEscapeLayer(open, onClose);
 
   useEffect(() => {
-    if (!open) return;
+    const panel = panelRef.current;
+    if (!open || !panel) return;
     const previous = document.activeElement as HTMLElement | null;
-    const focusable = panelRef.current?.querySelector<HTMLElement>(
+    const focusable = panel.querySelector<HTMLElement>(
       'input, textarea, select, button:not([disabled]), [tabindex]:not([tabindex="-1"])',
     );
     focusable?.focus();
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const letTabOut = keepTabIn(panel);
     return () => {
+      letTabOut();
       document.body.style.overflow = overflow;
       previous?.focus?.();
     };
