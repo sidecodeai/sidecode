@@ -219,6 +219,7 @@ to the app that asked, like everything a connected app reads.
 | A session is closed, archived or deleted | Its summary, at once |
 | Only the session's terminal is gone, or its computer's client restarts | Its summary after 15 minutes, or when the gateway restarts before that, unless something holds the session again |
 | A computer is removed, or an account is deleted | The summaries of its sessions, at once |
+| An account is disabled | Nothing: what is being made for it ends, and is taken up again once a call comes after it was enabled |
 | The operator clears `SUMMARY_MODEL` or the polish provider, or turns the connector off | Every summary, at the next start |
 
 An overview goes with any session it holds something of.
@@ -244,13 +245,13 @@ between: there is no timer. `status` says how far the answer goes:
 more often than that brings nothing. An overview waits for sessions that are still being read, but 2
 minutes at most: a project whose sessions never rest has a new one about every one to three minutes,
 depending on how many they are and how fast the model answers. However many apps ask at once, each
-session is read once; the gateway reads 8 sessions at a time, at most 4 of one account, and makes 4
-model calls. An account causes at most 600 model calls an hour. That is ten a minute, one for each
-session that went on and one for each project's overview, which is enough for nine busy sessions of
-one project asked about once a minute; with more than that some fall `behind` with `hourly_limit`,
-and asking less often is the cure. After a failure the session, or the project's overview, is left
-alone for 1 minute, then 5, then 30. An answer covers the 30 newest open sessions of a project.
-PROTOCOL.md § 3.10 has every number.
+session is read once, and projects that hold the same sessions share one overview; the gateway reads
+8 sessions at a time, at most 4 of one account, and makes 4 model calls. An account causes at most
+600 model calls an hour. That is ten a minute, one for each session that went on and one for each
+project's overview, which is enough for nine busy sessions of one project asked about once a minute;
+with more than that some fall `behind` with `hourly_limit`, and asking less often is the cure. After
+a failure the session, or the project's overview, is left alone for 1 minute, then 5, then 30. An
+answer covers the 30 newest open sessions of a project. PROTOCOL.md § 3.10 has every number.
 
 **What it costs the operator.** One model call for every 80,000 characters of new conversation
 (roughly 20,000 tokens of English, and up to about 100,000 of Chinese), and one for the overview

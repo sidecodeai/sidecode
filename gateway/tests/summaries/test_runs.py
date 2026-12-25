@@ -338,6 +338,19 @@ async def test_an_account_over_its_hour_gets_what_there_is_and_when_to_ask_again
     assert row["untrusted"]["summary"] == f"summary {len(rig.model.session_calls)}"
 
 
+async def test_whoever_has_a_deleted_accounts_name_next_has_a_whole_hour(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(model_calls, "HOURLY_CALLS_PER_ACCOUNT", 1)
+    rig = await talking_rig(tmp_path, "/work/shop")
+    assert (await done(rig.ask("/work/shop")))["status"] == "current"
+    await rig.advance(SESSION_INTERVAL_SECONDS)
+    rig.say("more")
+    assert row_of(await done(rig.ask("/work/shop")))["reason"] == "hourly_limit"
+    await rig.service.forget_account(OWNER)
+    assert (await done(rig.ask("/work/shop")))["status"] == "current"
+
+
 async def test_ten_calls_a_minute_never_use_up_the_hour(tmp_path: Path) -> None:
     """Nine sessions that go on and their overview, asked about once a minute."""
     names = [f"session-{number}" for number in range(9)]

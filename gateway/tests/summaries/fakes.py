@@ -459,6 +459,13 @@ async def talking_rig(tmp_path: Path, *folders: str) -> Rig:
     return rig
 
 
+def tell_three_parts(rig: Rig, session_id: str = SESSION) -> None:
+    """A session of 60 messages, which take three model calls: "word 40 " is in the second."""
+    rig.open(session_id)
+    messages = [person(seq, f"word {seq} " + "x" * 4000) for seq in range(1, 61)]
+    rig.add(*messages, session_id=session_id)
+
+
 async def settle() -> None:
     """Let what is under way run until it waits.
 

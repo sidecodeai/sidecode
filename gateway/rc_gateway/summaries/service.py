@@ -121,7 +121,7 @@ class SummaryService:
             if not run.finished:
                 return False
             sessions = [session for session in sessions if self._book.entry_of(session)]
-            if self._around.now_ms() >= until:
+            if run.ended or self._around.now_ms() >= until:
                 break
         return True
 
@@ -165,7 +165,7 @@ class SummaryService:
         held = self._overviews.held(project)
         return None if held is None else self._told(held)
 
-    # ---- what takes summaries away ----
+    # ---- what ends the work, and what takes summaries away ----
 
     def on_session(self, indexed: IndexedSession) -> None:
         """The hub's hook: a session changed. Memory only."""
@@ -184,9 +184,15 @@ class SummaryService:
         """The hub's hook: a session left the gateway. Memory only."""
         self._forget(session_id)
 
+    def end_account(self, username: str) -> None:
+        """End what is under way for an account that was disabled. Nothing that is kept goes, so a
+        call goes on from there once the account is enabled again."""
+        self._runs.end_account(username)
+        self._refresher.end_account(username)
+
     async def forget_account(self, username: str) -> None:
         """A deleted account takes every summary with it."""
-        self._runs.end_account(username)
+        self.end_account(username)
         self._overviews.forget_account(username)
         for entry in self._book:
             if entry.username == username:

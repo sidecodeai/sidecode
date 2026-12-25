@@ -217,8 +217,12 @@ async def patch_registration(
 
 
 async def _lock_out(state: GatewayState, username: str) -> None:
-    """Disabling takes effect now: every token is revoked and every device socket closes (§3.9)."""
+    """Disabling takes effect now: every token is revoked, the project summaries being made end and
+    every device socket closes (§3.9)."""
     await revoke_sign_ins(state, username)
+    # Closing the computers would not do: what was read of a session already goes on to the model.
+    if state.summaries is not None:
+        state.summaries.end_account(username)
     for record in await state.devices.list_for_user(username):
         await state.hub.disconnect_device(
             record.device_id, reason="account disabled", code=CLOSE_FORBIDDEN

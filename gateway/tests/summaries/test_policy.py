@@ -20,8 +20,8 @@ from rc_gateway.board.policy import (
 )
 from rc_gateway.mcp.tools.errors import ToolFailure
 from rc_gateway.summaries import calls
+from rc_gateway.summaries.limits import REFRESHES_PER_ACCOUNT
 
-from ..board.fakes import person
 from .fakes import (
     FOLDER,
     OWNER,
@@ -36,6 +36,7 @@ from .fakes import (
     settle,
     summary_answer,
     talking_rig,
+    tell_three_parts,
     text_of,
     until,
 )
@@ -59,13 +60,6 @@ async def refusal(rig: Rig, folder: str = FOLDER) -> str:
 def over(*parts: str) -> list[Any]:
     """A script that answers for ``parts`` and is then refused over the account's allowance."""
     return [*map(summary_answer, parts), BoardRefusal(QUOTA_EXCEEDED)]
-
-
-def tell_three_parts(rig: Rig, session_id: str = SESSION) -> None:
-    """A session of 60 messages, which take three model calls."""
-    rig.open(session_id)
-    messages = [person(seq, f"word {seq} " + "x" * 4000) for seq in range(1, 61)]
-    rig.add(*messages, session_id=session_id)
 
 
 async def asked(rig: Rig) -> asyncio.Task[Any]:
@@ -187,6 +181,19 @@ async def test_it_is_no_failure_and_is_tried_again_after_a_minute(tmp_path: Path
     await rig.advance(1)
     assert (await done(rig.ask()))["status"] == "current"
     assert rig.policy.admits == [OWNER, OWNER]
+
+
+async def test_it_answers_for_a_session_that_waited_for_its_turn_meanwhile(
+    tmp_path: Path,
+) -> None:
+    rig = await make_rig(tmp_path)
+    for number in range(REFRESHES_PER_ACCOUNT + 1):
+        rig.open(f"session-{number}")
+        rig.say("a question", session_id=f"session-{number}")
+    rig.policy.refusals = [BoardRefusal(QUOTA_EXCEEDED)]
+    result = await done(rig.ask())
+    assert {row["reason"] for row in result["sessions"]} == {"quota_exceeded"}
+    assert (rig.policy.admits, rig.host.asks) == ([OWNER], [])
 
 
 async def test_what_was_read_before_it_ran_out_is_kept_and_gone_on_with(tmp_path: Path) -> None:

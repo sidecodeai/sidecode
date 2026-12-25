@@ -33,6 +33,10 @@ class Refresh:
     def running(self) -> bool:
         return self.task is not None and not self.task.done()
 
+    def end(self) -> None:
+        if self.task is not None:
+            self.task.cancel()
+
 
 @dataclass(eq=False)
 class Tracked:

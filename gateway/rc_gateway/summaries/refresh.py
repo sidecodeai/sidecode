@@ -111,6 +111,13 @@ class Refresher:
         self._account_turns: dict[str, asyncio.Semaphore] = {}
         self._device_locks: dict[str, asyncio.Lock] = {}
 
+    def end_account(self, username: str) -> None:
+        """End the account's refreshes, those that wait for their turn included. What they kept
+        stays, and the next ones go on from there."""
+        for entry in self._book:
+            if entry.username == username and entry.refresh is not None:
+                entry.refresh.end()
+
     def forget_account(self, username: str) -> None:
         self._account_turns.pop(username, None)
 

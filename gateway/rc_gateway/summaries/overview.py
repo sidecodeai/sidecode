@@ -2,10 +2,11 @@
 
 An overview is kept in memory only, with what it was made of, and stands for as long as that is the
 same: the summaries, the titles and the states of the sessions. A project with one summarized
-session needs no call, since the session's own summary says where the project stands. When a session
-leaves, every overview that holds something of it goes at once, and one being written is begun
-again without it. A model that fails is asked less and less often, for each project on its own; an
-account whose policy refuses it has not failed.
+session needs no call, since the session's own summary says where the project stands. Projects that
+hold the same sessions share one, there already or being written. When a session leaves, every
+overview that holds something of it goes at once, and one being written is begun again without it. A
+model that fails is asked less and less often, for each project on its own; an account whose policy
+refuses it has not failed.
 
 Each call writes one log line, ``project overview``, with counts and never the folder, a title or
 the model's answer.
@@ -18,7 +19,7 @@ import hashlib
 import time
 from collections import OrderedDict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ..board.llm import ModelFailure
@@ -104,9 +105,13 @@ class _Call:
 
     username: str
     session_ids: frozenset[str]
+    #: What the overview will be made of, as ``Kept`` has it.
+    made_of: str
     task: asyncio.Task[_Answer]
     #: One of the sessions left, so whatever comes back is not to be kept.
     void: bool = False
+    #: Set when nothing more comes of it: its overview is kept by then, if there is one.
+    over: asyncio.Event = field(default_factory=asyncio.Event)
 
     def drop(self) -> None:
         self.void = True
@@ -254,14 +259,26 @@ class Overviews:
         self, project: Project, session_ids: Sequence[str], *, interim: bool
     ) -> None:
         """Ask the model, and once more whenever a session leaves meanwhile, for as long as an
-        overview may wait for its turn."""
+        overview may wait for its turn. One that another project is having written of the same is
+        waited for instead, and the model is asked here only when nothing came of it."""
         until = self._around.now_ms() + OVERVIEW_TURN_SECONDS * 1000
         again = True
         while again:
             sources = await self._read_sources(project.username, session_ids)
             if self.settle(project, sources):
                 return
-            again = await self._attempt(project, sources, until, interim)
+            same = self._being_written(project.username, _fingerprint(sources))
+            if same is None:
+                again = await self._attempt(project, sources, until, interim)
+            else:
+                await same.over.wait()
+
+    def _being_written(self, username: str, made_of: str) -> _Call | None:
+        """The call that writes an overview of just that, whichever project it is for."""
+        for call in self._under_way:
+            if call.username == username and call.made_of == made_of and not call.void:
+                return call
+        return None
 
     async def _read_sources(self, username: str, session_ids: Sequence[str]) -> list[Source]:
         found = [await self._around.sessions.get(session_id) for session_id in session_ids]
@@ -274,18 +291,17 @@ class Overviews:
         given left meanwhile, so that it has to be begun again."""
         task = asyncio.create_task(self._ask(project, sources, until, interim))
         given = frozenset(source.session_id for source in sources)
-        call = _Call(project.username, given, task)
+        call = _Call(project.username, given, _fingerprint(sources), task)
         self._under_way.add(call)
         try:
             await asyncio.wait({task})
+            if not call.void and not task.cancelled():
+                self._note(project, sources, task.result())
         finally:
             self._under_way.discard(call)
             task.cancel()
-        if call.void:
-            return True
-        if not task.cancelled():
-            self._note(project, sources, task.result())
-        return False
+            call.over.set()
+        return call.void
 
     def _note(self, project: Project, sources: Sequence[Source], answer: _Answer) -> None:
         """Keep the overview that came of a call, or count the failure."""

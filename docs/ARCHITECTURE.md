@@ -887,10 +887,11 @@ leniently and checked entry by entry (`prompt.py`, `summary.py`); one that is no
 nothing and counts as a failure, logged as `cut_off` when the provider ended it at its length. The
 overview (`overview.py`) is made of the summaries, the titles and the states, with labels in place
 of ids, and stands while those are the same; it is given no more than one part's 80,000 characters,
-for which the sessions that were quiet longest go without their progress and conclusions. A project
-with one summarized session takes that session's summary and no call. Until there is an overview of
-two or more sessions, one whose sessions take longer than a call can wait has an interim one made of
-the summaries there are.
+for which the sessions that were quiet longest go without their progress and conclusions. Projects
+that hold the same sessions share one, a call under way included. A project with one summarized
+session takes that session's summary and no call. Until there is an overview of two or more
+sessions, one whose sessions take longer than a call can wait has an interim one made of the
+summaries there are.
 
 *Limits.* All in `limits.py`: a session is refreshed and an overview made at most once a minute;
 eight sessions are read at once in the process, at most four of them one account's, because each

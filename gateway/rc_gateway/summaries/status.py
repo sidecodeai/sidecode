@@ -25,7 +25,7 @@ HISTORY_UNAVAILABLE = "history_unavailable"
 # How a piece of work ended, for its log line, beside those reasons.
 #: Its time, or the account's hour, was over before the model could be asked.
 NOT_NOW = "not_now"
-#: What it was for left meanwhile, or the gateway stopped.
+#: What it was for left meanwhile, its account was disabled, or the gateway stopped.
 STOPPED = "stopped"
 #: The provider ended the model's answer at its length, and what there is of it is no use.
 CUT_OFF = "cut_off"
