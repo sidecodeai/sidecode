@@ -43,8 +43,9 @@ gateway as well as to the official one. An official hosted service is also avail
 ```
 
 Devices dial out only — nothing listens on them. Apps never reach a device directly. The gateway
-reads only the envelope fields it needs to route a frame and forwards the rest opaquely. The wire
-contract is [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md), and it is normative for every client.
+reads only the envelope fields it needs to route a frame and forwards the rest opaquely; what the
+optional features read is under [Security model](#security-model). The wire contract is
+[`protocol/PROTOCOL.md`](protocol/PROTOCOL.md), and it is normative for every client.
 
 Package, image and protocol names keep the project's original `remote-control` and `rc` prefixes
 (`rc-gateway`, `rc-client`, `~/.rc-client`, the `rc_session` cookie), so existing installations
@@ -243,11 +244,16 @@ not apply to them; project and local settings do. Change it with `[claude] setti
 - **The device dials out.** Nothing listens on a developer machine, so no inbound port, no SSH key
   and no tunnel is involved.
 - **Credentials stay where they belong.** The agents' model credentials never leave the device, and
-  the gateway cannot run an agent. The only model API keys it can hold are the operator's own, for
-  speech-to-text, dictation polish and the experimental voice assistant, and each is used for that
-  feature alone.
+  the gateway cannot run an agent. The only model API keys it can hold are the operator's own: one
+  for speech-to-text, one for dictation polish, the task board and project summaries, and one for
+  the experimental voice assistant, and each is used for that alone.
 - **The gateway forwards, it does not read.** It parses the routing envelope and the session
-  summaries it indexes; message text, tool input and tool output pass through opaquely.
+  summaries it indexes; message text, tool input and tool output pass through opaquely. What reads
+  more is what somebody turned on. A connected app ([docs/MCP.md](docs/MCP.md)) is given the
+  messages it asks for. Where the operator has set them up, the voice assistant, the task board and
+  project summaries read conversations and send what they need to the operator's model provider, and
+  dictation polish sends it the conversation's last messages with the dictated text. None of these
+  passes on a tool's output, though an agent's reply may quote some.
 - **Accounts are separate.** Every device, session, pairing code and notification belongs to one
   account, and a request naming another account's resource is answered as if it did not exist.
 - **Pairing codes are single use**, expire in ten minutes and are stored hashed. Device tokens are
