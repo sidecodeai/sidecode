@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from rc_gateway.board.llm import ModelFailure
 from rc_gateway.mcp.tools.errors import ToolFailure
 from rc_gateway.summaries.folders import Project, folder_of
 from rc_gateway.summaries.store import SummaryStore
@@ -34,6 +35,7 @@ from .fakes import (
     overviews,
     row_of,
     settle,
+    summary_answer,
     until,
     written,
 )
@@ -302,6 +304,30 @@ async def test_an_overview_is_begun_again_without_a_session_that_left_meanwhile(
     result = await done(call)
     assert (result["status"], result["untrusted"]["overview"]["text"]) == ("current", "overview 2")
     assert [row["id"] for row in result["sessions"]] == [THIRD, SECOND]
+
+
+@pytest.mark.parametrize("turns", range(13))
+async def test_an_overview_that_comes_in_as_a_session_leaves_is_not_kept(
+    tmp_path: Path, turns: int
+) -> None:
+    """The session leaves at one turn of the loop after another: before the model has answered,
+    before anybody has heard of the answer, and once the overview is there. The model fails at the
+    next one, which would have taken its place."""
+    rig = await make_rig(tmp_path)
+    rig.model.overview_script = [summary_answer("overview 1"), ModelFailure("busy")]
+    for session_id in (SESSION, SECOND, THIRD):
+        rig.open(session_id)
+        rig.say("a question", session_id=session_id)
+    rig.model.overview_gate = asyncio.Event()
+    call = rig.asking()
+    await until(lambda: len(rig.model.overview_calls) == 1)
+    rig.model.overview_gate.set()
+    for _ in range(turns):
+        await asyncio.sleep(0)
+    rig.change(THIRD, archived=True)
+    await done(call)
+    await settle()
+    assert [kept.session_ids for kept in overviews(rig) if THIRD in kept.session_ids] == []
 
 
 @pytest.mark.parametrize("end", [computer_removed, account_deleted], ids=named)

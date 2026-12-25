@@ -19,6 +19,7 @@ from .fakes import (
     OWNER,
     SECOND,
     SESSION,
+    THIRD,
     done,
     make_rig,
     outcomes,
@@ -107,3 +108,21 @@ async def test_another_accounts_work_goes_on(tmp_path: Path) -> None:
     assert (await done(bobs))["status"] == "current"
     await settle()
     assert (len(rig.model.session_calls), set(await rig.stored())) == (2, {SECOND})
+
+
+async def test_another_accounts_overview_is_written_to_the_end(tmp_path: Path) -> None:
+    rig = await talking_rig(tmp_path, FOLDER, FOLDER)
+    rig.computers.add("bobs", "bob", "bobs-mac")
+    rig.host.online.add("bobs")
+    for session_id in (THIRD, "another-of-bobs"):
+        rig.open(session_id, username="bob", device_id="bobs")
+        rig.say("a question", session_id=session_id)
+    rig.model.overview_gate = asyncio.Event()
+    mine, bobs = rig.asking(), rig.asking(username="bob")
+    await until(lambda: len(rig.model.overview_calls) == 2)
+    rig.service.end_account(OWNER)
+    assert text_of(await done(mine)) is None
+    rig.model.overview_gate.set()
+    result = await done(bobs)
+    assert (result["status"], text_of(result) is None) == ("current", False)
+    assert (len(rig.model.overview_calls), rig.model.active) == (2, 0)
