@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button } from '../../components/Button';
+import { FormError } from '../../components/Field';
 import { ApiError, api } from '../../lib/api';
 import { strings } from '../../strings';
 import { PairingSteps } from './PairingProgress';
@@ -48,16 +49,18 @@ export function PairPage() {
           <h1>{strings.pairing.claimTitle}</h1>
           <p className="hint">{strings.pairing.claimIntro}</p>
         </div>
-        <Button variant={connected ? 'primary' : 'default'} onClick={() => navigate('/devices')}>
+        <Button
+          variant={connected ? 'primary' : 'default'}
+          className={connected ? undefined : 'glass'}
+          onClick={() => navigate('/devices')}
+        >
           {connected ? strings.common.done : strings.common.cancel}
         </Button>
       </div>
 
-      <div className="card pair-claim">
+      <div className="pair-claim group-card glass-flat squircle">
         {error ? (
-          <p className="login-error" role="alert">
-            {error}
-          </p>
+          <FormError text={error} />
         ) : code === null ? (
           <p className="hint">{strings.pairing.claiming}</p>
         ) : (

@@ -1,0 +1,325 @@
+/*
+ * Code in the conversation: a card for a piece of code or a change
+ * (`blocks/CodeCard.tsx`), and a plain box for what a command was and printed
+ * (`blocks/OutputBox.tsx`).
+ */
+
+.code-card {
+  --r: var(--r-code);
+  --face: #f7f7f9;
+  --line-h: 21px;
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--face);
+  color: #2a2a2e;
+  font-size: 12.5px;
+}
+
+/* On the page itself a card needs an edge of its own. */
+.step-details > .code-card {
+  --face: #fafafb;
+  box-shadow: inset 0 0 0 0.5px rgba(10, 10, 28, 0.09);
+}
+
+.code-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 30px;
+  padding: 0 14px 0 10px;
+  box-shadow: inset 0 -0.5px 0 var(--hairline);
+  color: var(--text-verb);
+  line-height: 20px;
+  letter-spacing: 0.005em;
+}
+
+.code-card-head > .file-chip {
+  min-width: 0;
+}
+
+/* An empty file has a name and no lines. */
+.code-card-head:last-child {
+  box-shadow: none;
+}
+
+/*
+ * The file a change is to: its name, its folder among several, and whether it
+ * is new, goes or is moved. Nothing of it is cut off, since a request says it
+ * nowhere else: what there is no room for goes under the name, which stands
+ * 25 px in, behind its badge.
+ */
+.code-card-file {
+  --badge: 25px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--sp-2);
+  min-width: 0;
+  padding: 5px 0 5px var(--badge);
+  overflow-wrap: anywhere;
+}
+
+.code-card-file > .file-chip {
+  max-width: calc(100% + var(--badge));
+  margin-left: calc(-1 * var(--badge));
+  white-space: normal;
+}
+
+.code-card-file + .code-card-aside {
+  align-self: flex-start;
+  padding-block: 5px;
+}
+
+.code-card-place,
+.code-card-fate {
+  min-width: 0;
+  color: var(--text-extra);
+}
+
+/* With the space between them as far apart as the rest of the heading is. */
+.code-card-folder:not(:last-child) {
+  padding-right: 4px;
+}
+
+/* One word: Chinese would break it after any character. */
+.code-card-place > .code-card-fate {
+  white-space: nowrap;
+}
+
+.code-card-aside {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--text-extra);
+  font-variant-numeric: tabular-nums;
+}
+
+.code-card:not(.diff) .copy-btn {
+  margin-right: -8px;
+}
+
+.code-card > pre {
+  margin: 0;
+  padding: 6px 0;
+  overflow-x: auto;
+  font-size: inherit;
+  line-height: var(--line-h);
+  letter-spacing: -0.01em;
+  tab-size: 4;
+}
+
+/* The code of a reply comes with the highlighter's own block around it. */
+.code-card > pre > code {
+  display: block;
+  width: fit-content;
+  min-width: 100%;
+  padding: 2px 14px;
+  background: none;
+  color: inherit;
+}
+
+/*
+ * Held at its first lines, which fade out under the button that brings the
+ * rest. The lines are cut in the middle of one, so there is no mistaking the
+ * last of them for the end.
+ */
+.code-card.held > pre {
+  max-height: calc(var(--line-h) * 14.5 + 6px);
+  overflow-y: hidden;
+}
+
+.code-card.held > .code-card-more::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 40px;
+  background: linear-gradient(color-mix(in srgb, var(--face) 0%, transparent), var(--face));
+  pointer-events: none;
+}
+
+.code-card-more {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 32px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-verb);
+  font-size: 12.5px;
+}
+
+.code-card-more:focus-visible {
+  outline-offset: -4px;
+}
+
+/* With nothing to head it a card has its button in the corner, over the code, whose
+   first line fades out before it. */
+.code-card.bare > .code-card-head {
+  position: absolute;
+  z-index: 1;
+  top: 2px;
+  right: 0;
+  height: 30px;
+  padding: 0 14px 0 8px;
+  box-shadow: none;
+  background: linear-gradient(to right, color-mix(in srgb, var(--face) 0%, transparent), var(--face) 30%);
+}
+
+.code-card.bare > pre > code {
+  padding-right: 44px;
+}
+
+/* --- the lines of a change -------------------------------------------- */
+
+.diff-line {
+  display: block;
+  width: fit-content;
+  min-width: 100%;
+  padding: 0 14px 0 10px;
+  white-space: pre;
+}
+
+.diff-line.add {
+  background: rgba(61, 154, 98, 0.095);
+}
+
+.diff-line.del {
+  background: rgba(214, 87, 76, 0.085);
+}
+
+.diff-line.gap {
+  color: var(--text-extra);
+}
+
+/* A block of a reply is one card however many files it is about, and the next of
+   them stands out as the first does in the heading. */
+.diff-line.file {
+  color: var(--text-object);
+  font-weight: 600;
+}
+
+.diff-sign {
+  display: inline-block;
+  width: 16px;
+  font-style: normal;
+}
+
+.diff-line.add > .diff-sign {
+  color: #3b875a;
+}
+
+.diff-line.del > .diff-sign {
+  color: #b8574e;
+}
+
+/* --- a command and what it printed ------------------------------------ */
+
+.output-box {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--fill-bubble);
+}
+
+.output-box > pre {
+  margin: 0;
+  padding: 9px 14px;
+  max-height: 70vh;
+  overflow: auto;
+  color: #2a2a2e;
+  font-size: 12.5px;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  white-space: pre;
+}
+
+.output-box:is(.wrap, .prose) > pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.output-box.prose > pre {
+  font-family: inherit;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+/*
+ * Still being written: laid out from its end up, which keeps the newest line in
+ * view for as long as nobody scrolls it back. As high as eleven lines and the
+ * padding under them, so that the uppermost is not cut through.
+ */
+.output-box.live {
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: calc(11 * 20px + 9px);
+  overflow: auto;
+}
+
+.output-box.live > pre {
+  flex: none;
+  max-height: none;
+  overflow: visible;
+}
+
+.output-box.copied-from > pre {
+  padding-right: 44px;
+}
+
+.output-box > .copy-btn {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+}
+
+.output-more {
+  display: block;
+  width: 100%;
+  height: 32px;
+  padding: 0 14px;
+  border: none;
+  background: transparent;
+  color: var(--text-verb);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.output-more:focus-visible {
+  outline-offset: -4px;
+}
+
+/* The button that copies either of them, as large as the line it stands in. */
+.copy-btn.icon-btn {
+  flex: none;
+  color: var(--chevron);
+}
+
+.copy-btn > svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.8;
+}
+
+@media (hover: hover) {
+  /* How much changed says enough of a change; the button before it waits for the pointer. */
+  .diff:not(:hover) .copy-btn:not(:focus-visible) {
+    opacity: 0;
+  }
+
+  .copy-btn.icon-btn:hover {
+    background: var(--hover);
+    color: var(--icon);
+  }
+
+  .code-card-more:hover,
+  .output-more:hover {
+    color: var(--text-object);
+  }
+}

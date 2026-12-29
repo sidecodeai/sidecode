@@ -1,27 +1,33 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  type KeyboardEvent,
-  type RefObject,
-} from 'react';
+import { useEffect, useId, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import { focusFirstItem, moveMenuFocus } from '../../components/menuKeys';
-import { placementFor, type Align, type Side } from '../../components/popoverPlacement';
+import type { Align, Side } from '../../components/popoverPlacement';
+import { useAnchoredPanel } from '../../components/useAnchoredPanel';
 import { strings } from '../../strings';
 import type { AccountSummary } from './useAccountSummary';
 import '../../components/popover.css';
 import './accountMenu.css';
+
+/**
+ * Where the menu's button sits: the foot of the open chat sidebar, the foot of
+ * its rail, or the top bar of every other page.
+ */
+export type AccountPlace = 'sidebar' | 'rail' | 'topbar';
+
+/** Up from the sidebar's foot, over the sidebar; down and back from the top bar's trailing edge. */
+const OPENS: Record<AccountPlace, { side: Side; align: Align }> = {
+  sidebar: { side: 'top', align: 'end' },
+  rail: { side: 'top', align: 'start' },
+  topbar: { side: 'bottom', align: 'end' },
+};
 
 interface Props {
   /** The menu's id, which the button's `aria-controls` names. */
   id: string;
   /** The account button the menu belongs to. */
   anchor: RefObject<HTMLButtonElement | null>;
-  side: Side;
-  align: Align;
+  place: AccountPlace;
   summary: AccountSummary;
   /** Closes the menu, with focus back on the button or left where a press put it. */
   onClose: (returnFocus: boolean) => void;
@@ -29,44 +35,17 @@ interface Props {
 }
 
 /**
- * The account menu, on the body beside its button: who is signed in and how,
- * then Settings, and Sign out last. A menu as the keyboard expects one (`menuKeys.ts`); Escape, Tab and choosing an item
- * close it with focus back on the button, and a press outside closes it. So
- * do a resize, which may take the button away (the sidebar is not drawn below
- * 1024 px), and the window losing focus, as a context menu closes for both.
+ * The account menu, on the body beside its button: who is signed in and how;
+ * beside a conversation, which has no top bar, Sessions and Devices; Settings;
+ * Sign out last. A menu as the keyboard expects one (`menuKeys.ts`); Tab and
+ * choosing an item close it with focus back on the button, as Escape does.
  */
-export function AccountMenu({ id, anchor, side, align, summary, onClose, onSignOut }: Props) {
-  const panel = usePlacedPanel(anchor, align, side);
+export function AccountMenu({ id, anchor, place, summary, onClose, onSignOut }: Props) {
+  const panel = useAnchoredPanel({ anchor, ...OPENS[place], onClose });
   const nameId = useId();
   const detailId = useId();
 
   useEffect(() => focusFirstItem(panel.current), [panel]);
-
-  useEffect(() => {
-    const onDown = (e: MouseEvent): void => {
-      const target = e.target as Node;
-      // The button's own press is its click's: that closes the menu.
-      if (panel.current?.contains(target) || anchor.current?.contains(target)) return;
-      onClose(false);
-    };
-    const onKey = (e: globalThis.KeyboardEvent): void => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      onClose(true);
-    };
-    // Focus goes back to the button, which takes none where it is no longer drawn.
-    const onAway = (): void => onClose(true);
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    window.addEventListener('resize', onAway);
-    window.addEventListener('blur', onAway);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', onAway);
-      window.removeEventListener('blur', onAway);
-    };
-  }, [panel, anchor, onClose]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (e.key !== 'Tab') {
@@ -81,32 +60,31 @@ export function AccountMenu({ id, anchor, side, align, summary, onClose, onSignO
   const picked = (): void => onClose(true);
 
   return createPortal(
-    <div className="popover-panel account-menu" ref={panel} onKeyDown={onKeyDown}>
+    <div className="popover-panel account-menu" data-place={place} ref={panel} onKeyDown={onKeyDown}>
       {/* The head names the menu, and is no item of it; each line is named
           apart, so the two are read as two words whatever the styles. */}
       <div className="account-menu-head">
         <span className="account-menu-name" id={nameId}>
           {summary.name}
         </span>
-        {summary.detail ? (
-          <span className="account-menu-meta" id={detailId}>
-            {summary.detail}
-          </span>
-        ) : null}
+        <span className="account-menu-meta" id={detailId}>
+          {summary.detail}
+        </span>
       </div>
-      <ul
-        id={id}
-        className="menu"
-        role="menu"
-        aria-labelledby={summary.detail ? `${nameId} ${detailId}` : nameId}
-      >
+      <ul id={id} className="menu" role="menu" aria-labelledby={`${nameId} ${detailId}`}>
+        {place === 'topbar' ? null : (
+          <>
+            <MenuLink to="/sessions" label={strings.nav.sessions} onPick={picked} />
+            <MenuLink to="/devices" label={strings.nav.devices} onPick={picked} />
+          </>
+        )}
         <MenuLink to="/settings" label={strings.nav.settings} onPick={picked} />
         <li role="separator" className="account-menu-rule" />
         <li role="none">
           <button
             type="button"
             role="menuitem"
-            className="menu-item account-menu-danger"
+            className="menu-item danger-text"
             onClick={() => {
               // Focus is back on the button first, so the dialog hands it back there.
               onClose(true);
@@ -136,37 +114,4 @@ function MenuLink({ to, label, onPick }: MenuLinkProps) {
       </Link>
     </li>
   );
-}
-
-/**
- * The panel's ref, and the panel placed against the button before the browser
- * paints and again on a scroll under it, as a popover is. A resize closes it.
- */
-function usePlacedPanel(
-  anchor: RefObject<HTMLButtonElement | null>,
-  align: Align,
-  side: Side,
-): RefObject<HTMLDivElement | null> {
-  const panel = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const place = (): void => {
-      const button = anchor.current;
-      const el = panel.current;
-      if (!button || !el) return;
-      const at = placementFor(
-        button.getBoundingClientRect(),
-        el.getBoundingClientRect(),
-        { width: window.innerWidth, height: window.innerHeight },
-        align,
-        side,
-      );
-      el.style.left = `${at.left}px`;
-      el.style.top = at.top === null ? '' : `${at.top}px`;
-      el.style.bottom = at.bottom === null ? '' : `${at.bottom}px`;
-    };
-    place();
-    window.addEventListener('scroll', place, true);
-    return () => window.removeEventListener('scroll', place, true);
-  }, [anchor, align, side]);
-  return panel;
 }

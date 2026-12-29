@@ -11,7 +11,8 @@ import { strings } from '../strings';
 
 interface UsersState {
   users: UserRecord[];
-  registrationOpen: boolean;
+  /** Whether anybody may create an account here, or null until the gateway has said. */
+  registrationOpen: boolean | null;
   loaded: boolean;
   /** Why the last action that has no dialog of its own failed. */
   error: string | null;
@@ -24,7 +25,7 @@ interface UsersState {
 
 export const useUsers = create<UsersState>((set, get) => ({
   users: [],
-  registrationOpen: false,
+  registrationOpen: null,
   loaded: false,
   error: null,
 
@@ -38,7 +39,7 @@ export const useUsers = create<UsersState>((set, get) => ({
         error: null,
       });
     } catch {
-      set({ loaded: true, error: strings.users.loadFailed });
+      set({ error: strings.users.loadFailed });
     }
   },
 
@@ -65,5 +66,5 @@ export const useUsers = create<UsersState>((set, get) => ({
     }
   },
 
-  reset: () => set({ users: [], registrationOpen: false, loaded: false, error: null }),
+  reset: () => set({ users: [], registrationOpen: null, loaded: false, error: null }),
 }));

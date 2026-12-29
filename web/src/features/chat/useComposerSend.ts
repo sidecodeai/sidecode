@@ -1,0 +1,141 @@
+/**
+ * What the composer sends to the session's agent: a message, a slash command
+ * (A27), a queued message put back into the line (A43), or the answer to the
+ * question that waits for the field (A20).
+ */
+import { useCallback } from 'react';
+import { answerRefusal, errorText, refusalText } from '../../lib/errors';
+import { strings } from '../../strings';
+import type { SendMode } from '../../protocol/frames';
+import type { Command, QuestionAnswers, QuestionEvent } from '../../protocol/types';
+import { useAnswers } from '../../stores/answers';
+import { useDrafts, type Draft } from '../../stores/drafts';
+import type { RefusedSend } from '../../stores/returned';
+import { isRead, textTooLong, type AttachmentDraft } from './attachments';
+import { matchCommand } from './commands';
+import type { Send } from './useQueuedEdit';
+
+interface Options {
+  draftKey: string;
+  draft: Draft;
+  /** Nothing can be sent: the terminal has the session, or its device is away. */
+  disabled: boolean;
+  /** A turn is under way. */
+  running: boolean;
+  /** The commands a first word may name now; empty while the field is not a command's. */
+  commands: readonly Command[];
+  /** A20: the question the session waits on, and what the draft makes of it. */
+  question: QuestionEvent | null;
+  answer: QuestionAnswers | null;
+  /** The dictation and the polish behind the draft are done with once it goes. */
+  forget: () => void;
+  putBack: (text: string, files: AttachmentDraft[], mode: 'queue' | 'interrupt') => void;
+  onSend: Send;
+  onAnswer: (requestId: string, answers: QuestionAnswers) => Promise<void>;
+  onRunCommand: ((name: string, argument?: string) => Promise<void>) | undefined;
+  /** The line that says what went wrong, or nothing. */
+  onErrors: (messages: string[]) => void;
+  /** A message, a command or an answer came back. The person may have left the page by then. */
+  onRefused: (send: RefusedSend) => void;
+}
+
+export function useComposerSend({
+  draftKey: key,
+  draft: { text, attachments, editing },
+  disabled,
+  running,
+  commands,
+  question,
+  answer,
+  forget,
+  putBack,
+  onSend,
+  onAnswer,
+  onRunCommand,
+  onErrors,
+  onRefused,
+}: Options) {
+  const clearAnswer = useAnswers((s) => s.clear);
+
+  /**
+   * A20: submit the draft as the free-text answer of the first question with
+   * no selection, alongside whatever the card holds. There is no optimistic
+   * row: an answer is not a message, and the card resolving is the receipt.
+   */
+  const sendAnswer = useCallback(() => {
+    if (!question || answer === null) return;
+    // A29: the "Polished · Undo" note is about a draft that has just left, so
+    // it leaves with it. No request can still be out: the slot holds a spinner
+    // while one is, and this runs from the slot.
+    forget();
+    const requestId = question.request_id;
+    onErrors([]);
+    useDrafts.getState().clearText(key);
+    onAnswer(requestId, answer)
+      .then(() => clearAnswer(requestId))
+      .catch((err: unknown) => onRefused({ text, attachments: [], reason: answerRefusal(err) }));
+  }, [question, answer, text, onAnswer, clearAnswer, forget, onErrors, onRefused, key]);
+
+  /**
+   * A12: the field is cleared and the message is put in the timeline in this
+   * tick, before the request leaves. Only a refusal the gateway is certain
+   * about comes back, and it hands the draft back. What was said over the field
+   * goes first: clearing it lets in what waited, with a reason of its own.
+   */
+  const sendNow = useCallback(
+    (mode: SendMode, value: string, files: AttachmentDraft[]) => {
+      // A29: the "Polished · Undo" note belongs to the draft and leaves with it.
+      forget();
+      // A43: a queued message being edited goes back into the line, even
+      // behind a steering agent, unless the menu interrupts with it.
+      if (editing) {
+        putBack(value, files, mode === 'interrupt' ? 'interrupt' : 'queue');
+        return;
+      }
+      // A27: a first word the session offers is a command, not a message. The
+      // device refuses one mid-turn with `conflict`, so the composer says so
+      // itself rather than spending a round trip on a refusal it can predict.
+      const command = matchCommand(commands, value);
+      if (command && onRunCommand) {
+        if (running) {
+          onErrors([strings.commands.whileRunning]);
+          return;
+        }
+        onErrors([]);
+        useDrafts.getState().clearText(key);
+        onRunCommand(command.command.name, command.argument).catch((err: unknown) => {
+          // A40: a command the device has to type reaches a busy terminal
+          // sometimes, and only the device can say so.
+          const reason = refusalText(err, strings.commands.failed);
+          onRefused({ text: value, attachments: [], reason, command: true });
+        });
+        return;
+      }
+      onErrors([]);
+      useDrafts.getState().clear(key);
+      onSend(value, files, mode).catch((err: unknown) => {
+        const reason = errorText(err, strings.composer.sendFailed);
+        onRefused({ text: value, attachments: files, reason });
+      });
+    },
+    [editing, commands, running, onSend, onRunCommand, forget, putBack, onErrors, onRefused, key],
+  );
+
+  /** A draft that can go goes. Never without a file that is still being read. */
+  const send = useCallback(
+    (mode: SendMode) => {
+      const value = text.trim();
+      if (disabled || (value.length === 0 && attachments.length === 0)) return;
+      if (!attachments.every(isRead)) return;
+      if (textTooLong(value)) {
+        forget();
+        onErrors([strings.composer.textTooLong]);
+        return;
+      }
+      sendNow(mode, value, attachments);
+    },
+    [text, attachments, disabled, forget, onErrors, sendNow],
+  );
+
+  return { send, sendAnswer };
+}

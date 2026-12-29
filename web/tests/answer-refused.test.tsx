@@ -135,8 +135,7 @@ beforeEach(() => {
   useSessions.setState({ sessions: { [key]: session }, loaded: true, agentFilter: null });
   useDevices.setState({ devices: [device], loaded: true, error: null, updateErrors: {} });
   useOutbox.setState({ pending: {} });
-  // Never 'open', so the page does not subscribe over the mocked socket.
-  useConnection.setState({ status: 'closed' });
+  useConnection.setState({ status: 'open' });
   holds(question('pending'));
 });
 
@@ -151,7 +150,7 @@ describe('an answer the gateway refuses', () => {
     refuse('not_found');
     const user = userEvent.setup();
     renderChat();
-    await user.click(screen.getByRole('button', { name: 'main' }));
+    await user.click(screen.getByRole('radio', { name: 'main' }));
     await user.click(screen.getByRole('button', { name: strings.chat.submitAnswer }));
 
     await waitFor(() => expect(answers()).toHaveLength(1));
@@ -163,7 +162,7 @@ describe('an answer the gateway refuses', () => {
     refuse('device_offline');
     const user = userEvent.setup();
     renderChat();
-    await user.click(screen.getByRole('button', { name: 'main' }));
+    await user.click(screen.getByRole('radio', { name: 'main' }));
     await user.click(screen.getByRole('button', { name: strings.chat.submitAnswer }));
 
     await waitFor(() => expect(banner()).not.toBeNull());

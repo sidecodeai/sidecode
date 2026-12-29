@@ -7,15 +7,19 @@
  * following its tail, leaves the menu where it is. A menu closed from the
  * keyboard hands focus back to where it was. `useContextMenu` is what opens it.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { cx } from '../lib/cx';
 import { focusFirstItem, moveMenuFocus } from './menuKeys';
-import { placementAt, type Point } from './popoverPlacement';
+import { placementAt, placementFor, visibleWindow, type Placement, type Point } from './popoverPlacement';
+import { usePagePress } from './usePagePress';
 import './popover.css';
 
 export interface ContextMenuItem {
   id: string;
   label: string;
+  /** What cannot be taken back: in its own colour, and under a rule where anything stands over it. */
+  danger?: boolean;
   /**
    * Runs once the menu is closed and focus is back on the row, so a dialog it
    * opens finds it there.
@@ -24,14 +28,25 @@ export interface ContextMenuItem {
 }
 
 interface ContextMenuProps {
-  /** The corner the menu opens at, in viewport coordinates. */
-  at: Point;
+  /** The corner the menu opens at, in viewport coordinates, or the button that opened it. */
+  at: Point | HTMLElement;
   /** The row the menu was opened on: what it is anchored to while it is open. */
   anchor: HTMLElement;
   /** What the menu is of: its accessible name. */
   label: string;
   items: ContextMenuItem[];
   onClose: () => void;
+}
+
+/**
+ * A menu that a button opened goes under it, or over it where the window ends,
+ * from its leading edge. It never lies on the button: a second press there is to
+ * close the menu, and would take the item that lay in its place.
+ */
+function placeOf(at: Point | HTMLElement, panel: DOMRect): Placement {
+  return at instanceof HTMLElement
+    ? placementFor(at.getBoundingClientRect(), panel, visibleWindow(), 'start', 'bottom')
+    : placementAt(at, panel, visibleWindow());
 }
 
 export function ContextMenu({ at, anchor, label, items, onClose }: ContextMenuProps) {
@@ -43,10 +58,7 @@ export function ContextMenu({ at, anchor, label, items, onClose }: ContextMenuPr
   useLayoutEffect(() => {
     const el = panel.current;
     if (!el) return;
-    const place = placementAt(at, el.getBoundingClientRect(), {
-      width: window.innerWidth,
-      height: window.innerHeight,
-    });
+    const place = placeOf(at, el.getBoundingClientRect());
     el.style.left = `${place.left}px`;
     el.style.top = place.top === null ? '' : `${place.top}px`;
     el.style.bottom = place.bottom === null ? '' : `${place.bottom}px`;
@@ -68,12 +80,11 @@ export function ContextMenu({ at, anchor, label, items, onClose }: ContextMenuPr
     [onClose],
   );
 
+  usePagePress(true, ({ target }) => {
+    if (!panel.current?.contains(target as Node)) onClose();
+  });
+
   useEffect(() => {
-    const inside = (target: EventTarget | null): boolean =>
-      target instanceof Node && panel.current?.contains(target) === true;
-    const onDown = (e: globalThis.MouseEvent): void => {
-      if (!inside(e.target)) onClose();
-    };
     const onKey = (e: globalThis.KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
@@ -90,14 +101,12 @@ export function ContextMenu({ at, anchor, label, items, onClose }: ContextMenuPr
       }
     };
     const onAway = (): void => onClose();
-    document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     // Capture, since a scroll does not bubble.
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', onAway);
     window.addEventListener('blur', onAway);
     return () => {
-      document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onAway);
@@ -120,29 +129,27 @@ export function ContextMenu({ at, anchor, label, items, onClose }: ContextMenuPr
       className="popover-panel"
       ref={panel}
       onKeyDown={onKeyDown}
-      // The portal's events bubble through the row in the React tree, where a
-      // right-click would open the menu again; the browser's own menu has no
-      // business over ours either.
-      onContextMenu={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-      }}
+      // The browser's own menu has no business over ours.
+      onContextMenu={(e) => e.preventDefault()}
     >
       <ul className="menu" role="menu" aria-label={label}>
-        {items.map((item) => (
-          <li key={item.id}>
-            <button
-              type="button"
-              role="menuitem"
-              className="menu-item"
-              onClick={() => {
-                dismiss(true);
-                item.onSelect();
-              }}
-            >
-              <span className="menu-label">{item.label}</span>
-            </button>
-          </li>
+        {items.map((item, i) => (
+          <Fragment key={item.id}>
+            {item.danger && i > 0 ? <li role="separator" className="menu-rule" /> : null}
+            <li role="none">
+              <button
+                type="button"
+                role="menuitem"
+                className={cx('menu-item', item.danger && 'danger-text')}
+                onClick={() => {
+                  dismiss(true);
+                  item.onSelect();
+                }}
+              >
+                <span className="menu-label">{item.label}</span>
+              </button>
+            </li>
+          </Fragment>
         ))}
       </ul>
     </div>,

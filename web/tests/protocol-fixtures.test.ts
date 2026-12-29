@@ -13,6 +13,7 @@ import type {
   Device,
   Preferences,
   Session,
+  SessionActivity,
   SessionEvent,
   Usage,
 } from '../src/protocol/types';
@@ -96,6 +97,9 @@ const TOOL_KINDS = new Set([
   'todo',
   'other',
 ]);
+
+/** A73 (§4.4): the seven things the line under a session's title can say. */
+const ACTIVITY_KINDS = new Set(['step', 'think', 'write', 'ask', 'reply', 'failed', 'limit']);
 
 /** The one `Trigger` of `schema/events.json`, behind both `source` and `trigger`. */
 const TRIGGERS = new Set(['remote', 'terminal', 'queue', 'agent', 'resume']);
@@ -181,6 +185,20 @@ function assertDevice(device: Device): void {
   device.agents.forEach(assertAgent);
 }
 
+function assertActivity(activity: SessionActivity): void {
+  expect(ACTIVITY_KINDS).toContain(activity.kind);
+  expect(typeof activity.at).toBe('number');
+  if (activity.kind === 'step') expect(TOOL_KINDS).toContain(activity.tool_kind);
+  if (activity.described !== undefined) {
+    expect(activity).toMatchObject({ kind: 'step', tool_kind: 'shell', described: true });
+    expect(activity.text).toBeDefined();
+  }
+  if (activity.text !== undefined) {
+    expect(activity.text).toMatch(/^.+$/u);
+    expect(codePointCount(activity.text)).toBeLessThanOrEqual(120);
+  }
+}
+
 function assertSession(session: Session): void {
   expect(typeof session.session_id).toBe('string');
   expect(typeof session.device_id).toBe('string');
@@ -212,6 +230,8 @@ function assertSession(session: Session): void {
   }
   // A47: the gateway's mark, a boolean when present; absent is false.
   expect(session.unseen === undefined || typeof session.unseen === 'boolean').toBe(true);
+  // A73: the gateway's line, null or absent when it knows of nothing.
+  if (session.activity) assertActivity(session.activity);
 }
 
 function assertEvent(event: SessionEvent): void {
@@ -693,6 +713,57 @@ describe.runIf(fixturesAvailable())('protocol fixtures', () => {
     // It shows nothing, so it says nothing.
     expect(badge.rc.title).toBe('');
     expect(badge.rc.badge).toBeGreaterThanOrEqual(0);
+  });
+
+  /**
+   * A73 — the frame that carries the line alone, with a command, with one the
+   * agent described and with nothing; the same line inside a whole summary; and
+   * the approval it speaks for, whose `reason` is what the list and the card
+   * both show.
+   */
+  it("decodes the line under a session's title and the reason of A73", () => {
+    type ActivityFrame = Extract<PushFrame, { type: 'session.activity' }>;
+    const step = readFixture<ActivityFrame>('app/session.activity.json');
+    expect(step.type).toBe('session.activity');
+    expect(Object.keys(step).sort()).toEqual(['activity', 'device_id', 'session_id', 'type']);
+    if (!step.activity) throw new Error('the worked frame carries a step');
+    assertActivity(step.activity);
+    expect(step.activity.kind).toBe('step');
+    expect(step.activity.described).toBeUndefined();
+
+    const said = readFixture<ActivityFrame>('app/session.activity.described.json');
+    expect(said.type).toBe('session.activity');
+    if (!said.activity) throw new Error('the worked frame carries a step');
+    assertActivity(said.activity);
+    expect(said.activity.described).toBe(true);
+
+    const nothing = readFixture<ActivityFrame>('app/session.activity.none.json');
+    expect(nothing.type).toBe('session.activity');
+    expect(nothing.activity).toBeNull();
+
+    const updated = readFixture<Extract<PushFrame, { type: 'session.updated' }>>(
+      'app/session.updated.activity.json',
+    );
+    assertSession(updated.session);
+    expect(updated.session.activity?.kind).toBe('ask');
+
+    const asked = readFixture<Extract<PushFrame, { type: 'session.event' }>>(
+      'app/session.event.approval.json',
+    );
+    assertEvent(asked.event);
+    if (asked.event.kind !== 'approval') throw new Error('not an approval fixture');
+    expect(asked.event.reason).toBe(updated.session.activity?.text);
+    expect(asked.event.reason).toMatch(/^.{1,200}$/u);
+    expect(asked.event.tool_kind).toBe(updated.session.activity?.tool_kind);
+
+    for (const name of [
+      'app__activity_text_too_long.json',
+      'app__activity_text_two_lines.json',
+      'app__activity_described_no_command.json',
+    ]) {
+      const refused = readInvalidFixture<ActivityFrame>(name);
+      expect(() => assertActivity(refused.activity as SessionActivity), name).toThrow();
+    }
   });
 
   /**

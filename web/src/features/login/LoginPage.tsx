@@ -1,7 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { Button } from '../../components/Button';
+import { Field, FormError } from '../../components/Field';
 import { ApiError, api } from '../../lib/api';
-import { Mark } from '../../layout/Mark';
+import { refusedAt, useRefusal, type Refusal } from '../../lib/refusal';
+import { CardHead } from '../../layout/CardHead';
 import { strings } from '../../strings';
 import { useAuth } from '../../stores/auth';
 import { rememberUsername, rememberedUsername } from './rememberedUsername';
@@ -10,12 +13,19 @@ import './login.css';
 /** A24: the card asks for an account, or makes one. */
 type Mode = 'sign-in' | 'register';
 
+/** The gateway asks at least this much of a password; the form asks it before anything is sent. */
+const MIN_PASSWORD = 8;
+
+/** The fields of the form a refusal can be about. */
+type AccountField = 'username' | 'password';
+
+/** Signing in, and creating an account where the gateway takes registrations. */
 export function LoginPage() {
   const [mode, setMode] = useState<Mode>('sign-in');
   const [username, setUsername] = useState(rememberedUsername);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { refusal, refuse, changed } = useRefusal<AccountField>();
   // A24: whether this gateway takes registrations. The login screen is the only
   // place that asks, because it is the only place that offers it.
   const [registrationOpen, setRegistrationOpen] = useState(false);
@@ -48,13 +58,14 @@ export function LoginPage() {
   }, []);
 
   const registering = mode === 'register';
-  const ready = username.trim().length > 0 && password.length > 0;
+  const ready =
+    username.trim().length > 0 && password.length >= (registering ? MIN_PASSWORD : 1);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (busy || !ready) return;
     setBusy(true);
-    setError(null);
+    refuse(null);
     const name = username.trim();
     try {
       const user = registering ? await register(name, password) : await login(name, password);
@@ -62,7 +73,7 @@ export function LoginPage() {
       navigate(destination, { replace: true });
     } catch (err) {
       if (registering && err instanceof ApiError && err.status === 403) setRegistrationOpen(false);
-      setError(registering ? registerErrorText(err) : signInErrorText(err));
+      refuse(registering ? registerRefusal(err) : signInRefusal(err));
       setPassword('');
     } finally {
       setBusy(false);
@@ -71,78 +82,73 @@ export function LoginPage() {
 
   function switchTo(next: Mode) {
     setMode(next);
-    setError(null);
+    refuse(null);
     setPassword('');
   }
 
   return (
     <div className="login">
-      <form className="login-card card" onSubmit={onSubmit}>
-        <div className="login-brand">
-          <Mark size={26} />
-          <h1>{strings.login.title}</h1>
-        </div>
-        <p className="hint">
-          {registering ? strings.login.registerSubtitle : strings.login.subtitle}
-        </p>
+      <div className="login-card page-card sheet squircle">
+        <CardHead title={strings.login.title} />
+        <form className="form-stack login-form" onSubmit={onSubmit}>
+          <p className="hint">{registering ? strings.login.registerSubtitle : strings.login.subtitle}</p>
 
-        <label className="label" htmlFor="rc-username">
-          {strings.account.username}
-        </label>
-        <input
-          id="rc-username"
-          className="field"
-          type="text"
-          autoComplete="username"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          placeholder={strings.login.usernamePlaceholder}
-          value={username}
-          autoFocus={registering || username.length === 0}
-          onChange={(e) => setUsername(e.target.value)}
-        />
+          <Field
+            id="rc-username"
+            label={strings.account.username}
+            error={refusedAt(refusal, 'username')}
+            refused={refusal?.field === 'password'}
+            type="text"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={username}
+            autoFocus={registering || username.length === 0}
+            onChange={(e) => {
+              setUsername(e.target.value);
+              changed('username', 'password');
+            }}
+          />
 
-        <label className="label" htmlFor="rc-password">
-          {strings.account.password}
-        </label>
-        <input
-          id="rc-password"
-          className="field"
-          type="password"
-          autoComplete={registering ? 'new-password' : 'current-password'}
-          placeholder={strings.login.passwordPlaceholder}
-          value={password}
-          autoFocus={!registering && username.length > 0}
-          onChange={(e) => setPassword(e.target.value)}
-        />
+          <Field
+            id="rc-password"
+            label={strings.account.password}
+            note={registering ? strings.account.passwordRule : undefined}
+            error={refusedAt(refusal, 'password')}
+            type="password"
+            autoComplete={registering ? 'new-password' : 'current-password'}
+            value={password}
+            autoFocus={!registering && username.length > 0}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              changed('password');
+            }}
+          />
 
-        {error ? (
-          <p className="login-error" role="alert">
-            {error}
-          </p>
-        ) : null}
+          <FormError text={refusedAt(refusal, null)} />
 
-        <button type="submit" className="btn primary block" disabled={busy || !ready}>
-          {busy
-            ? registering
-              ? strings.login.creating
-              : strings.login.signingIn
-            : registering
-              ? strings.login.createAccount
-              : strings.login.submit}
-        </button>
+          <Button type="submit" variant="primary" block disabled={busy || !ready}>
+            {busy
+              ? registering
+                ? strings.login.creating
+                : strings.login.signingIn
+              : registering
+                ? strings.login.createAccount
+                : strings.login.submit}
+          </Button>
 
-        {registering ? (
-          <button type="button" className="login-switch" onClick={() => switchTo('sign-in')}>
-            {strings.login.signInInstead}
-          </button>
-        ) : registrationOpen ? (
-          <button type="button" className="login-switch" onClick={() => switchTo('register')}>
-            {strings.login.createAccountLink}
-          </button>
-        ) : null}
-      </form>
+          {registering ? (
+            <button type="button" className="card-link" onClick={() => switchTo('sign-in')}>
+              {strings.login.signInInstead}
+            </button>
+          ) : registrationOpen ? (
+            <button type="button" className="card-link" onClick={() => switchTo('register')}>
+              {strings.login.createAccountLink}
+            </button>
+          ) : null}
+        </form>
+      </div>
     </div>
   );
 }
@@ -158,6 +164,17 @@ function rememberedDestination(state: unknown): string {
   if (!from.startsWith('/') || from.startsWith('//') || from === '/login') return '/';
   return from;
 }
+
+/** A wrong pair does not say which of the two is wrong, so it is about both, and said under the second. */
+const signInRefusal = (err: unknown): Refusal<AccountField> => ({
+  text: signInErrorText(err),
+  field: err instanceof ApiError && err.status === 401 ? 'password' : null,
+});
+
+const registerRefusal = (err: unknown): Refusal<AccountField> => ({
+  text: registerErrorText(err),
+  field: err instanceof ApiError && err.status === 409 ? 'username' : null,
+});
 
 function signInErrorText(err: unknown): string {
   if (err instanceof ApiError) {

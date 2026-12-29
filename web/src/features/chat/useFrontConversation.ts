@@ -5,7 +5,7 @@ import { useFront } from '../../stores/front';
 import { sessionKey, useSessions } from '../../stores/sessions';
 
 /**
- * A47 (docs/DESIGN.md § "A red dot for a session that stopped and waits for
+ * A47 (docs/DESIGN.md § "A blue dot for a session that stopped and waits for
  * you"): while this page is in front of the person, the conversation it shows
  * is the one they are looking at. It is published as that — its row draws no
  * dot and the app's icon does not count it — and `session.seen` goes for it:

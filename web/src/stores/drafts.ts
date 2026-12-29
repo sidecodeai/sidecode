@@ -8,12 +8,24 @@
  * words were sent to B. They live here instead: the composer reads the entry
  * its session names and writes back to the same one.
  *
+ * What failed of the rest a person did there, a decision or a Stop, is kept
+ * beside them for the same reason (`failures`): they may be in another
+ * conversation by the time that is known, and it is nothing to do with that one.
+ *
  * In memory for the tab's life, and emptied on sign-out with every other store
  * (`signOut`). Nothing is persisted: a draft is not worth a round trip, and a
  * shared browser must not hand it to the next account.
  */
 import { create } from 'zustand';
-import { MAX_ATTACHMENTS, type AttachmentDraft } from '../features/chat/attachments';
+import {
+  MAX_ATTACHMENTS,
+  type AttachmentDraft,
+  type DraftFile,
+  type FileToCome,
+} from '../features/chat/attachments';
+import { strings } from '../strings';
+import { bringsNothing, bringsTooMany, changesReturned, refill, type Held, type RefusedSend } from './returned';
+import { comeBack, dropWaiting, fieldOf, forgetWaiting, letAllIn } from './returning';
 
 /**
  * A43 — a queued message taken out of the line to be edited (`docs/DESIGN.md`
@@ -28,20 +40,41 @@ export interface QueuedEdit {
   /** The words as they were queued, which Cancel puts back. */
   original: string;
   /** What the field held when the edit began. */
-  aside: { text: string; attachments: AttachmentDraft[] };
+  aside: Held;
   /** The words are on their way back, so nothing is sent a second time meanwhile. */
   sending: boolean;
 }
 
-export interface Draft {
-  text: string;
-  attachments: AttachmentDraft[];
+export interface Draft extends Held {
   /** A43: the queued message the field is editing, when it is editing one. */
   editing: QueuedEdit | null;
+  /**
+   * Why what was sent came back, or a file did not come, as the sentences the
+   * person reads over the field. They wait with the draft, not in the composer:
+   * its page may be left by then, as the new-session page always is after a
+   * send, and whichever composer opens the session says why. They go with the
+   * first change to what came back, which they are no longer about then.
+   */
+  refused: readonly string[];
+}
+
+/** Why something else that was asked for in a conversation failed (`useActionError`). */
+export interface Failure {
+  reason: string;
+  /** The request it was a decision on or an answer to, if it was: there is nothing to say once that is settled. */
+  requestId?: string;
 }
 
 /** Stable identity, so a session nobody has typed into does not redraw. */
-export const EMPTY_DRAFT: Draft = { text: '', attachments: [], editing: null };
+export const EMPTY_DRAFT: Draft = {
+  text: '',
+  attachments: [],
+  returned: null,
+  returnedCommand: null,
+  returnedFiles: [],
+  editing: null,
+  refused: [],
+};
 
 /**
  * A57 — whether dictated words arriving now belong to the draft set aside
@@ -57,21 +90,52 @@ export function landsAside(draft: Draft | undefined, editTs: number | null): boo
 
 interface DraftsState {
   drafts: Record<string, Draft>;
+  /** What failed last in each conversation, by the same key as its draft. */
+  failures: Record<string, Failure>;
   setText: (key: string, text: string) => void;
   /**
-   * Append files to a draft, never past the contract's cap. Two attach
-   * operations can be in flight at once — a paste and a file dialog — and each
-   * computed its budget from the count it read before it started, so the cap is
-   * enforced here, where the list is written. Returns how many were dropped.
+   * Append files to a draft, never past the contract's cap, which counts those
+   * still being read as well. Returns how many were dropped, from the end.
    */
-  addAttachments: (key: string, files: readonly AttachmentDraft[]) => number;
+  addAttachments: (key: string, files: readonly DraftFile[]) => number;
   removeAttachment: (key: string, index: number) => void;
-  /** Hand back the files a refused send took, unless newer ones are there. */
-  restoreAttachments: (key: string, files: readonly AttachmentDraft[]) => void;
+  /**
+   * A file that was still being read has been. It goes where its place is, in
+   * the field or in the draft set aside. The place is gone if it was taken out,
+   * if the draft was sent or the account signed out, and then so is the file.
+   */
+  fileRead: (key: string, place: FileToCome, data: string) => void;
+  /** It could not be read. If it was still wanted, that is said over the field. */
+  fileFailed: (key: string, place: FileToCome) => void;
+  /**
+   * Hand back everything a refused send took, and keep the reason. It goes in
+   * front of newer words and behind another that came back (`refill`), as soon
+   * as the field is free for it (`stores/returning.ts`). While a queued message
+   * is edited the person's own draft is the one set aside, so that one takes it.
+   */
+  refuse: (key: string, send: RefusedSend) => void;
+  /**
+   * The same for what was sent from the conversation itself. Where the field
+   * shows none of what came back, the reason would be read as one about the
+   * words that are there, so it is not kept: `say` has it then, for the page
+   * that is still there to say, and nothing where it waits with the draft.
+   */
+  takeBack: (
+    key: string,
+    send: RefusedSend,
+    say: (reasons: readonly string[]) => void,
+  ) => void;
+  /** Why something came back is no longer about what the field holds. */
+  forgetRefusal: (key: string) => void;
+  /** Why some sends came back, or other things failed, is over, in whichever conversations. */
+  forgetRefusals: (isOver: (reason: string, key: string) => boolean) => void;
+  /** What failed last in a conversation, or nothing any more (null). */
+  setFailure: (key: string, failure: Failure | null) => void;
   /**
    * A43: the device has let go of a queued message, so the field takes its
-   * words and sets aside what it held. One edit at a time: the list offers no
-   * second one while a message is being edited.
+   * words and sets aside what it held, with what still waited to go into it.
+   * One edit at a time: the list offers no second one while a message is being
+   * edited.
    */
   beginEdit: (key: string, entry: { ts: number; text: string }) => void;
   /** A43: the edited words left for the device, or came back refused. */
@@ -80,8 +144,66 @@ interface DraftsState {
   endEdit: (key: string) => void;
   /** A57: rewrite the draft set aside while a queued message is edited. */
   setAside: (key: string, text: string) => void;
+  /** The words have left and the files stay: an answer and a command carry none. */
+  clearText: (key: string) => void;
+  /** All of it has left. What waited to go in is the draft from now on, and so it is with the words alone. */
   clear: (key: string) => void;
   reset: () => void;
+}
+
+/** Whether a draft holds nothing worth an entry of its own. */
+function isEmpty(draft: Draft): boolean {
+  return (
+    draft.text.length === 0 &&
+    draft.attachments.length === 0 &&
+    draft.editing === null &&
+    draft.refused.length === 0
+  );
+}
+
+/** The draft that takes what comes back: the field's, or the one set aside while a queued message is edited. */
+const takerOf = (draft: Draft): Held => draft.editing?.aside ?? draft;
+
+/** The draft with this in the place of what took something back. */
+const withTaker = (draft: Draft, held: Held): Draft =>
+  draft.editing ? { ...draft, editing: { ...draft.editing, aside: held } } : { ...draft, ...held };
+
+/**
+ * Whether why a send came back is about what the field shows. It is not while the field holds a queued
+ * message, nor over newer words if the send had nothing to give back.
+ */
+function isAboutTheField(draft: Draft, send: RefusedSend): boolean {
+  if (draft.editing !== null) return false;
+  return !bringsNothing(send) || draft.text === '' || draft.text === draft.returned;
+}
+
+/** What there is to say of a refused send: why, and that its files are more than there is room for. */
+const reasonsOf = (held: Held, send: RefusedSend): string[] => [
+  ...(send.reason === null ? [] : [send.reason]),
+  ...(bringsTooMany(held, send) ? [strings.composer.attachTooMany(MAX_ATTACHMENTS)] : []),
+];
+
+/** The draft with this instead of a file that was being read; the same draft if that has no place in it. */
+function replaceFile(draft: Draft, place: FileToCome, by: AttachmentDraft[]): Draft {
+  const swap = (files: DraftFile[]): DraftFile[] =>
+    files.flatMap((file) => (file === place ? by : [file]));
+  const { attachments, editing } = draft;
+  if (attachments.includes(place)) return { ...draft, attachments: swap(attachments) };
+  if (!editing?.aside.attachments.includes(place)) return draft;
+  const aside = { ...editing.aside, attachments: swap(editing.aside.attachments) };
+  return { ...draft, editing: { ...editing, aside } };
+}
+
+/** The reasons with these, each of them once. */
+const withReasons = (draft: Draft, reasons: readonly string[]): Draft => ({
+  ...draft,
+  refused: [...new Set([...draft.refused, ...reasons])],
+});
+
+/** The draft without the reasons that are over. */
+function forget(draft: Draft, isOver: (reason: string) => boolean): Draft {
+  const refused = draft.refused.filter((reason) => !isOver(reason));
+  return refused.length === draft.refused.length ? draft : { ...draft, refused };
 }
 
 function write(
@@ -92,7 +214,7 @@ function write(
   const previous = state.drafts[key] ?? EMPTY_DRAFT;
   const next = update(previous);
   if (next === previous) return {};
-  if (next.text.length === 0 && next.attachments.length === 0 && next.editing === null) {
+  if (isEmpty(next)) {
     if (!state.drafts[key]) return {};
     const drafts = { ...state.drafts };
     delete drafts[key];
@@ -101,11 +223,46 @@ function write(
   return { drafts: { ...state.drafts, [key]: next } };
 }
 
+/** Bumped by `reset`: what was asked for before it, somebody asked who has left. */
+let epoch = 0;
+
+/**
+ * Which account's turn it is. A sign-out refuses whatever is still out, and what
+ * was asked for in the last one's turn must not write into the next one's tab.
+ */
+export const draftsEpoch = (): number => epoch;
+
+/** Puts what a send took back into its draft, with the reason if it is to wait there. Returns what there is to say. */
+function land(key: string, send: RefusedSend, keeps: boolean): string[] {
+  const draft = draftOf(key)(useDrafts.getState());
+  const before = takerOf(draft);
+  const after = refill(before, send);
+  const reasons = reasonsOf(before, send);
+  if (after !== before && draft.editing === null) fieldOf(key)?.onReturn(before, send);
+  const filled = withTaker(draft, after);
+  useDrafts.setState((state) =>
+    write(state, key, () => (keeps ? withReasons(filled, reasons) : filled)),
+  );
+  return reasons;
+}
+
+/** The same once the field is free for it. A send with nothing to give back has nothing to wait for. */
+function landWhenFree(key: string, send: RefusedSend, landNow: (send: RefusedSend) => void): void {
+  if (bringsNothing(send)) landNow(send);
+  else comeBack(key, { send, land: landNow });
+}
+
 export const useDrafts = create<DraftsState>((set, get) => ({
   drafts: {},
+  failures: {},
 
   setText: (key, text) =>
-    set((state) => write(state, key, (draft) => (draft.text === text ? draft : { ...draft, text }))),
+    set((state) =>
+      write(state, key, (draft) => {
+        if (draft.text === text) return draft;
+        return { ...draft, text, refused: changesReturned(draft, text) ? [] : draft.refused };
+      }),
+    ),
 
   addAttachments: (key, files) => {
     const before = (get().drafts[key] ?? EMPTY_DRAFT).attachments.length;
@@ -125,29 +282,77 @@ export const useDrafts = create<DraftsState>((set, get) => ({
       write(state, key, (draft) => ({
         ...draft,
         attachments: draft.attachments.filter((_, i) => i !== index),
+        refused: draft.returnedFiles.some((file) => file === draft.attachments[index]) ? [] : draft.refused,
       })),
     ),
 
-  restoreAttachments: (key, files) =>
+  fileRead: (key, place, data) =>
     set((state) =>
-      write(state, key, (draft) =>
-        draft.attachments.length === 0 ? { ...draft, attachments: [...files] } : draft,
-      ),
+      write(state, key, (draft) => replaceFile(draft, place, [{ ...place, data_base64: data }])),
     ),
 
-  beginEdit: (key, entry) =>
+  fileFailed: (key, place) =>
     set((state) =>
-      write(state, key, (draft) => ({
-        text: entry.text,
-        attachments: [],
-        editing: {
-          ts: entry.ts,
-          original: entry.text,
-          aside: { text: draft.text, attachments: draft.attachments },
-          sending: false,
-        },
-      })),
+      write(state, key, (draft) => {
+        const without = replaceFile(draft, place, []);
+        if (without === draft) return draft;
+        return withReasons(without, [strings.composer.attachFailed(place.name)]);
+      }),
     ),
+
+  refuse: (key, send) => landWhenFree(key, send, (back) => void land(key, back, true)),
+
+  takeBack: (key, send, say) =>
+    landWhenFree(key, send, (back) => {
+      const keeps = isAboutTheField(draftOf(key)(get()), back);
+      const reasons = land(key, back, keeps);
+      say(keeps ? [] : reasons);
+    }),
+
+  forgetRefusal: (key) =>
+    set((state) => write(state, key, (draft) => forget(draft, () => true))),
+
+  forgetRefusals: (isOver) => {
+    for (const key of Object.keys(get().drafts)) {
+      set((state) => write(state, key, (draft) => forget(draft, (reason) => isOver(reason, key))));
+    }
+    for (const [key, { reason }] of Object.entries(get().failures)) {
+      if (isOver(reason, key)) get().setFailure(key, null);
+    }
+    forgetWaiting(isOver);
+  },
+
+  setFailure: (key, failure) =>
+    set(({ failures }) => {
+      if (failure !== null) return { failures: { ...failures, [key]: failure } };
+      if (!failures[key]) return {};
+      const others = { ...failures };
+      delete others[key];
+      return { failures: others };
+    }),
+
+  beginEdit: (key, entry) => {
+    letAllIn(key);
+    set((state) =>
+      write(state, key, (draft) => {
+        const { text, attachments, returned, returnedCommand, returnedFiles } = draft;
+        return {
+          ...draft,
+          text: entry.text,
+          attachments: [],
+          returned: null,
+          returnedCommand: null,
+          returnedFiles: [],
+          editing: {
+            ts: entry.ts,
+            original: entry.text,
+            aside: { text, attachments, returned, returnedCommand, returnedFiles },
+            sending: false,
+          },
+        };
+      }),
+    );
+  },
 
   setEditSending: (key, sending) =>
     set((state) =>
@@ -161,13 +366,7 @@ export const useDrafts = create<DraftsState>((set, get) => ({
   endEdit: (key) =>
     set((state) =>
       write(state, key, (draft) =>
-        draft.editing
-          ? {
-              text: draft.editing.aside.text,
-              attachments: draft.editing.aside.attachments,
-              editing: null,
-            }
-          : draft,
+        draft.editing ? { ...draft, ...draft.editing.aside, editing: null } : draft,
       ),
     ),
 
@@ -183,15 +382,26 @@ export const useDrafts = create<DraftsState>((set, get) => ({
       ),
     ),
 
-  clear: (key) =>
+  clearText: (key) => {
+    get().setText(key, '');
+    letAllIn(key);
+  },
+
+  clear: (key) => {
     set((state) => {
       if (!state.drafts[key]) return {};
       const drafts = { ...state.drafts };
       delete drafts[key];
       return { drafts };
-    }),
+    });
+    letAllIn(key);
+  },
 
-  reset: () => set({ drafts: {} }),
+  reset: () => {
+    epoch += 1;
+    dropWaiting();
+    set({ drafts: {}, failures: {} });
+  },
 }));
 
 export const draftOf =

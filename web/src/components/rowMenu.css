@@ -1,0 +1,46 @@
+/* Above whatever covers the row to make the whole of it one target. */
+.row-menu {
+  flex: none;
+  z-index: 1;
+}
+
+.row-menu .row-menu-trigger {
+  position: relative;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  color: var(--text-extra);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.row-menu .row-menu-trigger[aria-expanded='true'],
+:focus-within > .row-menu .row-menu-trigger {
+  color: var(--icon);
+}
+
+@media (hover: hover) {
+  :hover > .row-menu .row-menu-trigger {
+    color: var(--icon);
+  }
+
+  .row-menu .row-menu-trigger:hover {
+    background: var(--hover-selected);
+  }
+}
+
+/* Nothing hovers here to bring it out, and a finger needs 44 px to hit. */
+@media (hover: none) {
+  .row-menu .row-menu-trigger {
+    color: var(--icon);
+  }
+
+  .row-menu .row-menu-trigger::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+}

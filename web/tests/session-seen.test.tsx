@@ -1,5 +1,5 @@
 /**
- * A47 (PROTOCOL §6.2, `docs/DESIGN.md` § "A red dot for a session that stopped
+ * A47 (PROTOCOL §6.2, `docs/DESIGN.md` § "A blue dot for a session that stopped
  * and waits for you"): the browser sends `session.seen` for the conversation
  * the person has in front of them — open in a tab that is visible, in a window
  * that has the focus — when it opens, when the page comes to the front with it
@@ -225,9 +225,9 @@ describe('a conversation already on screen', () => {
 
   it('draws no dot on its own sidebar row while it is in front', () => {
     openChat();
-    const ownRow = () => document.querySelector('.sidebar-item.active .unseen-dot');
+    const ownRow = () => document.querySelector('.session-item.active .unseen-dot');
 
-    expect(document.querySelector('.sidebar-item.active')).not.toBeNull();
+    expect(document.querySelector('.session-item.active')).not.toBeNull();
     expect(ownRow()).toBeNull();
     // Behind another window the mark is the gateway's to show, until it clears.
     blur();

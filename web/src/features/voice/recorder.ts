@@ -14,10 +14,28 @@ interface Handlers {
   onError: (error: RecorderError) => void;
 }
 
+/**
+ * A page cannot silence other tabs or programs, so the browser is asked to take whatever the
+ * computer plays out of what the microphone hears: a song's words must not end up in the
+ * transcript. `'all'` asks for exactly that, where `true` leaves the extent to the browser. One
+ * that knows only `true` and `false` reads the string as `true`.
+ */
+const MIC_CONSTRAINTS: MediaTrackConstraints = {
+  channelCount: 1,
+  // TypeScript's DOM types know the constraint as a boolean only.
+  echoCancellation: 'all' as unknown as boolean,
+  noiseSuppression: true,
+};
+
 interface WithWebkit {
   webkitAudioContext?: typeof AudioContext;
 }
 
+/**
+ * One recording. Opening it takes the person's answer, the browser's audio and a file of code, and
+ * it can be stopped during any of them: what arrives after that is let go of at once, and nothing
+ * more is reported.
+ */
 export class MicRecorder {
   private context: AudioContext | null = null;
   private stream: MediaStream | null = null;
@@ -25,9 +43,11 @@ export class MicRecorder {
   private processor: ScriptProcessorNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private chunker: PcmChunker | null = null;
+  private stopped = false;
 
   constructor(private readonly handlers: Handlers) {}
 
+  /** Whether it is recording now. False is a failure, which was reported, or a stop meanwhile. */
   async start(): Promise<boolean> {
     const AudioCtor =
       globalThis.AudioContext ?? (globalThis as unknown as WithWebkit).webkitAudioContext;
@@ -35,31 +55,39 @@ export class MicRecorder {
       this.handlers.onError('unsupported');
       return false;
     }
+    let stream: MediaStream;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-      });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS });
     } catch (err) {
       const name = (err as { name?: string }).name;
-      this.handlers.onError(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'failed');
+      this.fail(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'failed');
       return false;
     }
+    if (this.stopped) {
+      stream.getTracks().forEach((track) => track.stop());
+      return false;
+    }
+    this.stream = stream;
     try {
-      this.context = new AudioCtor();
-      await this.context.resume();
-      this.chunker = new PcmChunker(this.context.sampleRate);
-      this.source = this.context.createMediaStreamSource(this.stream);
+      const context = new AudioCtor();
+      this.context = context;
+      await context.resume();
+      if (this.stopped) return false;
+      this.chunker = new PcmChunker(context.sampleRate);
+      this.source = context.createMediaStreamSource(stream);
       const usedWorklet = await this.attachWorklet();
+      if (this.stopped) return false;
       if (!usedWorklet) this.attachScriptProcessor();
       return true;
     } catch {
-      this.handlers.onError('failed');
+      this.fail('failed');
       await this.stop();
       return false;
     }
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
     const tail = this.chunker?.flush();
     if (tail) this.handlers.onFrame(tail);
     this.worklet?.port.close();
@@ -67,13 +95,20 @@ export class MicRecorder {
     this.processor?.disconnect();
     this.source?.disconnect();
     this.stream?.getTracks().forEach((track) => track.stop());
-    if (this.context && this.context.state !== 'closed') await this.context.close();
+    const context = this.context;
     this.worklet = null;
     this.processor = null;
     this.source = null;
     this.stream = null;
     this.context = null;
     this.chunker = null;
+    // Forgotten before it is closed: whoever is told of a failure stops the recorder as well, and a
+    // context that is already closing refuses to be closed again.
+    if (context && context.state !== 'closed') await context.close();
+  }
+
+  private fail(error: RecorderError): void {
+    if (!this.stopped) this.handlers.onError(error);
   }
 
   private async attachWorklet(): Promise<boolean> {
@@ -81,6 +116,7 @@ export class MicRecorder {
     if (!context?.audioWorklet || !this.source) return false;
     try {
       await context.audioWorklet.addModule('/audio-worklet.js');
+      if (this.stopped) return false;
       const node = new AudioWorkletNode(context, 'rc-capture');
       node.port.onmessage = (event: MessageEvent<Float32Array>) => this.consume(event.data);
       this.source.connect(node);

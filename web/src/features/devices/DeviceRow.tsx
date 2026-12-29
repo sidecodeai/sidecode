@@ -1,11 +1,11 @@
 /**
  * One registered device, as `docs/DESIGN.md` § "The device row" rules it: a
- * computer glyph at the leading edge, the name once, a status line of dot,
- * online word and platform word, and the agents as logos alone. A third line
- * appears only when an update is running or has failed (A36): the client
- * version is nobody's to watch, because the gateway keeps every device on the
- * wheel it serves without being asked. The hostname, the architecture and the
- * build hash live on the device's own page.
+ * laptop on its disc, the name once, a status line of dot, online word and
+ * platform word, and the agents as logos alone. A third line appears only when
+ * an update is running or has failed (A36), and the disc has a ring for as long
+ * as it is there: the client version is nobody's to watch, because the gateway
+ * keeps every device on the wheel it serves without being asked. The hostname,
+ * the architecture and the build hash live on the device's own page.
  *
  * A38, rule 20: the row's own tap opens a terminal on the machine. A device
  * that is offline or offers no shell says which of the two it is, beside the
@@ -13,22 +13,24 @@
  * Rename · Retry update (only while failed) · Show quota · Revoke.
  */
 import { useEffect, useRef, useState } from 'react';
-import { LaptopMinimal, MoreHorizontal } from 'lucide-react';
 import { Link } from 'react-router';
 import { AgentLogo } from '../../components/AgentLogo';
 import { BreakableName } from '../../components/BreakableName';
-import { Popover } from '../../components/Popover';
-import { OnlineDot } from '../../components/StatusDot';
+import { RowMenu } from '../../components/RowMenu';
+import type { Ring } from '../../components/sessionRing';
+import { OnlineDot } from '../../components/OnlineDot';
 import { cx } from '../../lib/cx';
-import { latency, relativeTime } from '../../lib/format';
+import { latency, relativeAgo } from '../../lib/format';
 import { agentLabel, platformLabel, strings } from '../../strings';
 import { updateNotice } from '../../stores/devices';
 import type { ClientBuildInfo } from '../../lib/api';
 import type { Device } from '../../protocol/types';
+import { DeviceDisc } from './DeviceDisc';
 
 interface Props {
   device: Device;
-  sessionCount: number;
+  /** Null until the sessions are known, when the row says nothing of them. */
+  sessionCount: number | null;
   /** A22: the client the gateway serves — its version and build — when it serves one. */
   served: ClientBuildInfo | undefined;
   /** A22: why this device's last `device.update` was refused outright. */
@@ -53,10 +55,9 @@ export function DeviceRow({
   const agents = device.agents.filter((a) => a.available);
   const reach = device.online
     ? latency(device.latency_ms)
-    : strings.devices.lastSeen(relativeTime(device.last_seen));
+    : strings.devices.lastSeen(relativeAgo(device.last_seen));
 
   const notice = updateNotice(device, updateError);
-  const updating = device.update_state === 'updating';
 
   // A36: nobody asks for an update; a person only tries a failed one again. The
   // item is there while the failure is, and says why it cannot be pressed.
@@ -86,14 +87,10 @@ export function DeviceRow({
   };
 
   return (
-    <li className="device-row">
-      {/* The same glyph on every device, whatever its platform: a minimal
-          outline laptop, a rounded screen over one base line. The app cannot
-          tell a laptop from a desktop, and the mark is what keeps two rows
-          apart now that nothing is drawn between them. */}
-      <LaptopMinimal className="device-glyph" strokeWidth={1.5} aria-hidden />
+    <li className={cx('device-row', !device.online && 'offline')}>
+      <DeviceDisc ring={ringOf(notice)} faded={!device.online} />
 
-      <div className="device-main">
+      <div>
         <div className="device-name">
           {/* A38: the row itself opens the terminal. The link is stretched over
               the whole row in CSS, and the menu is lifted above it, so its
@@ -112,15 +109,13 @@ export function DeviceRow({
         </div>
         <div className="device-meta">
           <span className="device-status">
-            <OnlineDot online={device.online} pulse={updating} />
+            <OnlineDot online={device.online} />
             {device.online ? strings.devices.online : strings.devices.offline} ·{' '}
             {platformLabel(device.platform)}
           </span>
           <span className="device-reach">
-            {sessionCount > 0
-              ? strings.devices.sessionsCount(sessionCount)
-              : strings.devices.noSessions}{' '}
-            · {reach}
+            {sessionCount === null ? null : <>{sessionsWord(sessionCount)} · </>}
+            {reach}
           </span>
         </div>
         {notice ? (
@@ -147,19 +142,13 @@ export function DeviceRow({
               aria-label={agentLabel(agent.agent)}
               title={agentLabel(agent.agent)}
             >
-              <AgentLogo agent={agent.agent} />
+              <AgentLogo agent={agent.agent} tint />
             </span>
           ))
         )}
       </div>
 
-      <Popover
-        chevron={false}
-        ariaLabel={strings.a11y.openMenu}
-        align="end"
-        triggerClassName="device-menu-trigger"
-        label={<MoreHorizontal size={16} aria-hidden />}
-      >
+      <RowMenu>
         {(close) => (
           <ul className="menu" role="menu">
             <li>
@@ -219,7 +208,15 @@ export function DeviceRow({
             </li>
           </ul>
         )}
-      </Popover>
+      </RowMenu>
     </li>
   );
+}
+
+const sessionsWord = (count: number): string =>
+  count > 0 ? strings.devices.sessionsCount(count) : strings.devices.noSessions;
+
+function ringOf(notice: ReturnType<typeof updateNotice>): Ring {
+  if (!notice) return 'none';
+  return notice.tone === 'updating' ? 'working' : 'failed';
 }

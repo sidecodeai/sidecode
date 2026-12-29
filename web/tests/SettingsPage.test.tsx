@@ -16,6 +16,7 @@ import { api, type ConfigResponse } from '../src/lib/api';
 import { gatewayHost, initials } from '../src/lib/identity';
 import { forgetConsents, grantConsent, storedConsent } from '../src/stores/aiConsent';
 import { useAuth } from '../src/stores/auth';
+import { useConnectedApps } from '../src/stores/connectedApps';
 import { useConnection } from '../src/stores/connection';
 import { usePreferences } from '../src/stores/preferences';
 import { useSettings } from '../src/stores/settings';
@@ -35,11 +36,14 @@ import { labelled } from './choice';
 beforeEach(() => {
   useSettings.setState({ language: 'en' });
   useAuth.setState({ status: 'signed-in', username: 'admin', role: 'admin' });
+  useConnection.setState({ helloAt: 1 });
+  // A gateway without the MCP connector, which has said so.
+  useConnectedApps.setState({ status: 'absent' });
 });
 
 afterEach(() => {
   useAuth.setState({ config: null, version: null, protocol: null });
-  useConnection.setState({ status: 'closed', gatewayVersion: null, protocol: null });
+  useConnection.setState({ status: 'closed', gatewayVersion: null, protocol: null, helloAt: null });
 });
 
 /** What `GET /api/config` answers, with only the part a test cares about set. */
@@ -113,7 +117,7 @@ describe('settings: the sections', () => {
     expect(currentNavItem()).toBe(name);
     expect(screen.getByRole('link', { name })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: s.title })).toHaveAttribute('href', '/settings');
+    expect(screen.getByRole('link', { name: strings.nav.backToSettings })).toHaveAttribute('href', '/settings');
     // A section stands alone: no list of sections beside it.
     expect(listedSections()).toEqual([]);
   });
@@ -187,6 +191,16 @@ describe('settings: the rows', () => {
     expect(css).not.toMatch(/settings-note/);
     expect(css).toContain('min-height: var(--row-h-setting)');
   });
+
+  it('starts a group’s caption where the words in its rows start, at every width', () => {
+    const settings = readFileSync(resolve('src/features/settings/settings.css'), 'utf8');
+    const shared = readFileSync(resolve('src/components/ui.css'), 'utf8');
+
+    expect(shared).toMatch(/\.group-card \{[^}]*padding: 8px;/);
+    expect(shared).toMatch(/\.group-title \{[^}]*padding-left: calc\(8px \+ var\(--sp-4\)\);/);
+    const paddings = [...settings.matchAll(/\.settings-row[^{},]*\{[^}]*?padding[^:]*: ([^;]+);/g)].map((hit) => hit[1]);
+    expect(paddings).toEqual(['var(--sp-3) var(--sp-4)']);
+  });
 });
 
 /**
@@ -208,8 +222,8 @@ describe('settings: the header', () => {
     expect(host?.textContent).toBe('rc.example.com');
     expect(host).toHaveAttribute('title', 'rc.example.com');
     expect(header().querySelector('.avatar')?.textContent).toBe('AL');
-    // It opens the section, on the canvas rather than on a surface.
-    expect(header().closest('.surface')).toBeNull();
+    // It opens the section, on the canvas rather than on a card.
+    expect(header().closest('.group-card')).toBeNull();
   });
 
   it('carries the connection as a dot whose word is its label alone', () => {
@@ -372,8 +386,12 @@ describe("settings: while you're away", () => {
     renderSettings('/settings/general');
 
     const toggle = screen.getByRole('switch', { name: s.notify });
-    await waitFor(() => expect(toggle).toBeDisabled());
-    expect(screen.getByText(s.pushUnsupported)).toBeInTheDocument();
+    // The browser has yet to answer: the switch waits, and gives no reason.
+    expect(toggle).toBeDisabled();
+    expect(screen.getByText(s.notifyNote)).toBeInTheDocument();
+
+    expect(await screen.findByText(s.pushUnsupported)).toBeInTheDocument();
+    expect(toggle).toBeDisabled();
     expect(screen.queryByText(s.notifyNote)).toBeNull();
   });
 
@@ -446,6 +464,18 @@ describe("settings: while you're away", () => {
     expect(screen.getByRole('switch', { name: s.resumeAfterLimit })).toBeDisabled();
     expect(screen.getByText(s.resumeUnavailable)).toBeInTheDocument();
     expect(screen.queryByText(s.resumeAfterLimitNote)).toBeNull();
+  });
+
+  it('does not say so before the gateway has spoken', () => {
+    useConnection.setState({ helloAt: null });
+    renderSettings('/settings/general');
+
+    expect(screen.getByRole('switch', { name: s.resumeAfterLimit })).toBeDisabled();
+    expect(screen.getByText(s.resumeAfterLimitNote)).toBeInTheDocument();
+    expect(screen.queryByText(s.resumeUnavailable)).toBeNull();
+
+    act(() => useConnection.setState({ helloAt: 1 }));
+    expect(screen.getByText(s.resumeUnavailable)).toBeInTheDocument();
   });
 });
 
@@ -551,6 +581,20 @@ describe('settings: voice', () => {
     expect(dictationSwitch()).toBeDisabled();
   });
 
+  it('calls neither service missing before the gateway has spoken', () => {
+    useConnection.setState({ helloAt: null });
+    renderSettings('/settings/voice');
+
+    expect(screen.queryByText(s.voiceServerDisabled)).toBeNull();
+    expect(screen.queryByText(s.polishServerDisabled)).toBeNull();
+    expect(dictationSwitch()).toBeDisabled();
+    expect(screen.getByRole('switch', { name: s.polish })).toBeDisabled();
+
+    act(() => useConnection.setState({ helloAt: 1 }));
+    expect(screen.getByText(s.voiceServerDisabled)).toBeInTheDocument();
+    expect(screen.getByText(s.polishServerDisabled)).toBeInTheDocument();
+  });
+
   it('lets a permission held on a gateway that stopped transcribing still be withdrawn', async () => {
     const user = userEvent.setup();
     grantConsent('admin', 'dictation', null);
@@ -592,6 +636,8 @@ describe('settings: voice', () => {
     await user.click(screen.getByRole('button', { name: labelled(s.polishModel) }));
     await user.click(screen.getByRole('option', { name: 'gpt-4.1' }));
     expect(useSettings.getState().polishModel).toBe('gpt-4.1');
+    // The list is drawn on the body: a choice in it is not a press on the row, which would open it again.
+    expect(screen.queryByRole('listbox')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: s.polishStrong }));
     expect(useSettings.getState().polishStrength).toBe('strong');
@@ -631,11 +677,12 @@ describe('settings: voice', () => {
 
     await waitFor(() => expect(screen.getByText(s.polishModelsFailed)).toBeInTheDocument());
     expect(screen.queryByText(s.polishModelNote)).toBeNull();
-    // With no list to name it, the menu reads the model by the id it shows.
+    // With no list to name it, the menu reads the model by the id it shows, and has nothing to open.
     const select = screen.getByRole('button', { name: strings.a11y.choice(s.polishModel, 'gpt-4.1') });
     expect(select).toHaveTextContent('gpt-4.1');
+    expect(select).toBeDisabled();
     await user.click(select);
-    expect(screen.getByRole('listbox', { name: s.polishModel })).toBeInTheDocument();
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 
   it('disables the switch and says why in the row when the gateway has no polish model', () => {
@@ -673,7 +720,11 @@ describe('settings: reading', () => {
     expect([...language.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['English', '中文']);
     expect([...detail.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Simple', 'Detailed']);
     expect(screen.getByText(s.languageNote)).toBeInTheDocument();
-    expect(screen.getByText(s.timelineDetailNote)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Simple merges steps into short lines. Detailed gives each step its own line and adds messages from other agents.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('writes the detail level the reader picks', async () => {
@@ -705,6 +756,7 @@ describe('settings: reading', () => {
     expect(navItems()).toEqual(['通用', '语音', '账户']);
     expect(listedSections()).toEqual(['通用', '语音', '账户']);
     expect(captions()).toEqual(['阅读', '你不在时']);
+    expect(screen.getByText('简约把步骤并成短短一句。详细把每一步单独列成一行，还显示其他 Agent 的消息。')).toBeInTheDocument();
   });
 
   it('says Account in 中文', () => {

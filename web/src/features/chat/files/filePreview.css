@@ -1,0 +1,75 @@
+/* A file of the session's computer (`FilePreview.tsx`). */
+
+.file-place {
+  margin: 0 0 var(--sp-4);
+  color: var(--text-verb);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.file-text {
+  --r: var(--r-code);
+  margin: 0;
+  padding: 12px 14px;
+  background: #f7f7f9;
+  color: #2a2a2e;
+  font-size: 12.5px;
+  line-height: 21px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.file-text > span {
+  display: block;
+}
+
+/* Laid out once it comes near the screen. */
+.file-text > span[data-far] {
+  content-visibility: auto;
+}
+
+/* The whole line, whatever is on it. */
+.file-text > mark {
+  display: block;
+  margin: 0 -14px;
+  padding: 0 14px;
+  background: #fdf0c4;
+  color: inherit;
+}
+
+.file-picture {
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: auto;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  cursor: zoom-in;
+}
+
+.file-picture > img {
+  display: block;
+  max-width: 100%;
+  /* What a dialog as high as it may be (`.modal`) has left beside its title, the path and its buttons. */
+  max-height: max(160px, calc(min(88vh, 820px) - 200px));
+  margin: 0 auto;
+  border-radius: 10px;
+}
+
+.file-picture[data-actual] {
+  cursor: zoom-out;
+}
+
+.file-picture[data-actual] > img {
+  max-width: none;
+  max-height: none;
+}
+
+.file-said {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}

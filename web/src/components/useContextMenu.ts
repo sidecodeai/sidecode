@@ -1,7 +1,7 @@
 /**
  * What opens a context menu: a right-click at the pointer, the ContextMenu key
- * or Shift+F10 under the focused row, or a button of the row's own — the chat
- * sidebar's More — under that button. The panel itself is `ContextMenu`.
+ * or Shift+F10 under the focused row, or a button of the row's own, its More,
+ * beside that button. The panel itself is `ContextMenu`.
  */
 import {
   useCallback,
@@ -9,21 +9,19 @@ import {
   type HTMLAttributes,
   type KeyboardEvent,
   type MouseEvent,
+  type SyntheticEvent,
 } from 'react';
 import type { Point } from './popoverPlacement';
 
 /** How far in from a row's leading edge a menu opened by the keyboard sits. */
 const KEY_INSET = 24;
 
-/** How far under a button the menu it opens sits. */
-const BUTTON_GAP = 4;
-
 /** What an owner spreads on the element the menu belongs to. */
 type Trigger = Pick<HTMLAttributes<HTMLElement>, 'onContextMenu' | 'onKeyDown'>;
 
-/** Where an open menu is, and the row it was opened on. */
+/** Where an open menu is, at a point or beside a button, and the row it was opened on. */
 interface Opened {
-  at: Point;
+  at: Point | HTMLElement;
   anchor: HTMLElement;
 }
 
@@ -35,7 +33,7 @@ interface Opened {
  * closes when something that holds it scrolls.
  */
 export function useContextMenu(enabled: boolean): {
-  at: Point | null;
+  at: Point | HTMLElement | null;
   anchor: HTMLElement | null;
   close: () => void;
   openFrom: (button: HTMLElement) => void;
@@ -48,25 +46,28 @@ export function useContextMenu(enabled: boolean): {
 
   const close = useCallback(() => setOpened(null), []);
 
-  // A button opens the menu under itself, from its leading edge.
   const openFrom = useCallback((button: HTMLElement) => {
-    const box = button.getBoundingClientRect();
-    setOpened({ at: { x: box.left, y: box.bottom + BUTTON_GAP }, anchor: button });
+    setOpened({ at: button, anchor: button });
   }, []);
 
   if (!enabled) return { at: null, anchor: null, close, openFrom, triggerProps: {} };
 
+  // The menu and any dialog the row opens are portals, whose events also bubble
+  // through these handlers in the React tree: only one from inside the row counts.
+  const fromRow = (e: SyntheticEvent<HTMLElement>): boolean =>
+    e.target instanceof Node && e.currentTarget.contains(e.target);
+
   const onContextMenu = (e: MouseEvent<HTMLElement>): void => {
+    if (!fromRow(e)) return;
     e.preventDefault();
     setOpened({ at: { x: e.clientX, y: e.clientY }, anchor: e.currentTarget });
   };
 
   // The menu key and Shift+F10 name the focused row, not a pointer: the menu
-  // opens under it. The panel is a portal, whose keys also bubble through this
-  // handler in the React tree, so only a key from inside the row counts.
+  // opens under it.
   const onKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
     const asked = e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey);
-    if (!asked || !(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
+    if (!asked || !fromRow(e)) return;
     e.preventDefault();
     const row = e.currentTarget.getBoundingClientRect();
     setOpened({ at: { x: row.left + KEY_INSET, y: row.bottom }, anchor: e.currentTarget });

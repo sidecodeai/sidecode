@@ -1,7 +1,8 @@
 import { Mic, MicOff, PhoneOff, X } from 'lucide-react';
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../../components/Button';
+import { useFocusReturn } from '../../lib/useFocusReturn';
 import type { LiveStatus } from './api';
 import { DraftCard } from './DraftCard';
 import { HistoryPanel } from './HistoryPanel';
@@ -12,9 +13,10 @@ import { TranscriptList } from './TranscriptList';
 import type { LiveCall } from './useLiveCall';
 import { useStartTalking } from './useStartTalking';
 import { statusText } from './words';
+import '../../components/popover.css';
 import './live.css';
 
-/** The space between the bar the entry sits in and the panel under it. */
+/** The space between what the panel hangs under and the panel. */
 const GAP_PX = 8;
 
 interface Props {
@@ -23,12 +25,16 @@ interface Props {
   status: LiveStatus;
   /** Ask the gateway again, answering with what it says now. */
   refresh: () => Promise<LiveStatus>;
-  /** The entry's button: the panel hangs under the bar it is in, whichever page the entry is on. */
-  anchor: RefObject<HTMLElement | null>;
+  /** What the panel hangs under, whichever page the entry is on: the bar or the capsule it is in. */
+  under: () => Element | null;
+  /** Whether focus goes into the panel as it opens. */
+  takesFocus: boolean;
+  /** Puts focus on the entry's button: the panel is going with focus still in it. */
+  giveFocusBack: () => void;
   onClose: () => void;
 }
 
-export function LivePanel({ call, status, refresh, anchor, onClose }: Props) {
+export function LivePanel({ call, status, refresh, under, takesFocus, giveFocusBack, onClose }: Props) {
   const { phase, speaker, secondsLeft, transcript, notice, muted } = call.view;
   const inCall = phase === 'live' || phase === 'ending' || phase === 'connecting';
   const panel = useRef<HTMLElement>(null);
@@ -36,23 +42,42 @@ export function LivePanel({ call, status, refresh, anchor, onClose }: Props) {
   const startTalking = useStartTalking(refresh, () => void call.start());
 
   // A portal on the body, so no bar's own clipping or filter moves it: it is placed against the
-  // viewport, under the bar the button sits in.
+  // viewport.
   useLayoutEffect(() => {
     const place = (): void => {
       const el = panel.current;
-      const at = anchor.current;
+      const at = under();
       if (!el || !at) return;
-      const bar = at.closest('header') ?? at;
-      const top = Math.round(bar.getBoundingClientRect().bottom + GAP_PX);
+      const top = Math.round(at.getBoundingClientRect().bottom + GAP_PX);
       el.style.setProperty('--live-top', `${top}px`);
     };
     place();
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
-  }, [anchor]);
+  }, [under]);
+
+  useEffect(() => {
+    if (takesFocus) panel.current?.focus({ preventScroll: true });
+  }, [takesFocus]);
+  useFocusReturn(panel, giveFocusBack);
+
+  // Escape is the panel's only while focus is in it: the page goes on beside it. A permission it
+  // asks for is a dialog of its own, and so is Escape there.
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
+    if (e.key !== 'Escape' || !e.currentTarget.contains(e.target as Node)) return;
+    e.stopPropagation();
+    onClose();
+  };
 
   return createPortal(
-    <section className="live-panel" role="dialog" aria-label={t.title} ref={panel}>
+    <section
+      className="popover-panel live-panel"
+      role="dialog"
+      aria-label={t.title}
+      tabIndex={-1}
+      ref={panel}
+      onKeyDown={onKeyDown}
+    >
       <header className="live-head">
         <div>
           <h2 className="live-title">{t.title}</h2>
@@ -66,7 +91,7 @@ export function LivePanel({ call, status, refresh, anchor, onClose }: Props) {
       {inCall ? (
         <div className="live-status" data-speaker={speaker} data-muted={muted} aria-live="polite">
           <span className="live-orb" aria-hidden />
-          <span className="live-status-text">{statusText(call.view)}</span>
+          <span>{statusText(call.view)}</span>
           {secondsLeft !== null && phase === 'live' ? (
             <span className="live-left">{t.timeLeft(Math.ceil(secondsLeft / 60))}</span>
           ) : null}

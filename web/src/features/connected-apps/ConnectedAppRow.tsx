@@ -31,7 +31,7 @@ export function ConnectedAppRow({ app, onDisconnect }: Props) {
           </span>
           {badge ? <span className={cx('badge', !token && 'warn')}>{badge}</span> : null}
         </span>
-        <span className="settings-row-sentence connected-apps-facts">
+        <span className="settings-row-sentence facts">
           {facts(app).map((fact) => (
             <span key={fact} className={fact === app.host ? 'connected-apps-host' : undefined}>
               {fact}

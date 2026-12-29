@@ -1,31 +1,43 @@
 /*
- * A43 — the queue as one control. The chip is one more pill of the control
- * row, drawn by `.composer-bottom .pill` like the others; this is the list it
- * opens, one line per message in the order they will go, and the strip over
- * the field while it holds one of them.
+ * A43 — the queue as one word of the composer's row (`composerWord.css`), and the
+ * list it opens: one line per message, in the order they will go.
  */
+
+/* On the smallest phones, and on any with larger text, the number stands alone, in
+   the room of a finger; the list it opens says of what. The bar is 348 px wide in a
+   window of 380. */
+@container composer-bar (max-width: 24.9em) {
+  .up-next-word {
+    display: none;
+  }
+
+  .up-next-word + .num {
+    min-width: 20px;
+    text-align: center;
+  }
+}
 
 .up-next {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-width: 240px;
+  min-width: 260px;
 }
 
 .up-next-title {
   margin: 0;
-  padding: 6px 10px 2px;
+  padding: 6px 10px 4px;
+  color: var(--text-group);
   font-size: var(--fs-12);
-  font-weight: 500;
-  color: var(--ink-secondary);
 }
 
+/* Positioned, so that the count of a message's files, which is only heard, scrolls with it. */
 .up-next-list {
-  list-style: none;
+  position: relative;
+  max-height: 320px;
   margin: 0;
   padding: 0;
-  max-height: 320px;
   overflow-y: auto;
+  list-style: none;
 }
 
 .up-next-row {
@@ -37,21 +49,22 @@
 /* The message itself: a button that edits it, or plain text where it cannot. */
 .up-next-message {
   flex: 1;
-  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  min-width: 0;
   padding: 7px 10px;
   border: none;
-  border-radius: var(--r-sm);
+  border-radius: 14px;
   background: transparent;
-  color: inherit;
+  color: var(--text-body);
   font-size: var(--fs-14);
+  line-height: 20px;
   text-align: left;
 }
 
 .up-next-message:hover:not(.static) {
-  background: var(--surface-hover);
+  background: var(--hover);
 }
 
 .up-next-message.static {
@@ -67,43 +80,21 @@
 }
 
 .up-next-files {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  flex: none;
+  color: var(--text-extra);
   font-size: var(--fs-12);
-  color: var(--ink-secondary);
 }
 
-/*
- * Over the field while it holds a queued message: one quiet line, and the way
- * back out of it at the trailing edge.
- */
-.editing-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-2);
-  padding: 6px var(--sp-3);
-  border-radius: var(--r-md);
-  background: var(--surface-muted);
-  font-size: var(--fs-13);
-  color: var(--ink-secondary);
-}
-
-.editing-strip-text {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.editing-strip .link-btn {
+.up-next-row > .icon-btn {
   flex: none;
+  border-radius: 50%;
+  color: var(--text-verb);
 }
 
-.editing-strip .link-btn:disabled {
-  color: var(--ink-tertiary);
-  cursor: default;
+.up-next-row > .icon-btn:hover {
+  background: var(--hover);
+  color: var(--text-name);
 }

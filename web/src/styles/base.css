@@ -1,5 +1,6 @@
 @import './tokens.css';
 @import '../components/ui.css';
+@import '../components/glass.css';
 
 *,
 *::before,
@@ -15,6 +16,7 @@ body,
 
 body {
   margin: 0;
+  padding-right: var(--page-bar);
   background: var(--canvas);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -23,6 +25,28 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  /* Chinese set as a printer would: a little air where it meets Latin letters
+     and digits, and an opening mark flush with the start of its line. Kerning is
+     left to the browser: asked for by name, Firefox also narrows every Chinese
+     comma and full stop to half its width. */
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
+  /* No paragraph ends in a line of one character. Words that are typed, or arrive
+     while they are read, are left as they fall: lines above them would break anew. */
+  text-wrap: pretty;
+}
+
+textarea {
+  text-wrap: wrap;
+}
+
+/* Not in Safari, the one engine that knows this prefix: it leaves that air out of the
+   width of a box with a button, a checkbox or anything positioned in it, and would
+   break a line that has room. */
+@supports (-webkit-hyphens: none) {
+  body {
+    text-autospace: no-autospace;
+  }
 }
 
 h1,
@@ -57,14 +81,33 @@ samp {
   font-family: var(--font-mono);
 }
 
+/* Code is drawn as it was written: no air added between its scripts, no mark
+   narrowed and no two joined into one, which in a terminal would also pull the
+   cells out of line. */
+code,
+kbd,
+pre,
+samp,
+.mono,
+.xterm {
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
+  font-variant-ligatures: none;
+}
+
+/* The ring follows the shape of what has focus, so it sets none of its own. */
 :focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
+}
+
+/* A link in a sentence has no corner to follow. */
+:where(a:focus-visible) {
   border-radius: 4px;
 }
 
 ::selection {
-  background: rgba(17, 17, 17, 0.12);
+  background: rgba(10, 10, 28, 0.12);
 }
 
 .mono {
@@ -83,7 +126,14 @@ samp {
   border: 0;
 }
 
-.scroll-thin {
+/* A page and a list by the class, and with none whatever scrolls in a field, in a panel and over the composer. */
+.scroll-thin,
+textarea,
+.dock-notices,
+.popover-panel,
+.popover-panel *,
+.composer-box-above,
+.composer-box-above * {
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
 }

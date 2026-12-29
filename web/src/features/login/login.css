@@ -1,65 +1,41 @@
+/*
+ * The sign-in card, which also makes an account: one sheet on the canvas
+ * (`.page-card`), read down its middle, with one dark button; everything else on
+ * it that can be pressed is light, or underlined.
+ */
+
 .login {
   min-height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: var(--sp-6);
-  background: var(--canvas);
 }
 
-.login-card {
-  width: 100%;
-  max-width: 380px;
-  padding: var(--sp-8);
+.login-form {
   display: flex;
   flex-direction: column;
-  box-shadow: var(--shadow-1);
 }
 
-.login-brand {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-2);
+.login-form > .hint {
+  margin: 6px 0 var(--sp-2);
+  font-size: var(--fs-14);
+  line-height: calc(22em / 14);
+  text-align: center;
+  text-wrap: balance;
 }
 
-.login-brand h1 {
-  font-size: var(--fs-22);
-  font-weight: 600;
-  letter-spacing: -0.01em;
+.login-form > .btn.block {
+  margin-top: var(--sp-6);
 }
 
-.login-card .hint {
-  margin-bottom: var(--sp-6);
+/* The way to the other form (A24). */
+.login-form > .card-link {
+  margin-top: var(--sp-2);
 }
 
-.login-card .label {
-  margin-bottom: var(--sp-2);
-}
-
-.login-card .field {
-  margin-bottom: var(--sp-4);
-}
-
-.login-error {
-  margin: -6px 0 var(--sp-4);
-  color: var(--danger);
-  font-size: var(--fs-13);
-}
-
-/** A24: the one line under the button that swaps the card for the other form. */
-.login-switch {
-  margin-top: var(--sp-4);
-  align-self: center;
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--accent);
-  font: inherit;
-  font-size: var(--fs-13);
-  cursor: pointer;
-}
-
-.login-switch:hover {
-  text-decoration: underline;
+@media (max-width: 640px) {
+  .login {
+    padding: var(--sp-4);
+  }
 }

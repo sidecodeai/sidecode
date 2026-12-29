@@ -7,16 +7,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
 import { AgentLogo } from '../src/components/AgentLogo';
 import { Composer } from '../src/features/chat/Composer';
 import { StatusLine } from '../src/features/chat/StatusLine';
-import { NewSessionDrawer } from '../src/features/sessions/NewSessionDrawer';
-import { useDevices } from '../src/stores/devices';
-import { useSessions } from '../src/stores/sessions';
+import { emptyTimeline } from '../src/stores/timeline';
 import { agentLabel, strings } from '../src/strings';
-import { rpc } from '../src/lib/gateway';
-import { RequestError } from '../src/lib/ws';
 import {
   antigravityAgent,
   antigravityHello,
@@ -26,15 +21,13 @@ import {
   piAgent,
   sessions,
 } from '../mock/fixtures';
+import { composerField } from './composerField';
 import { fixturesAvailable, readFixture } from './fixtures';
 import type { AgentInfo, Session } from '../src/protocol/types';
 import { labelled } from './choice';
 
 vi.mock('../src/lib/gateway', () => ({
-  rpc: vi.fn(async (method: string, params: Record<string, unknown>) => {
-    if (method === 'device.dirs') return { path: '/Users/me', parent: null, entries: [], recent: [] };
-    if (method === 'device.git') return { git: null };
-    if (method === 'session.create') return { session: { ...params, session_id: 'ses-new' } };
+  rpc: vi.fn(async (method: string) => {
     throw new Error(`unexpected ${method}`);
   }),
 }));
@@ -118,12 +111,11 @@ describe('agent names and logos', () => {
     render(
       <StatusLine
         session={{ ...sessionOf('ses-pi'), state: 'running' }}
-        agent={piAgent}
         deviceOnline
-        onTakeover={vi.fn()}
+        timeline={emptyTimeline()}
       />,
     );
-    expect(screen.getByText(strings.status.workingSteer('pi'))).toBeInTheDocument();
+    expect(screen.getByText(strings.status.working('pi'))).toBeInTheDocument();
   });
 });
 
@@ -145,129 +137,6 @@ describe.runIf(fixturesAvailable())('the mock advertises what the contract does'
   });
 });
 
-const renderDrawer = () => {
-  useDevices.setState({ devices, loaded: true, error: null });
-  useSessions.setState({ sessions: {}, loaded: true, agentFilter: null });
-  render(
-    <MemoryRouter>
-      <NewSessionDrawer open onClose={vi.fn()} />
-    </MemoryRouter>,
-  );
-};
-
-const rowLabels = () => [...document.querySelectorAll('.label')].map((el) => el.textContent);
-
-describe('the new-session form draws what the agent has', () => {
-  it('offers all five agents, each named though it draws only its mark', () => {
-    renderDrawer();
-
-    const control = screen.getByRole('group', { name: strings.newSession.agent });
-    const logos = [...control.querySelectorAll('.agent-logo')].map((el) =>
-      el.getAttribute('data-agent'),
-    );
-    expect(logos).toEqual(['claude', 'codex', 'grok', 'pi', 'antigravity']);
-    // Every mark is a vector, Antigravity's too (A64), so the control holds no words.
-    expect(control.querySelectorAll('svg.agent-logo')).toHaveLength(5);
-    expect(control.textContent).toBe('');
-    for (const name of ['Claude Code', 'Codex', 'Grok Build', 'pi', 'Antigravity']) {
-      expect(screen.getByRole('button', { name })).toBeInTheDocument();
-    }
-  });
-
-  it("draws Antigravity's model, effort and permission lists, on its defaults (A64)", async () => {
-    renderDrawer();
-    await userEvent.click(screen.getByRole('button', { name: 'Antigravity' }));
-
-    expect(document.querySelector('.agent-line')?.textContent).toContain('Antigravity');
-    expect(screen.getByRole('button', { name: 'Model, Gemini 4 Neon' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Effort, High' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Permissions, Default' })).toBeInTheDocument();
-    // agy offers no speed tier.
-    expect(rowLabels()).not.toContain(strings.newSession.speed);
-  });
-
-  it.runIf(fixturesAvailable())(
-    'says what the device says when agy is not signed in there (A64)',
-    async () => {
-      const reply = readFixture<{ error: { code: string; message: string } }>(
-        'app/reply.error.antigravity-signed-out.json',
-      );
-      const answer = vi.mocked(rpc).getMockImplementation();
-      vi.mocked(rpc).mockImplementation(async (method, params) => {
-        if (method === 'session.create') throw new RequestError(reply.error);
-        return answer?.(method, params) as never;
-      });
-      try {
-        renderDrawer();
-        await userEvent.click(screen.getByRole('button', { name: 'Antigravity' }));
-        await userEvent.click(screen.getByRole('button', { name: new RegExp(strings.newSession.start) }));
-
-        expect(await screen.findByText(reply.error.message)).toBeInTheDocument();
-      } finally {
-        if (answer) vi.mocked(rpc).mockImplementation(answer);
-        // The tests after this one read the first session.create they find.
-        vi.mocked(rpc).mockClear();
-      }
-    },
-  );
-
-  it('names the chosen agent under the row', async () => {
-    renderDrawer();
-    await userEvent.click(screen.getByRole('button', { name: 'Grok Build' }));
-
-    expect(document.querySelector('.agent-line')?.textContent).toContain('Grok Build');
-    expect(document.querySelector('.agent-line')?.textContent).toContain('grok-4.6');
-  });
-
-  it('draws a permission row for pi, whose modes the extension enforces (A26)', async () => {
-    renderDrawer();
-    await userEvent.click(screen.getByRole('button', { name: 'pi' }));
-
-    expect(piAgent.permission_modes.map((mode) => mode.id)).toEqual([
-      'untrusted',
-      'on-request',
-      'never',
-    ]);
-    expect(rowLabels()).toContain(strings.newSession.permissions);
-    expect(screen.getByRole('button', { name: 'Permissions, Ask when needed' })).toHaveTextContent(
-      'Ask when needed',
-    );
-    expect(rowLabels()).toContain(strings.newSession.model);
-    expect(rowLabels()).toContain(strings.newSession.effort);
-  });
-
-  it('starts a pi session on the mode the device defaults to', async () => {
-    renderDrawer();
-    await userEvent.click(screen.getByRole('button', { name: 'pi' }));
-    await userEvent.click(screen.getByRole('button', { name: new RegExp(strings.newSession.start) }));
-
-    const call = vi.mocked(rpc).mock.calls.find(([method]) => method === 'session.create');
-    expect(call?.[1]).toMatchObject({
-      agent: 'pi',
-      effort: 'medium',
-      permission_mode: 'on-request',
-    });
-  });
-
-  it('draws no effort or permission row for an agent that lists neither', () => {
-    const device = devices[0];
-    if (!device) throw new Error('no mock device');
-    useDevices.setState({ devices: [{ ...device, agents: [sparseAgent] }], loaded: true, error: null });
-    useSessions.setState({ sessions: {}, loaded: true, agentFilter: null });
-    render(
-      <MemoryRouter>
-        <NewSessionDrawer open onClose={vi.fn()} />
-      </MemoryRouter>,
-    );
-
-    expect(rowLabels()).not.toContain(strings.newSession.effort);
-    expect(rowLabels()).not.toContain(strings.newSession.permissions);
-    expect(rowLabels()).toContain(strings.newSession.model);
-    // Nobody knows the id, so the control marks it with its own first letter.
-    expect(document.querySelector('.agent-logo')?.textContent).toBe('A');
-  });
-});
-
 const renderComposer = (session: Session, agent: AgentInfo) =>
   render(
     <Composer
@@ -282,6 +151,8 @@ const renderComposer = (session: Session, agent: AgentInfo) =>
       onSetOption={vi.fn()}
       onRemoveQueued={vi.fn()}
       onTakeover={vi.fn()}
+      stopping={false}
+      onStop={vi.fn()}
     />,
   );
 
@@ -292,9 +163,9 @@ describe('the composer draws what the agent has', () => {
     expect(screen.getByRole('button', { name: labelled(strings.composer.permissionMode) })).toHaveTextContent(
       'Ask when needed',
     );
-    expect(document.querySelector('.composer-chip.readonly')).toBeNull();
+    expect(document.querySelector('.composer-word.readonly')).toBeNull();
     expect(screen.getByRole('button', { name: labelled(strings.composer.modelCard) })).toHaveTextContent(
-      'Claude Sonnet 4.5 High',
+      'Claude Sonnet 4.5 · High',
     );
   });
 
@@ -315,52 +186,34 @@ describe('the composer draws what the agent has', () => {
   it('writes nothing on a terminal-held Grok session', () => {
     renderComposer(sessionOf('ses-grok-terminal'), grokAgent);
 
-    expect(screen.getByLabelText(strings.composer.placeholder)).toBeDisabled();
+    expect(composerField()).toBeDisabled();
     // A25: Grok cannot be taken over, so the bar only says who holds it.
     expect(grokAgent.capabilities).not.toContain('takeover');
-    expect(screen.queryByRole('button', { name: strings.chat.takeOver })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: strings.compose.takeOver })).not.toBeInTheDocument();
   });
 });
 
 /**
  * `docs/DESIGN.md` § "The composer": a held session's field only says who holds
- * it. Taking it over is the status line's clause, drawn where the button is.
+ * it, and Take over stands beside it where the agent can be taken over.
  */
 describe('taking over is offered where the agent can be taken over', () => {
-  const placeholderOf = () =>
-    screen.getByLabelText(strings.composer.placeholder).getAttribute('placeholder');
+  const placeholderOf = () => composerField().getAttribute('placeholder');
+  const takeOver = () => screen.queryByRole('button', { name: strings.compose.takeOver });
 
-  const renderStatus = (id: string, agent: AgentInfo) => {
-    render(<StatusLine session={sessionOf(id)} agent={agent} deviceOnline onTakeover={vi.fn()} />);
-    return document.querySelector('.status-line')?.textContent ?? '';
-  };
-
-  it('keeps the field to who holds it on an agent that can be taken over', () => {
+  it('says who holds it, and offers to take it over', () => {
     expect(claudeAgent.capabilities).toContain('takeover');
     renderComposer(sessionOf('ses-terminal'), claudeAgent);
 
-    expect(placeholderOf()).toBe(strings.composer.placeholderTerminal);
+    expect(placeholderOf()).toBe(strings.compose.terminal);
+    expect(takeOver()).toBeInTheDocument();
   });
 
-  it('keeps the field to who holds it on one that cannot', () => {
+  it('says who holds it and offers nothing on one that cannot', () => {
     expect(grokAgent.capabilities).not.toContain('takeover');
     renderComposer(sessionOf('ses-grok-terminal'), grokAgent);
 
-    expect(placeholderOf()).toBe(strings.composer.placeholderTerminal);
-  });
-
-  it('adds the clause to the status line where the agent can be taken over', () => {
-    const line = renderStatus('ses-terminal', claudeAgent);
-
-    expect(line).toContain(strings.status.terminalControlled);
-    expect(line).toContain(strings.status.takeOverToSend);
-    expect(screen.getByRole('button', { name: strings.chat.takeOver })).toBeInTheDocument();
-  });
-
-  it('leaves the clause off where it cannot', () => {
-    const line = renderStatus('ses-grok-terminal', grokAgent);
-
-    expect(line).toBe(strings.status.terminalControlled);
-    expect(screen.queryByRole('button', { name: strings.chat.takeOver })).not.toBeInTheDocument();
+    expect(placeholderOf()).toBe(strings.compose.terminal);
+    expect(takeOver()).not.toBeInTheDocument();
   });
 });

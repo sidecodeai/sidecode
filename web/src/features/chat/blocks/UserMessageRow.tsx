@@ -3,34 +3,40 @@ import { cx } from '../../../lib/cx';
 import { useNow } from '../../../lib/useNow';
 import { strings } from '../../../strings';
 import { deliveryLabel } from '../attach';
+import { useOutbox, type PendingSend } from '../../../stores/outbox';
 import { isUnconfirmed, type OptimisticBlock } from '../../../stores/timeline';
 import type { UserMessageEvent } from '../../../protocol/types';
+import { CopyWhole } from './CopyWhole';
 
-export function UserMessageRow({
-  event,
-  pending,
-}: {
+interface Props {
   event: UserMessageEvent;
   /** A12: set while this app is still waiting for the device to echo the send. */
   pending?: OptimisticBlock;
-}) {
+}
+
+/** What the person said, on their side: where it came from above the bubble, how far it got below it. */
+export function UserMessageRow({ event, pending }: Props) {
   // A10: on a shared session the device may still be holding this message.
   const delivery = deliveryLabel(event.delivery);
   const origin = originLabel(event.source);
+  const attached = event.attachments?.length ?? 0;
   return (
     <div className="user-row">
+      {origin ? <span className="user-origin">{origin}</span> : null}
       <div className={cx('user-bubble', pending !== undefined && 'pending')}>
-        {origin ? <span className="user-origin">{origin}</span> : null}
-        <p>{event.text}</p>
-        {event.attachments && event.attachments.length > 0 ? (
+        {event.text ? <p>{event.text}</p> : null}
+        {attached > 0 ? (
           <p className="user-attachments">
-            <Paperclip size={12} aria-hidden />
-            {strings.chat.attachments(event.attachments.length)}
+            <Paperclip size={14} aria-hidden />
+            {strings.chat.attachments(attached)}
           </p>
         ) : null}
-        {pending ? <PendingChip block={pending} /> : null}
-        {!pending && delivery ? <span className="delivery-chip">{delivery}</span> : null}
+        {event.text ? (
+          <CopyWhole text={event.text} label={strings.chat.copyMessage} corner="left" />
+        ) : null}
       </div>
+      {pending ? <PendingChip block={pending} /> : null}
+      {!pending && delivery ? <span className="delivery-chip">{delivery}</span> : null}
     </div>
   );
 }
@@ -48,19 +54,24 @@ function originLabel(source: UserMessageEvent['source']): string | null {
   return null;
 }
 
-/** The chip on a send the device has not confirmed, re-read on a slow clock. */
+/** What is said of a send the device has not confirmed, re-read on a slow clock. */
 function PendingChip({ block }: { block: OptimisticBlock }) {
   const now = useNow(5_000);
-  return <span className="delivery-chip">{pendingLabel(block, now)}</span>;
+  const send = useOutbox((s) => s.pending[block.id]);
+  return <span className="delivery-chip">{pendingLabel(block, send, now)}</span>;
 }
 
 /**
  * A14: a steered message is accepted at once but only reaches the agent at its
  * next step, so it says so instead of counting the seconds towards a delivery
- * problem it does not have.
+ * problem it does not have. Any other is unconfirmed as soon as the page offers
+ * its Retry, and once it has waited a minute for an answer. A Retry starts over.
  */
-function pendingLabel(block: OptimisticBlock, now: number): string {
+function pendingLabel(block: OptimisticBlock, send: PendingSend | undefined, now: number): string {
   if (block.accepted === 'steered') return strings.chat.steering;
-  if (isUnconfirmed(block, now)) return strings.composer.deliveryUnconfirmed;
+  const offered = send !== undefined && send.error !== null;
+  if (offered || isUnconfirmed({ ...block, at: send?.at ?? block.at }, now)) {
+    return strings.composer.deliveryUnconfirmed;
+  }
   return strings.chat.sending;
 }

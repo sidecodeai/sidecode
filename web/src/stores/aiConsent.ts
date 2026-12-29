@@ -42,8 +42,8 @@ export const consentValue = (feature: ConsentFeature, provider: string | null): 
 const listeners = new Set<() => void>();
 const notify = (): void => listeners.forEach((listener) => listener());
 
-/** Every change made here, and one another tab of this browser made. */
-function subscribe(listener: () => void): () => void {
+/** Calls `listener` at every change made here, and at one another tab of this browser made. */
+export function watchConsents(listener: () => void): () => void {
   listeners.add(listener);
   window.addEventListener('storage', listener);
   return () => {
@@ -85,10 +85,6 @@ export function declinePolish(username: string, provider: string | null): void {
   notify();
 }
 
-/** Whether Not now was said at a dictation to the present polish text naming this provider. */
-export const polishDeclined = (username: string, provider: string | null): boolean =>
-  readStored(declinedKey(username)) === consentValue('polish', provider);
-
 /** The person withdrew it, in Settings. */
 export function withdrawConsent(username: string, feature: ConsentFeature): void {
   void storage.removeItem(keyOf(username, feature));
@@ -107,12 +103,12 @@ export function forgetConsents(username: string): void {
  * following every change; never for nobody signed in.
  */
 export function useConsent(username: string | null, feature: ConsentFeature, provider: string | null): boolean {
-  const stored = useSyncExternalStore(subscribe, () => (username ? storedConsent(username, feature) : null));
+  const stored = useSyncExternalStore(watchConsents, () => (username ? storedConsent(username, feature) : null));
   return stored !== null && stored === consentValue(feature, provider);
 }
 
 /** Whether Not now holds for polish at a dictation, following every change. */
 export function usePolishDeclined(username: string | null, provider: string | null): boolean {
-  const stored = useSyncExternalStore(subscribe, () => (username ? readStored(declinedKey(username)) : null));
+  const stored = useSyncExternalStore(watchConsents, () => (username ? readStored(declinedKey(username)) : null));
   return stored !== null && stored === consentValue('polish', provider);
 }

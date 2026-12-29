@@ -1,0 +1,1362 @@
+{
+  "about": "What the accounts on a computer have left: the rings beside the session list, and the panel they open.",
+  "cases": [
+    {
+      "name": "an account with two windows",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "plan": "max",
+              "tier": "Max 20x",
+              "limits": [
+                { "window_minutes": 300, "used_percent": 16, "resets_at": 1798041600000 },
+                { "window_minutes": 10080, "used_percent": 54, "resets_at": 1798293600000 }
+              ]
+            }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "plan": "max",
+          "tier": "Max 20x",
+          "windows": [{ "minutes": 300, "left": 0.84, "resetsAt": 1798041600000 }, { "minutes": 10080, "left": 0.46, "resetsAt": 1798293600000 }]
+        }
+      ],
+      "rings": [
+        {
+          "account": 0,
+          "windows": [{ "minutes": 300, "left": 0.84, "percent": 84, "level": "plenty" }, { "minutes": 10080, "left": 0.46, "percent": 46, "level": "plenty" }]
+        }
+      ],
+      "spoken": { "en": "What's left, Claude Code 5-hour 84% left, 7-day 46% left", "zh-Hans": "还剩多少额度：Claude Code 5 小时 还剩 84%, 7 天 还剩 46%" },
+      "panel": [
+        {
+          "account": 0,
+          "note": { "en": "Max 20x", "zh-Hans": "Max 20x" },
+          "windows": [
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "84% left", "zh-Hans": "还剩 84%" }, { "en": "back in 2h", "zh-Hans": "2 小时后恢复" }],
+              "percent": 84,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "46% left", "zh-Hans": "还剩 46%" }, { "en": "back in 3d", "zh-Hans": "3 天后恢复" }],
+              "percent": 46,
+              "level": "plenty"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the shorter window is drawn outside, whatever order they come in",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "plan": "max",
+              "limits": [
+                { "window_minutes": 10080, "used_percent": 54, "resets_at": 1798293600000 },
+                { "window_minutes": 300, "used_percent": 16, "resets_at": 1798041600000 }
+              ]
+            }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "plan": "max",
+          "windows": [{ "minutes": 10080, "left": 0.46, "resetsAt": 1798293600000 }, { "minutes": 300, "left": 0.84, "resetsAt": 1798041600000 }]
+        }
+      ],
+      "rings": [
+        {
+          "account": 0,
+          "windows": [{ "minutes": 300, "left": 0.84, "percent": 84, "level": "plenty" }, { "minutes": 10080, "left": 0.46, "percent": 46, "level": "plenty" }]
+        }
+      ],
+      "spoken": { "en": "What's left, Claude Code 5-hour 84% left, 7-day 46% left", "zh-Hans": "还剩多少额度：Claude Code 5 小时 还剩 84%, 7 天 还剩 46%" },
+      "panel": [
+        {
+          "account": 0,
+          "note": { "en": "Max", "zh-Hans": "Max" },
+          "windows": [
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "46% left", "zh-Hans": "还剩 46%" }, { "en": "back in 3d", "zh-Hans": "3 天后恢复" }],
+              "percent": 46,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "84% left", "zh-Hans": "还剩 84%" }, { "en": "back in 2h", "zh-Hans": "2 小时后恢复" }],
+              "percent": 84,
+              "level": "plenty"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the conversation's agent comes first, the others as the device has them",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "plan": "max",
+              "tier": "Max 20x",
+              "limits": [
+                { "window_minutes": 300, "used_percent": 16, "resets_at": 1798041600000 },
+                { "window_minutes": 10080, "used_percent": 54, "resets_at": 1798293600000 }
+              ]
+            }
+          ]
+        },
+        {
+          "agent": "codex",
+          "accounts": [
+            { "provider": "openai", "method": "account", "plan": "pro", "limits": [{ "window_minutes": 300, "used_percent": 84, "resets_at": 1798038000000 }] }
+          ]
+        },
+        {
+          "agent": "grok",
+          "accounts": [
+            {
+              "provider": "xai",
+              "method": "account",
+              "plan": "supergrok",
+              "limits": [{ "window_minutes": 10080, "used_percent": 30, "resets_at": 1798466400000 }]
+            }
+          ]
+        }
+      ],
+      "agent": "grok",
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "plan": "max",
+          "tier": "Max 20x",
+          "windows": [{ "minutes": 300, "left": 0.84, "resetsAt": 1798041600000 }, { "minutes": 10080, "left": 0.46, "resetsAt": 1798293600000 }]
+        },
+        {
+          "agent": "codex",
+          "provider": "openai",
+          "method": "account",
+          "plan": "pro",
+          "windows": [{ "minutes": 300, "left": 0.16, "resetsAt": 1798038000000 }]
+        },
+        {
+          "agent": "grok",
+          "provider": "xai",
+          "method": "account",
+          "plan": "supergrok",
+          "windows": [{ "minutes": 10080, "left": 0.7, "resetsAt": 1798466400000 }]
+        }
+      ],
+      "rings": [
+        { "account": 2, "windows": [{ "minutes": 10080, "left": 0.7, "percent": 70, "level": "plenty" }] },
+        {
+          "account": 0,
+          "windows": [{ "minutes": 300, "left": 0.84, "percent": 84, "level": "plenty" }, { "minutes": 10080, "left": 0.46, "percent": 46, "level": "plenty" }]
+        },
+        { "account": 1, "windows": [{ "minutes": 300, "left": 0.16, "percent": 16, "level": "low" }] }
+      ],
+      "spoken": {
+        "en": "What's left, Grok Build 7-day 70% left; Claude Code 5-hour 84% left, 7-day 46% left; Codex 5-hour 16% left",
+        "zh-Hans": "还剩多少额度：Grok Build 7 天 还剩 70%; Claude Code 5 小时 还剩 84%, 7 天 还剩 46%; Codex 5 小时 还剩 16%"
+      },
+      "panel": [
+        {
+          "account": 2,
+          "note": { "en": "Supergrok", "zh-Hans": "Supergrok" },
+          "windows": [
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "70% left", "zh-Hans": "还剩 70%" }, { "en": "back in 5d", "zh-Hans": "5 天后恢复" }],
+              "percent": 70,
+              "level": "plenty"
+            }
+          ]
+        },
+        {
+          "account": 0,
+          "note": { "en": "Max 20x", "zh-Hans": "Max 20x" },
+          "windows": [
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "84% left", "zh-Hans": "还剩 84%" }, { "en": "back in 2h", "zh-Hans": "2 小时后恢复" }],
+              "percent": 84,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "46% left", "zh-Hans": "还剩 46%" }, { "en": "back in 3d", "zh-Hans": "3 天后恢复" }],
+              "percent": 46,
+              "level": "plenty"
+            }
+          ]
+        },
+        {
+          "account": 1,
+          "note": { "en": "Pro", "zh-Hans": "Pro" },
+          "windows": [
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "16% left", "zh-Hans": "还剩 16%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 16,
+              "level": "low"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a conversation with an agent that has no account",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "plan": "max",
+              "tier": "Max 20x",
+              "limits": [
+                { "window_minutes": 300, "used_percent": 16, "resets_at": 1798041600000 },
+                { "window_minutes": 10080, "used_percent": 54, "resets_at": 1798293600000 }
+              ]
+            }
+          ]
+        },
+        {
+          "agent": "codex",
+          "accounts": [
+            { "provider": "openai", "method": "account", "plan": "pro", "limits": [{ "window_minutes": 300, "used_percent": 84, "resets_at": 1798038000000 }] }
+          ]
+        }
+      ],
+      "agent": "pi",
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "plan": "max",
+          "tier": "Max 20x",
+          "windows": [{ "minutes": 300, "left": 0.84, "resetsAt": 1798041600000 }, { "minutes": 10080, "left": 0.46, "resetsAt": 1798293600000 }]
+        },
+        {
+          "agent": "codex",
+          "provider": "openai",
+          "method": "account",
+          "plan": "pro",
+          "windows": [{ "minutes": 300, "left": 0.16, "resetsAt": 1798038000000 }]
+        }
+      ],
+      "rings": [
+        {
+          "account": 0,
+          "windows": [{ "minutes": 300, "left": 0.84, "percent": 84, "level": "plenty" }, { "minutes": 10080, "left": 0.46, "percent": 46, "level": "plenty" }]
+        },
+        { "account": 1, "windows": [{ "minutes": 300, "left": 0.16, "percent": 16, "level": "low" }] }
+      ],
+      "spoken": {
+        "en": "What's left, Claude Code 5-hour 84% left, 7-day 46% left; Codex 5-hour 16% left",
+        "zh-Hans": "还剩多少额度：Claude Code 5 小时 还剩 84%, 7 天 还剩 46%; Codex 5 小时 还剩 16%"
+      },
+      "panel": [
+        {
+          "account": 0,
+          "note": { "en": "Max 20x", "zh-Hans": "Max 20x" },
+          "windows": [
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "84% left", "zh-Hans": "还剩 84%" }, { "en": "back in 2h", "zh-Hans": "2 小时后恢复" }],
+              "percent": 84,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "46% left", "zh-Hans": "还剩 46%" }, { "en": "back in 3d", "zh-Hans": "3 天后恢复" }],
+              "percent": 46,
+              "level": "plenty"
+            }
+          ]
+        },
+        {
+          "account": 1,
+          "note": { "en": "Pro", "zh-Hans": "Pro" },
+          "windows": [
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "16% left", "zh-Hans": "还剩 16%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 16,
+              "level": "low"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "four accounts: three rings, and all of them in the panel",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "plan": "max",
+              "tier": "Max 20x",
+              "limits": [
+                { "window_minutes": 300, "used_percent": 16, "resets_at": 1798041600000 },
+                { "window_minutes": 10080, "used_percent": 54, "resets_at": 1798293600000 }
+              ]
+            }
+          ]
+        },
+        {
+          "agent": "codex",
+          "accounts": [
+            { "provider": "openai", "method": "account", "plan": "pro", "limits": [{ "window_minutes": 300, "used_percent": 84, "resets_at": 1798038000000 }] }
+          ]
+        },
+        {
+          "agent": "grok",
+          "accounts": [
+            {
+              "provider": "xai",
+              "method": "account",
+              "plan": "supergrok",
+              "limits": [{ "window_minutes": 10080, "used_percent": 30, "resets_at": 1798466400000 }]
+            }
+          ]
+        },
+        {
+          "agent": "antigravity",
+          "accounts": [
+            {
+              "provider": "google",
+              "method": "account",
+              "tier": "Google AI Pro",
+              "limits": [
+                { "window_minutes": 300, "scope": "Gemini Models", "used_percent": 0 },
+                { "window_minutes": 10080, "used_percent": 8, "resets_at": 1798552800000 }
+              ]
+            }
+          ]
+        }
+      ],
+      "agent": "antigravity",
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "plan": "max",
+          "tier": "Max 20x",
+          "windows": [{ "minutes": 300, "left": 0.84, "resetsAt": 1798041600000 }, { "minutes": 10080, "left": 0.46, "resetsAt": 1798293600000 }]
+        },
+        {
+          "agent": "codex",
+          "provider": "openai",
+          "method": "account",
+          "plan": "pro",
+          "windows": [{ "minutes": 300, "left": 0.16, "resetsAt": 1798038000000 }]
+        },
+        {
+          "agent": "grok",
+          "provider": "xai",
+          "method": "account",
+          "plan": "supergrok",
+          "windows": [{ "minutes": 10080, "left": 0.7, "resetsAt": 1798466400000 }]
+        },
+        {
+          "agent": "antigravity",
+          "provider": "google",
+          "method": "account",
+          "tier": "Google AI Pro",
+          "windows": [{ "minutes": 300, "scope": "Gemini Models", "left": 1 }, { "minutes": 10080, "left": 0.92, "resetsAt": 1798552800000 }]
+        }
+      ],
+      "rings": [
+        { "account": 3, "windows": [{ "minutes": 10080, "left": 0.92, "percent": 92, "level": "plenty" }] },
+        {
+          "account": 0,
+          "windows": [{ "minutes": 300, "left": 0.84, "percent": 84, "level": "plenty" }, { "minutes": 10080, "left": 0.46, "percent": 46, "level": "plenty" }]
+        },
+        { "account": 1, "windows": [{ "minutes": 300, "left": 0.16, "percent": 16, "level": "low" }] }
+      ],
+      "spoken": {
+        "en": "What's left, Antigravity 7-day 92% left; Claude Code 5-hour 84% left, 7-day 46% left; Codex 5-hour 16% left",
+        "zh-Hans": "还剩多少额度：Antigravity 7 天 还剩 92%; Claude Code 5 小时 还剩 84%, 7 天 还剩 46%; Codex 5 小时 还剩 16%"
+      },
+      "panel": [
+        {
+          "account": 3,
+          "note": { "en": "Google AI Pro", "zh-Hans": "Google AI Pro" },
+          "windows": [
+            {
+              "facts": [
+                { "en": "5-hour", "zh-Hans": "5 小时" },
+                { "en": "Gemini Models", "zh-Hans": "Gemini Models" },
+                { "en": "100% left", "zh-Hans": "还剩 100%" }
+              ],
+              "percent": 100,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "92% left", "zh-Hans": "还剩 92%" }, { "en": "back in 6d", "zh-Hans": "6 天后恢复" }],
+              "percent": 92,
+              "level": "plenty"
+            }
+          ]
+        },
+        {
+          "account": 0,
+          "note": { "en": "Max 20x", "zh-Hans": "Max 20x" },
+          "windows": [
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "84% left", "zh-Hans": "还剩 84%" }, { "en": "back in 2h", "zh-Hans": "2 小时后恢复" }],
+              "percent": 84,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "46% left", "zh-Hans": "还剩 46%" }, { "en": "back in 3d", "zh-Hans": "3 天后恢复" }],
+              "percent": 46,
+              "level": "plenty"
+            }
+          ]
+        },
+        {
+          "account": 1,
+          "note": { "en": "Pro", "zh-Hans": "Pro" },
+          "windows": [
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "16% left", "zh-Hans": "还剩 16%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 16,
+              "level": "low"
+            }
+          ]
+        },
+        {
+          "account": 2,
+          "note": { "en": "Supergrok", "zh-Hans": "Supergrok" },
+          "windows": [
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "70% left", "zh-Hans": "还剩 70%" }, { "en": "back in 5d", "zh-Hans": "5 天后恢复" }],
+              "percent": 70,
+              "level": "plenty"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "three windows: an arc for the shortest and the longest, a line for each",
+      "agents": [
+        {
+          "agent": "codex",
+          "accounts": [
+            {
+              "provider": "openai",
+              "method": "account",
+              "plan": "pro",
+              "limits": [
+                { "window_minutes": 1440, "used_percent": 50, "resets_at": 1798066800000 },
+                { "window_minutes": 10080, "used_percent": 10, "resets_at": 1798552800000 },
+                { "window_minutes": 300, "used_percent": 90, "resets_at": 1798038000000 }
+              ]
+            }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "codex",
+          "provider": "openai",
+          "method": "account",
+          "plan": "pro",
+          "windows": [
+            { "minutes": 1440, "left": 0.5, "resetsAt": 1798066800000 },
+            { "minutes": 10080, "left": 0.9, "resetsAt": 1798552800000 },
+            { "minutes": 300, "left": 0.1, "resetsAt": 1798038000000 }
+          ]
+        }
+      ],
+      "rings": [
+        {
+          "account": 0,
+          "windows": [{ "minutes": 300, "left": 0.1, "percent": 10, "level": "low" }, { "minutes": 10080, "left": 0.9, "percent": 90, "level": "plenty" }]
+        }
+      ],
+      "spoken": { "en": "What's left, Codex 5-hour 10% left, 7-day 90% left", "zh-Hans": "还剩多少额度：Codex 5 小时 还剩 10%, 7 天 还剩 90%" },
+      "panel": [
+        {
+          "account": 0,
+          "note": { "en": "Pro", "zh-Hans": "Pro" },
+          "windows": [
+            {
+              "facts": [{ "en": "24-hour", "zh-Hans": "24 小时" }, { "en": "50% left", "zh-Hans": "还剩 50%" }, { "en": "back in 9h", "zh-Hans": "9 小时后恢复" }],
+              "percent": 50,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "90% left", "zh-Hans": "还剩 90%" }, { "en": "back in 6d", "zh-Hans": "6 天后恢复" }],
+              "percent": 90,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "10% left", "zh-Hans": "还剩 10%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 10,
+              "level": "low"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a window of one model has a line that names it, and no arc",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "tier": "Max 20x",
+              "limits": [
+                { "window_minutes": 300, "used_percent": 16, "resets_at": 1798038000000 },
+                { "window_minutes": 10080, "scope": "Fable", "used_percent": 64, "resets_at": 1798293600000 }
+              ]
+            }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "tier": "Max 20x",
+          "windows": [
+            { "minutes": 300, "left": 0.84, "resetsAt": 1798038000000 },
+            { "minutes": 10080, "scope": "Fable", "left": 0.36, "resetsAt": 1798293600000 }
+          ]
+        }
+      ],
+      "rings": [{ "account": 0, "windows": [{ "minutes": 300, "left": 0.84, "percent": 84, "level": "plenty" }] }],
+      "spoken": { "en": "What's left, Claude Code 5-hour 84% left", "zh-Hans": "还剩多少额度：Claude Code 5 小时 还剩 84%" },
+      "panel": [
+        {
+          "account": 0,
+          "note": { "en": "Max 20x", "zh-Hans": "Max 20x" },
+          "windows": [
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "84% left", "zh-Hans": "还剩 84%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 84,
+              "level": "plenty"
+            },
+            {
+              "facts": [
+                { "en": "7-day", "zh-Hans": "7 天" },
+                { "en": "Fable", "zh-Hans": "Fable" },
+                { "en": "36% left", "zh-Hans": "还剩 36%" },
+                { "en": "back in 3d", "zh-Hans": "3 天后恢复" }
+              ],
+              "percent": 36,
+              "level": "plenty"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an account with a window of one model alone has no ring",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "plan": "max",
+              "limits": [{ "window_minutes": 10080, "scope": "Fable", "used_percent": 64, "resets_at": 1798293600000 }]
+            }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "plan": "max",
+          "windows": [{ "minutes": 10080, "scope": "Fable", "left": 0.36, "resetsAt": 1798293600000 }]
+        }
+      ],
+      "rings": [],
+      "panel": [
+        {
+          "account": 0,
+          "note": { "en": "Max", "zh-Hans": "Max" },
+          "windows": [
+            {
+              "facts": [
+                { "en": "7-day", "zh-Hans": "7 天" },
+                { "en": "Fable", "zh-Hans": "Fable" },
+                { "en": "36% left", "zh-Hans": "还剩 36%" },
+                { "en": "back in 3d", "zh-Hans": "3 天后恢复" }
+              ],
+              "percent": 36,
+              "level": "plenty"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a key has no ring",
+      "agents": [{ "agent": "pi", "accounts": [{ "provider": "openai", "method": "api_key", "endpoint": "api.relay.example" }] }],
+      "now": 1798034400000,
+      "accounts": [{ "agent": "pi", "provider": "openai", "method": "api_key", "windows": [] }],
+      "rings": [],
+      "panel": [{ "account": 0, "note": { "en": "API key", "zh-Hans": "API 密钥" }, "windows": [] }]
+    },
+    {
+      "name": "without a window an account is in the panel for its plan, and not at all without one",
+      "agents": [
+        { "agent": "codex", "accounts": [{ "provider": "openai", "method": "account", "plan": "plus", "limits": [] }] },
+        { "agent": "grok", "accounts": [{ "provider": "xai", "method": "account", "plan": null }] }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        { "agent": "codex", "provider": "openai", "method": "account", "plan": "plus", "windows": [] },
+        { "agent": "grok", "provider": "xai", "method": "account", "windows": [] }
+      ],
+      "rings": [],
+      "panel": [{ "account": 0, "note": { "en": "Plus", "zh-Hans": "Plus" }, "windows": [] }]
+    },
+    {
+      "name": "an account the device could not read",
+      "agents": [
+        { "agent": "codex", "accounts": [{ "provider": "openai", "method": "account", "plan": "pro", "limits_error": "Codex did not answer." }] },
+        { "agent": "grok", "accounts": [{ "provider": "xai", "method": "account", "limits_error": "Grok did not answer." }] }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        { "agent": "codex", "provider": "openai", "method": "account", "plan": "pro", "error": "Codex did not answer.", "windows": [] },
+        { "agent": "grok", "provider": "xai", "method": "account", "error": "Grok did not answer.", "windows": [] }
+      ],
+      "rings": [],
+      "panel": [{ "account": 0, "note": { "en": "Pro", "zh-Hans": "Pro" }, "failed": true, "windows": [] }, { "account": 1, "failed": true, "windows": [] }]
+    },
+    {
+      "name": "no agent has an account",
+      "agents": [{ "agent": "claude" }, { "agent": "codex", "accounts": [] }],
+      "now": 1798034400000,
+      "accounts": [],
+      "rings": [],
+      "panel": []
+    },
+    {
+      "name": "the vendor tells two accounts of one agent apart",
+      "agents": [
+        {
+          "agent": "pi",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "plan": "pro",
+              "limits": [{ "window_minutes": 300, "used_percent": 50, "resets_at": 1798038000000 }]
+            },
+            { "provider": "openai", "method": "api_key" }
+          ]
+        },
+        {
+          "agent": "codex",
+          "accounts": [
+            { "provider": "openai", "method": "account", "plan": "pro", "limits": [{ "window_minutes": 300, "used_percent": 84, "resets_at": 1798038000000 }] }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        { "agent": "pi", "provider": "anthropic", "method": "account", "plan": "pro", "windows": [{ "minutes": 300, "left": 0.5, "resetsAt": 1798038000000 }] },
+        { "agent": "pi", "provider": "openai", "method": "api_key", "windows": [] },
+        {
+          "agent": "codex",
+          "provider": "openai",
+          "method": "account",
+          "plan": "pro",
+          "windows": [{ "minutes": 300, "left": 0.16, "resetsAt": 1798038000000 }]
+        }
+      ],
+      "rings": [
+        { "account": 0, "windows": [{ "minutes": 300, "left": 0.5, "percent": 50, "level": "plenty" }] },
+        { "account": 2, "windows": [{ "minutes": 300, "left": 0.16, "percent": 16, "level": "low" }] }
+      ],
+      "spoken": { "en": "What's left, pi 5-hour 50% left; Codex 5-hour 16% left", "zh-Hans": "还剩多少额度：pi 5 小时 还剩 50%; Codex 5 小时 还剩 16%" },
+      "panel": [
+        {
+          "account": 0,
+          "note": { "en": "Anthropic · Pro", "zh-Hans": "Anthropic · Pro" },
+          "windows": [
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "50% left", "zh-Hans": "还剩 50%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 50,
+              "level": "plenty"
+            }
+          ]
+        },
+        { "account": 1, "note": { "en": "OpenAI · API key", "zh-Hans": "OpenAI · API 密钥" }, "windows": [] },
+        {
+          "account": 2,
+          "note": { "en": "Pro", "zh-Hans": "Pro" },
+          "windows": [
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "16% left", "zh-Hans": "还剩 16%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 16,
+              "level": "low"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "it has nothing to tell apart when the other account has nothing to say",
+      "agents": [
+        {
+          "agent": "pi",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "plan": "pro",
+              "limits": [{ "window_minutes": 300, "used_percent": 50, "resets_at": 1798038000000 }]
+            },
+            { "provider": "openai", "method": "account" }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        { "agent": "pi", "provider": "anthropic", "method": "account", "plan": "pro", "windows": [{ "minutes": 300, "left": 0.5, "resetsAt": 1798038000000 }] },
+        { "agent": "pi", "provider": "openai", "method": "account", "windows": [] }
+      ],
+      "rings": [{ "account": 0, "windows": [{ "minutes": 300, "left": 0.5, "percent": 50, "level": "plenty" }] }],
+      "spoken": { "en": "What's left, pi 5-hour 50% left", "zh-Hans": "还剩多少额度：pi 5 小时 还剩 50%" },
+      "panel": [
+        {
+          "account": 0,
+          "note": { "en": "Pro", "zh-Hans": "Pro" },
+          "windows": [
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "50% left", "zh-Hans": "还剩 50%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 50,
+              "level": "plenty"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an agent and a vendor nobody here has heard of",
+      "agents": [
+        {
+          "agent": "cursor",
+          "accounts": [
+            { "provider": "acme", "method": "account", "plan": "team", "limits": [{ "window_minutes": 300, "used_percent": 25, "resets_at": 1798038000000 }] },
+            { "provider": "acme", "method": "api_key" }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "cursor",
+          "provider": "acme",
+          "method": "account",
+          "plan": "team",
+          "windows": [{ "minutes": 300, "left": 0.75, "resetsAt": 1798038000000 }]
+        },
+        { "agent": "cursor", "provider": "acme", "method": "api_key", "windows": [] }
+      ],
+      "rings": [{ "account": 0, "windows": [{ "minutes": 300, "left": 0.75, "percent": 75, "level": "plenty" }] }],
+      "spoken": { "en": "What's left, cursor 5-hour 75% left", "zh-Hans": "还剩多少额度：cursor 5 小时 还剩 75%" },
+      "panel": [
+        {
+          "account": 0,
+          "note": { "en": "acme · Team", "zh-Hans": "acme · Team" },
+          "windows": [
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "75% left", "zh-Hans": "还剩 75%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 75,
+              "level": "plenty"
+            }
+          ]
+        },
+        { "account": 1, "note": { "en": "acme · API key", "zh-Hans": "acme · API 密钥" }, "windows": [] }
+      ]
+    },
+    {
+      "name": "a window is whole again from the moment it resets",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "limits": [
+                { "window_minutes": 300, "used_percent": 98, "resets_at": 1798034340000 },
+                { "window_minutes": 1440, "used_percent": 100, "resets_at": 1798034400000 },
+                { "window_minutes": 10080, "used_percent": 99, "resets_at": 1798034401000 }
+              ]
+            }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "windows": [
+            { "minutes": 300, "left": 0.02, "resetsAt": 1798034340000 },
+            { "minutes": 1440, "left": 0, "resetsAt": 1798034400000 },
+            { "minutes": 10080, "left": 0.01, "resetsAt": 1798034401000 }
+          ]
+        }
+      ],
+      "rings": [
+        {
+          "account": 0,
+          "windows": [{ "minutes": 300, "left": 1, "percent": 100, "level": "plenty" }, { "minutes": 10080, "left": 0.01, "percent": 1, "level": "last" }]
+        }
+      ],
+      "spoken": { "en": "What's left, Claude Code 5-hour 100% left, 7-day 1% left", "zh-Hans": "还剩多少额度：Claude Code 5 小时 还剩 100%, 7 天 还剩 1%" },
+      "panel": [
+        {
+          "account": 0,
+          "windows": [
+            { "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "100% left", "zh-Hans": "还剩 100%" }], "percent": 100, "level": "plenty" },
+            { "facts": [{ "en": "24-hour", "zh-Hans": "24 小时" }, { "en": "100% left", "zh-Hans": "还剩 100%" }], "percent": 100, "level": "plenty" },
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "1% left", "zh-Hans": "还剩 1%" }, { "en": "back in 1m", "zh-Hans": "1 分钟后恢复" }],
+              "percent": 1,
+              "level": "last"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a window without a time to reset stays as it was read",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "limits": [{ "window_minutes": 300, "used_percent": 98 }, { "window_minutes": 10080, "used_percent": 40, "resets_at": null }]
+            }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        { "agent": "claude", "provider": "anthropic", "method": "account", "windows": [{ "minutes": 300, "left": 0.02 }, { "minutes": 10080, "left": 0.6 }] }
+      ],
+      "rings": [
+        {
+          "account": 0,
+          "windows": [{ "minutes": 300, "left": 0.02, "percent": 2, "level": "last" }, { "minutes": 10080, "left": 0.6, "percent": 60, "level": "plenty" }]
+        }
+      ],
+      "spoken": { "en": "What's left, Claude Code 5-hour 2% left, 7-day 60% left", "zh-Hans": "还剩多少额度：Claude Code 5 小时 还剩 2%, 7 天 还剩 60%" },
+      "panel": [
+        {
+          "account": 0,
+          "windows": [
+            { "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "2% left", "zh-Hans": "还剩 2%" }], "percent": 2, "level": "last" },
+            { "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "60% left", "zh-Hans": "还剩 60%" }], "percent": 60, "level": "plenty" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the colour changes at a fifth and at a twentieth",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "limits": [
+                { "window_minutes": 60, "used_percent": 79, "resets_at": 1798038000000 },
+                { "window_minutes": 300, "used_percent": 80, "resets_at": 1798038000000 },
+                { "window_minutes": 1440, "used_percent": 94, "resets_at": 1798038000000 },
+                { "window_minutes": 10080, "used_percent": 95, "resets_at": 1798038000000 },
+                { "window_minutes": 43200, "used_percent": 100, "resets_at": 1798038000000 }
+              ]
+            }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "windows": [
+            { "minutes": 60, "left": 0.21, "resetsAt": 1798038000000 },
+            { "minutes": 300, "left": 0.2, "resetsAt": 1798038000000 },
+            { "minutes": 1440, "left": 0.06, "resetsAt": 1798038000000 },
+            { "minutes": 10080, "left": 0.05, "resetsAt": 1798038000000 },
+            { "minutes": 43200, "left": 0, "resetsAt": 1798038000000 }
+          ]
+        }
+      ],
+      "rings": [
+        {
+          "account": 0,
+          "windows": [{ "minutes": 60, "left": 0.21, "percent": 21, "level": "plenty" }, { "minutes": 43200, "left": 0, "percent": 0, "level": "last" }]
+        }
+      ],
+      "spoken": { "en": "What's left, Claude Code 1-hour 21% left, 30-day 0% left", "zh-Hans": "还剩多少额度：Claude Code 1 小时 还剩 21%, 30 天 还剩 0%" },
+      "panel": [
+        {
+          "account": 0,
+          "windows": [
+            {
+              "facts": [{ "en": "1-hour", "zh-Hans": "1 小时" }, { "en": "21% left", "zh-Hans": "还剩 21%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 21,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "20% left", "zh-Hans": "还剩 20%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 20,
+              "level": "low"
+            },
+            {
+              "facts": [{ "en": "24-hour", "zh-Hans": "24 小时" }, { "en": "6% left", "zh-Hans": "还剩 6%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 6,
+              "level": "low"
+            },
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "5% left", "zh-Hans": "还剩 5%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 5,
+              "level": "last"
+            },
+            {
+              "facts": [{ "en": "30-day", "zh-Hans": "30 天" }, { "en": "0% left", "zh-Hans": "还剩 0%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 0,
+              "level": "last"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the colour goes by the number that is said",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "limits": [
+                { "window_minutes": 60, "used_percent": 79.4, "resets_at": 1798038000000 },
+                { "window_minutes": 300, "used_percent": 79.6, "resets_at": 1798038000000 },
+                { "window_minutes": 1440, "used_percent": 94.4, "resets_at": 1798038000000 },
+                { "window_minutes": 10080, "used_percent": 94.6, "resets_at": 1798038000000 }
+              ]
+            }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "windows": [
+            { "minutes": 60, "left": 0.20599999999999993, "resetsAt": 1798038000000 },
+            { "minutes": 300, "left": 0.20400000000000007, "resetsAt": 1798038000000 },
+            { "minutes": 1440, "left": 0.055999999999999946, "resetsAt": 1798038000000 },
+            { "minutes": 10080, "left": 0.054000000000000055, "resetsAt": 1798038000000 }
+          ]
+        }
+      ],
+      "rings": [
+        {
+          "account": 0,
+          "windows": [
+            { "minutes": 60, "left": 0.20599999999999993, "percent": 21, "level": "plenty" },
+            { "minutes": 10080, "left": 0.054000000000000055, "percent": 5, "level": "last" }
+          ]
+        }
+      ],
+      "spoken": { "en": "What's left, Claude Code 1-hour 21% left, 7-day 5% left", "zh-Hans": "还剩多少额度：Claude Code 1 小时 还剩 21%, 7 天 还剩 5%" },
+      "panel": [
+        {
+          "account": 0,
+          "windows": [
+            {
+              "facts": [{ "en": "1-hour", "zh-Hans": "1 小时" }, { "en": "21% left", "zh-Hans": "还剩 21%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 21,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "20% left", "zh-Hans": "还剩 20%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 20,
+              "level": "low"
+            },
+            {
+              "facts": [{ "en": "24-hour", "zh-Hans": "24 小时" }, { "en": "6% left", "zh-Hans": "还剩 6%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 6,
+              "level": "low"
+            },
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "5% left", "zh-Hans": "还剩 5%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 5,
+              "level": "last"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a vendor that counts past both ends",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "limits": [
+                { "window_minutes": 300, "used_percent": 120, "resets_at": 1798038000000 },
+                { "window_minutes": 10080, "used_percent": -4, "resets_at": 1798120800000 }
+              ]
+            }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "windows": [{ "minutes": 300, "left": 0, "resetsAt": 1798038000000 }, { "minutes": 10080, "left": 1, "resetsAt": 1798120800000 }]
+        }
+      ],
+      "rings": [
+        {
+          "account": 0,
+          "windows": [{ "minutes": 300, "left": 0, "percent": 0, "level": "last" }, { "minutes": 10080, "left": 1, "percent": 100, "level": "plenty" }]
+        }
+      ],
+      "spoken": { "en": "What's left, Claude Code 5-hour 0% left, 7-day 100% left", "zh-Hans": "还剩多少额度：Claude Code 5 小时 还剩 0%, 7 天 还剩 100%" },
+      "panel": [
+        {
+          "account": 0,
+          "windows": [
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "0% left", "zh-Hans": "还剩 0%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 0,
+              "level": "last"
+            },
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "100% left", "zh-Hans": "还剩 100%" }, { "en": "back in 24h", "zh-Hans": "24 小时后恢复" }],
+              "percent": 100,
+              "level": "plenty"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "it comes back in the largest unit that still says something, and never in nothing",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "limits": [
+                { "window_minutes": 60, "used_percent": 50, "resets_at": 1798034420000 },
+                { "window_minutes": 300, "used_percent": 50, "resets_at": 1798037940000 },
+                { "window_minutes": 1440, "used_percent": 50, "resets_at": 1798039800000 },
+                { "window_minutes": 10080, "used_percent": 50, "resets_at": 1798203600000 },
+                { "window_minutes": 43200, "used_percent": 50, "resets_at": 1798214400000 }
+              ]
+            }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "windows": [
+            { "minutes": 60, "left": 0.5, "resetsAt": 1798034420000 },
+            { "minutes": 300, "left": 0.5, "resetsAt": 1798037940000 },
+            { "minutes": 1440, "left": 0.5, "resetsAt": 1798039800000 },
+            { "minutes": 10080, "left": 0.5, "resetsAt": 1798203600000 },
+            { "minutes": 43200, "left": 0.5, "resetsAt": 1798214400000 }
+          ]
+        }
+      ],
+      "rings": [
+        {
+          "account": 0,
+          "windows": [{ "minutes": 60, "left": 0.5, "percent": 50, "level": "plenty" }, { "minutes": 43200, "left": 0.5, "percent": 50, "level": "plenty" }]
+        }
+      ],
+      "spoken": { "en": "What's left, Claude Code 1-hour 50% left, 30-day 50% left", "zh-Hans": "还剩多少额度：Claude Code 1 小时 还剩 50%, 30 天 还剩 50%" },
+      "panel": [
+        {
+          "account": 0,
+          "windows": [
+            {
+              "facts": [{ "en": "1-hour", "zh-Hans": "1 小时" }, { "en": "50% left", "zh-Hans": "还剩 50%" }, { "en": "back in 1m", "zh-Hans": "1 分钟后恢复" }],
+              "percent": 50,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "50% left", "zh-Hans": "还剩 50%" }, { "en": "back in 59m", "zh-Hans": "59 分钟后恢复" }],
+              "percent": 50,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "24-hour", "zh-Hans": "24 小时" }, { "en": "50% left", "zh-Hans": "还剩 50%" }, { "en": "back in 2h", "zh-Hans": "2 小时后恢复" }],
+              "percent": 50,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "50% left", "zh-Hans": "还剩 50%" }, { "en": "back in 47h", "zh-Hans": "47 小时后恢复" }],
+              "percent": 50,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "30-day", "zh-Hans": "30 天" }, { "en": "50% left", "zh-Hans": "还剩 50%" }, { "en": "back in 2d", "zh-Hans": "2 天后恢复" }],
+              "percent": 50,
+              "level": "plenty"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "minutes are rounded up, hours and days to the nearest",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "limits": [
+                { "window_minutes": 60, "used_percent": 50, "resets_at": 1798037941000 },
+                { "window_minutes": 300, "used_percent": 50, "resets_at": 1798039740000 },
+                { "window_minutes": 1440, "used_percent": 50, "resets_at": 1798205340000 },
+                { "window_minutes": 10080, "used_percent": 50, "resets_at": 1798205400000 },
+                { "window_minutes": 43200, "used_percent": 50, "resets_at": 1798250400000 }
+              ]
+            }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "windows": [
+            { "minutes": 60, "left": 0.5, "resetsAt": 1798037941000 },
+            { "minutes": 300, "left": 0.5, "resetsAt": 1798039740000 },
+            { "minutes": 1440, "left": 0.5, "resetsAt": 1798205340000 },
+            { "minutes": 10080, "left": 0.5, "resetsAt": 1798205400000 },
+            { "minutes": 43200, "left": 0.5, "resetsAt": 1798250400000 }
+          ]
+        }
+      ],
+      "rings": [
+        {
+          "account": 0,
+          "windows": [{ "minutes": 60, "left": 0.5, "percent": 50, "level": "plenty" }, { "minutes": 43200, "left": 0.5, "percent": 50, "level": "plenty" }]
+        }
+      ],
+      "spoken": { "en": "What's left, Claude Code 1-hour 50% left, 30-day 50% left", "zh-Hans": "还剩多少额度：Claude Code 1 小时 还剩 50%, 30 天 还剩 50%" },
+      "panel": [
+        {
+          "account": 0,
+          "windows": [
+            {
+              "facts": [{ "en": "1-hour", "zh-Hans": "1 小时" }, { "en": "50% left", "zh-Hans": "还剩 50%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 50,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "50% left", "zh-Hans": "还剩 50%" }, { "en": "back in 1h", "zh-Hans": "1 小时后恢复" }],
+              "percent": 50,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "24-hour", "zh-Hans": "24 小时" }, { "en": "50% left", "zh-Hans": "还剩 50%" }, { "en": "back in 47h", "zh-Hans": "47 小时后恢复" }],
+              "percent": 50,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "50% left", "zh-Hans": "还剩 50%" }, { "en": "back in 2d", "zh-Hans": "2 天后恢复" }],
+              "percent": 50,
+              "level": "plenty"
+            },
+            {
+              "facts": [{ "en": "30-day", "zh-Hans": "30 天" }, { "en": "50% left", "zh-Hans": "还剩 50%" }, { "en": "back in 3d", "zh-Hans": "3 天后恢复" }],
+              "percent": 50,
+              "level": "plenty"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a window is called by its length",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "limits": [
+                { "window_minutes": 30, "used_percent": 50 },
+                { "window_minutes": 60, "used_percent": 50 },
+                { "window_minutes": 90, "used_percent": 50 },
+                { "window_minutes": 1440, "used_percent": 50 },
+                { "window_minutes": 2880, "used_percent": 50 },
+                { "window_minutes": 2940, "used_percent": 50 }
+              ]
+            }
+          ]
+        }
+      ],
+      "now": 1798034400000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "windows": [
+            { "minutes": 30, "left": 0.5 },
+            { "minutes": 60, "left": 0.5 },
+            { "minutes": 90, "left": 0.5 },
+            { "minutes": 1440, "left": 0.5 },
+            { "minutes": 2880, "left": 0.5 },
+            { "minutes": 2940, "left": 0.5 }
+          ]
+        }
+      ],
+      "rings": [
+        {
+          "account": 0,
+          "windows": [{ "minutes": 30, "left": 0.5, "percent": 50, "level": "plenty" }, { "minutes": 2940, "left": 0.5, "percent": 50, "level": "plenty" }]
+        }
+      ],
+      "spoken": { "en": "What's left, Claude Code 30-minute 50% left, 49-hour 50% left", "zh-Hans": "还剩多少额度：Claude Code 30 分钟 还剩 50%, 49 小时 还剩 50%" },
+      "panel": [
+        {
+          "account": 0,
+          "windows": [
+            { "facts": [{ "en": "30-minute", "zh-Hans": "30 分钟" }, { "en": "50% left", "zh-Hans": "还剩 50%" }], "percent": 50, "level": "plenty" },
+            { "facts": [{ "en": "1-hour", "zh-Hans": "1 小时" }, { "en": "50% left", "zh-Hans": "还剩 50%" }], "percent": 50, "level": "plenty" },
+            { "facts": [{ "en": "90-minute", "zh-Hans": "90 分钟" }, { "en": "50% left", "zh-Hans": "还剩 50%" }], "percent": 50, "level": "plenty" },
+            { "facts": [{ "en": "24-hour", "zh-Hans": "24 小时" }, { "en": "50% left", "zh-Hans": "还剩 50%" }], "percent": 50, "level": "plenty" },
+            { "facts": [{ "en": "2-day", "zh-Hans": "2 天" }, { "en": "50% left", "zh-Hans": "还剩 50%" }], "percent": 50, "level": "plenty" },
+            { "facts": [{ "en": "49-hour", "zh-Hans": "49 小时" }, { "en": "50% left", "zh-Hans": "还剩 50%" }], "percent": 50, "level": "plenty" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the same reading an hour later",
+      "agents": [
+        {
+          "agent": "claude",
+          "accounts": [
+            {
+              "provider": "anthropic",
+              "method": "account",
+              "limits": [
+                { "window_minutes": 300, "used_percent": 98, "resets_at": 1798036200000 },
+                { "window_minutes": 10080, "used_percent": 40, "resets_at": 1798120800000 }
+              ]
+            }
+          ]
+        }
+      ],
+      "now": 1798038000000,
+      "accounts": [
+        {
+          "agent": "claude",
+          "provider": "anthropic",
+          "method": "account",
+          "windows": [{ "minutes": 300, "left": 0.02, "resetsAt": 1798036200000 }, { "minutes": 10080, "left": 0.6, "resetsAt": 1798120800000 }]
+        }
+      ],
+      "rings": [
+        {
+          "account": 0,
+          "windows": [{ "minutes": 300, "left": 1, "percent": 100, "level": "plenty" }, { "minutes": 10080, "left": 0.6, "percent": 60, "level": "plenty" }]
+        }
+      ],
+      "spoken": { "en": "What's left, Claude Code 5-hour 100% left, 7-day 60% left", "zh-Hans": "还剩多少额度：Claude Code 5 小时 还剩 100%, 7 天 还剩 60%" },
+      "panel": [
+        {
+          "account": 0,
+          "windows": [
+            { "facts": [{ "en": "5-hour", "zh-Hans": "5 小时" }, { "en": "100% left", "zh-Hans": "还剩 100%" }], "percent": 100, "level": "plenty" },
+            {
+              "facts": [{ "en": "7-day", "zh-Hans": "7 天" }, { "en": "60% left", "zh-Hans": "还剩 60%" }, { "en": "back in 23h", "zh-Hans": "23 小时后恢复" }],
+              "percent": 60,
+              "level": "plenty"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

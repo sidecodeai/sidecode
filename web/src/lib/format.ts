@@ -16,42 +16,56 @@ function shortDate(ts: number): string {
   });
 }
 
-/** Compact relative time as used in session rows: "4m", "3h", "2d", "now". */
-export function relativeTime(ts: number, now = Date.now()): string {
-  const delta = Math.max(0, now - ts);
-  if (delta < 45_000) return strings.format.now;
-  if (delta < HOUR) return strings.format.minutes(Math.round(delta / MINUTE));
-  if (delta < DAY) return strings.format.hours(Math.round(delta / HOUR));
-  if (delta < 7 * DAY) return strings.format.days(Math.round(delta / DAY));
-  return shortDate(ts);
-}
-
-/** Longer relative form used for "recent directories": "2h ago", "yesterday". */
+/**
+ * How long ago something was, as a sentence tells it: "2h ago", "yesterday". A
+ * unit counts once it is full: 59 minutes and 40 seconds are "59m ago".
+ */
 export function relativeAgo(ts: number, now = Date.now()): string {
   const delta = Math.max(0, now - ts);
   if (delta < MINUTE) return strings.format.justNow;
-  if (delta < HOUR) return strings.format.minutesAgo(Math.round(delta / MINUTE));
-  if (delta < DAY) return strings.format.hoursAgo(Math.round(delta / HOUR));
+  if (delta < HOUR) return strings.format.minutesAgo(Math.floor(delta / MINUTE));
+  if (delta < DAY) return strings.format.hoursAgo(Math.floor(delta / HOUR));
   if (delta < 2 * DAY) return strings.format.yesterday;
-  if (delta < 7 * DAY) return strings.format.daysAgo(Math.round(delta / DAY));
+  if (delta < 7 * DAY) return strings.format.daysAgo(Math.floor(delta / DAY));
   return shortDate(ts);
 }
 
-/** "6.4s", "1m 12s", "820ms" — durations inside tool rows and turn timers. */
+/**
+ * When a row of a list last moved: "6m", "3h", then "Yesterday", "Mon" and
+ * "Dec 3", as a mail client tells it. Days are the calendar's, except that a
+ * few hours stay hours across midnight.
+ */
+export function listTime(ts: number, now = Date.now()): string {
+  const delta = now - ts;
+  if (delta < 45_000) return strings.format.now;
+  if (delta < HOUR) return strings.format.minutes(Math.max(1, Math.floor(delta / MINUTE)));
+  const days = Math.round((startOfDay(now) - startOfDay(ts)) / DAY);
+  if (days === 0 || delta < 6 * HOUR) return strings.format.hours(Math.floor(delta / HOUR));
+  if (days === 1) return strings.list.yesterday;
+  if (days < 7) return new Date(ts).toLocaleDateString(strings.format.dateLocale, { weekday: 'short' });
+  return shortDate(ts);
+}
+
+/** Midnight before a moment, in the reader's own time zone. */
+function startOfDay(ts: number): number {
+  return new Date(ts).setHours(0, 0, 0, 0);
+}
+
+/**
+ * "6.4s", "1m 12s", "820ms" — durations inside tool rows and turn timers. A
+ * time is rounded first and split up after: 59.6 seconds are a minute, not "60s".
+ */
 export function duration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '';
-  if (ms < 1000) return strings.format.millis(Math.round(ms));
-  const seconds = ms / 1000;
-  if (seconds < 60) {
-    return strings.format.seconds(
-      seconds < 10 ? seconds.toFixed(1) : String(Math.round(seconds)),
-    );
-  }
-  const m = Math.floor(seconds / 60);
-  const s = Math.round(seconds % 60);
-  if (m < 60) return strings.format.minutesSeconds(m, s);
-  const h = Math.floor(m / 60);
-  return strings.format.hoursMinutes(h, m % 60);
+  const millis = Math.round(ms);
+  if (millis < 1000) return strings.format.millis(millis);
+  const tenths = Math.round(ms / 100);
+  if (tenths < 100) return strings.format.seconds((tenths / 10).toFixed(1));
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return strings.format.seconds(String(seconds));
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return strings.format.minutesSeconds(minutes, seconds % 60);
+  return strings.format.hoursMinutes(Math.floor(minutes / 60), minutes % 60);
 }
 
 /** "0:12" / "9:47" clock used by pairing countdowns and the voice timer. */

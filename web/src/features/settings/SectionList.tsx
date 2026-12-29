@@ -11,7 +11,7 @@ export function SectionList({ sections }: { sections: Section[] }) {
   return (
     <div className="settings-list">
       <IdentityRow />
-      <div className="surface">
+      <div className="group-card glass-flat squircle">
         {sections.map(({ id, icon: Icon }) => (
           <SettingsLinkRow
             key={id}

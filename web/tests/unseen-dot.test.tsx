@@ -1,10 +1,9 @@
 /**
- * A47 (`docs/DESIGN.md` § "A red dot for a session that stopped and waits for
- * you"): a session whose `unseen` is true carries a red dot on every row that
- * draws it — the Sessions page and the chat sidebar — in the row's leading
- * gutter on the title's line, out of the flow so it moves nothing, and a screen
- * reader hears "not yet opened". The conversation in front of the person draws
- * none: it is being looked at, and its `session.seen` is on the way.
+ * A47: a session whose `unseen` is true carries a dot on every row that draws
+ * it, in the blue of something new to read, at the end of the row's second
+ * line, and a screen reader hears "not yet opened". The conversation in front
+ * of the person draws none: it is being looked at, and its `session.seen` is on
+ * the way.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,7 +16,7 @@ import { useDevices } from '../src/stores/devices';
 import { useFront } from '../src/stores/front';
 import { keyOf, useSessions } from '../src/stores/sessions';
 import { useSettings } from '../src/stores/settings';
-import { stringTables, strings } from '../src/strings';
+import { stringTables } from '../src/strings';
 import { devices, sessions } from '../mock/fixtures';
 import type { Session } from '../src/protocol/types';
 
@@ -50,11 +49,11 @@ const renderSessions = () =>
   );
 
 /** The sidebar of the chat page, with that page's conversation in front or not. */
-const renderSidebar = (activeKey = '', inFront = false) => {
+const renderSidebar = (activeKey: string | null = null, inFront = false) => {
   useFront.setState({ key: inFront ? activeKey : null });
   return render(
     <MemoryRouter>
-      <Sidebar activeKey={activeKey} onNewSession={vi.fn()} />
+      <Sidebar activeKey={activeKey} deviceId={null} onNewSession={vi.fn()} />
     </MemoryRouter>,
   );
 };
@@ -86,7 +85,7 @@ function rule(source: string, selector: string): string {
   return source.slice(source.indexOf('{', start) + 1, source.indexOf('}', start));
 }
 
-describe('the red dot on the Sessions page', () => {
+describe('the dot on the Sessions page', () => {
   it('is drawn on the row of the session the gateway marked, and on no other', () => {
     renderSessions();
 
@@ -95,21 +94,19 @@ describe('the red dot on the Sessions page', () => {
     expect(document.querySelectorAll('.unseen-dot')).toHaveLength(1);
   });
 
-  it("sits on the title's line, before the title", () => {
+  it('ends the second line, after where the session runs', () => {
     renderSessions();
-    const dot = dotIn(MARKED);
-    const line = dot?.parentElement;
+    const line = rowButton(MARKED).querySelector('.session-item-now');
 
-    expect(line?.classList.contains('session-line')).toBe(true);
-    expect(line?.querySelector('.session-title')?.textContent).toBe(MARKED);
-    expect(line).toBe(rowButton(MARKED).querySelector('.session-line'));
+    expect(dotIn(MARKED)?.parentElement).toBe(line);
+    expect(dotIn(MARKED)?.previousElementSibling).toHaveClass('session-item-path');
   });
 
   it('is heard as "not yet opened" after the row’s own name', () => {
     renderSessions();
     const row = rowButton(MARKED);
 
-    expect(row).toHaveAccessibleName(strings.sessions.open);
+    expect(row).toHaveAccessibleName(new RegExp(`^${MARKED}, `));
     expect(row).toHaveAccessibleDescription('not yet opened');
     expect(dotIn(MARKED)?.getAttribute('aria-hidden')).toBe('true');
     expect(rowButton(QUIET)).not.toHaveAttribute('aria-describedby');
@@ -127,17 +124,15 @@ describe('the red dot on the Sessions page', () => {
     expect(rowButton(QUIET)).not.toHaveAttribute('aria-describedby');
   });
 
-  it('leaves the title and the time where they were', () => {
+  it('leaves the title and the time as they were', () => {
     renderSessions();
-    const lineOf = (title: string) =>
-      [...(rowButton(title).querySelector('.session-line')?.children ?? [])]
-        .filter((child) => !child.classList.contains('unseen-dot') && !child.hasAttribute('hidden'))
-        .map((child) => child.className);
+    const head = () => rowButton(QUIET).querySelector('.session-item-head')?.innerHTML;
+    const before = head();
 
-    const before = lineOf(QUIET);
     mark(QUIET, true);
-    expect(lineOf(QUIET)).toEqual(before);
-    expect(before).toEqual(['session-title', 'session-time']);
+
+    expect(before).toContain(QUIET);
+    expect(head()).toBe(before);
   });
 
   it('is said in Chinese when the app is', () => {
@@ -151,13 +146,13 @@ describe('the red dot on the Sessions page', () => {
   });
 });
 
-describe('the red dot in the chat sidebar', () => {
-  it('is drawn on the marked row, on its title line', () => {
+describe('the dot in the chat sidebar', () => {
+  it('is drawn on the marked row, after what its second line says', () => {
     renderSidebar();
-    const dot = dotIn(MARKED);
+    const line = rowButton(MARKED).querySelector('.session-item-now');
 
-    expect(dot?.parentElement?.classList.contains('sidebar-title-line')).toBe(true);
-    expect(dot?.parentElement?.querySelector('.sidebar-title')?.textContent).toBe(MARKED);
+    expect(dotIn(MARKED)?.parentElement).toBe(line);
+    expect(line?.firstElementChild).toHaveClass('session-item-words');
     expect(dotIn(QUIET)).toBeNull();
   });
 
@@ -216,42 +211,20 @@ describe('a session in the Archive', () => {
 });
 
 describe('how the dot is drawn', () => {
-  it('is an 8 px disc in the Danger red, out of the flow, centred on its line', () => {
-    const ui = css(['components', 'ui.css']);
-    const dot = rule(ui, '.unseen-dot');
-
-    expect(dot).toContain('position: absolute');
-    expect(dot).toContain('top: 50%');
-    expect(dot).toContain('width: var(--unseen-dot)');
-    expect(dot).toContain('background: var(--danger)');
-    expect(rule(css(['styles', 'tokens.css']), ':root')).toContain('--unseen-dot: 8px');
-  });
-
-  it('is placed from the title line of each list, in the gutter every row keeps', () => {
-    const sessionsCss = css(['features', 'sessions', 'sessions.css']);
-    expect(rule(sessionsCss, '.session-line')).toContain('position: relative');
-    expect(rule(sessionsCss, '.session-open')).toContain('--unseen-reach: calc(var(--sp-5) / 2)');
-
-    const sidebar = css(['features', 'chat', 'sidebar.css']);
-    expect(rule(sidebar, '.sidebar-item')).toContain('padding: 0 var(--sp-2) 0 var(--sp-5)');
-    const line = rule(sidebar, '.sidebar-title-line');
-    expect(line).toContain('position: relative');
-    expect(line).toContain('--unseen-reach: calc(var(--sp-5) / 2 + var(--status-dot) + var(--sp-2))');
-  });
-
   /**
-   * A sidebar row with a menu fades its text out under its More button. A mask
-   * hides whatever lies outside the box it is set on, and the dot lies outside
-   * the text, in the gutter: so only the title and the sub-line, each on its
-   * own box, are masked, never a box that holds the dot.
+   * A row draws its buttons over the end of the title's line. The dot is on the
+   * line below, in the flow, so they never cover it.
    */
-  it('is never under the fade a sidebar row draws under its More button', () => {
-    const sidebar = css(['features', 'chat', 'sidebar.css']);
-    const masked = [...sidebar.matchAll(/([^{}]+)\{[^{}]*mask-image/g)].flatMap((match) =>
-      (match[1] ?? '').split(',').map((selector) => selector.trim()),
-    );
+  it('is an 8 px disc in the blue, at the end of the second line', () => {
+    const row = css(['features', 'sessions', 'sessionLine.css']);
+    const dot = rule(row, '.unseen-dot');
 
-    expect(masked.length).toBeGreaterThan(0);
-    for (const selector of masked) expect(selector).toMatch(/ \.sidebar-(title|sub)$/);
+    expect(dot).not.toContain('position');
+    expect(dot).toContain('background: var(--unseen)');
+    expect(dot).toContain('width: var(--unseen-dot)');
+    expect(dot).toContain('height: var(--unseen-dot)');
+    expect(rule(css(['styles', 'tokens.css']), ':root')).toContain('--unseen-dot: 8px');
+    // The words before it take the line, which leaves it at the end.
+    expect(rule(row, '.session-item-words')).toContain('flex: 1');
   });
 });

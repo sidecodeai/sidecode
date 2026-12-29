@@ -1,39 +1,41 @@
+/*
+ * The devices stand on the canvas, as the sessions do in their list. A row's
+ * tint reaches past the column, so that the discs keep to the title's edge.
+ */
 .device-list {
   list-style: none;
-  margin: 0;
+  margin: 0 calc(-1 * var(--sp-4));
   padding: 0;
 }
 
-/* Rows are parted by their own height, never by a rule between them. It is a
-   floor rather than a fixed height: an update notice (A36) and the agent chips
-   both take room on a narrow screen, and a clipped row would be worse than a
-   tall one. Nothing moves at the widths where they do not wrap. */
+/*
+ * A device in the list. Rows are parted by their own height, never by a rule
+ * between them, and that height is a floor: an update notice (A36) and, on a
+ * narrow screen, the agents take room of their own, and a clipped row would be
+ * worse than a tall one.
+ */
 .device-row {
-  /* What the glyph takes at the leading edge: its own size, and what the agents
-     on a narrow screen indent past to line up with the name. */
-  --device-glyph: 20px;
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: var(--sp-4);
+  gap: var(--sp-2) 14px;
   min-height: var(--row-h);
-  padding: 0 var(--sp-5);
+  padding: 11px var(--sp-3);
+  border-radius: var(--r-group-row);
   transition: background var(--dur-fast) var(--ease);
 }
 
-.device-row:hover {
-  background: var(--hover);
+/* 40 px of glass, with the ring of its update around it. */
+.device-disc[data-size='row'] {
+  --d: calc(1em + 29px);
 }
 
-/* One computer glyph per device, the same for every platform, in the secondary
-   ink and sized to the title. `docs/DESIGN.md` § "The device row". */
-/* The laptop is drawn in the ink, as an outline: no fill, round caps and joins
-   (lucide's defaults), so it reads as a line drawing beside the name. */
+/* An em square, as an agent's mark is. */
 .device-glyph {
-  flex: none;
-  width: var(--device-glyph);
-  height: var(--device-glyph);
-  color: var(--ink);
+  width: 1em;
+  height: 1em;
+  font-size: 20px;
 }
 
 /* A38: the whole row opens a terminal, and the menu still opens the menu. The
@@ -57,20 +59,21 @@
   inset: 0;
 }
 
-.device-row > .popover-root {
-  position: relative;
-  z-index: 1;
+.device-open:focus-visible {
+  outline: none;
 }
 
-.device-main {
-  flex: 1;
-  min-width: 0;
+.device-open:focus-visible::after {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+  border-radius: var(--r-group-row);
 }
 
 /* The name in full: it wraps at its spaces and after "-", "_" and "." (the
    <wbr> of `BreakableName`), and inside a word only where that word alone is
    wider than the line. */
 .device-name {
+  color: var(--text-name);
   font-size: var(--fs-15);
   font-weight: 600;
   line-height: 1.4;
@@ -81,11 +84,11 @@
 .device-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px var(--sp-2);
   margin-top: 1px;
-  font-size: var(--fs-12);
-  line-height: 1.45;
-  color: var(--ink-secondary);
+  color: var(--text-verb);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(20em / 13);
 }
 
 .device-meta > span {
@@ -94,45 +97,43 @@
   white-space: nowrap;
 }
 
-/* The dot left the name to sit with the word it belongs to. */
+/* The dot sits with the word it belongs to. */
 .device-status {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 7px;
+  color: var(--text-preview);
 }
 
-.device-reach {
-  color: var(--ink-tertiary);
-}
-
-/* The two halves of the meta line share a row on a wide screen only. */
 .device-reach::before {
   content: '·';
-  margin-right: var(--sp-2);
-  color: var(--line-strong);
+  margin: 0 0.28em;
 }
 
-/* A36: the row's third line, drawn only while an update runs or has failed.
-   Nothing precedes it, so it needs no separator; the row's min-height is a
-   floor, so a row without it keeps the height of every other row. */
-.device-client {
-  margin-top: 1px;
-  font-size: var(--fs-12);
-  line-height: 1.45;
-  color: var(--ink-secondary);
+/* An offline device steps back, its mark with it. */
+.device-row.offline .device-name {
+  color: var(--text-object);
+}
+
+.device-row.offline .device-status {
+  color: var(--text-verb);
+}
+
+/* A36: the row's third line, drawn only while an update runs or has failed. */
+.device-client,
+.device-note {
+  color: var(--text-verb);
+  font-size: var(--fs-13);
+  line-height: calc(20em / 13);
 }
 
 .device-client.failed {
-  color: var(--danger);
+  color: var(--state-fail-text);
 }
 
-/* A38: why the tap opened nothing. It says its piece and goes; the row keeps
-   its height because the notice takes the line an update notice would. */
+/* A38: why the tap opened nothing. It says its piece and goes. */
 .device-note {
-  margin-top: 1px;
-  font-size: var(--fs-12);
-  line-height: 1.45;
-  color: var(--attention);
+  color: var(--state-wait-text);
 }
 
 /* The agents a device found, as their logos alone and evenly spaced. The logo
@@ -144,70 +145,89 @@
   justify-content: flex-end;
   gap: var(--sp-3);
   font-size: var(--fs-16);
-  color: var(--ink-secondary);
+  color: var(--text-body);
 }
 
 .device-agent {
   display: inline-flex;
 }
 
-.device-menu-trigger {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  background: transparent;
-  justify-content: center;
-  color: var(--ink-tertiary);
-  flex: none;
+@media (hover: hover) {
+  .device-row:hover {
+    background: var(--hover);
+  }
 }
 
-.device-row:hover .device-menu-trigger,
-.device-menu-trigger:hover,
-.device-menu-trigger[aria-expanded='true'] {
-  color: var(--ink);
-}
-
-.menu-item.danger-text .menu-label {
-  color: var(--danger);
-}
-
-/* --- add device modal ------------------------------------------------- */
+/* --- pairing: the Add device dialog, and the `/pair` page -------------- */
 
 .pairing-intro {
   margin-bottom: var(--sp-4);
-  max-width: 46ch;
+}
+
+/* What to run on the host, on the fill a command has in the conversation. */
+.pair-command,
+.pair-scan-command {
+  padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
+  border-radius: var(--r-code);
+  background: var(--fill-bubble);
 }
 
 .pair-command {
   margin-top: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  overflow: hidden;
-  background: var(--surface-sunken);
 }
 
-.pair-command-top {
+.pair-scan-command {
   display: flex;
   align-items: flex-start;
   gap: var(--sp-3);
-  padding: var(--sp-4);
 }
 
-.pair-command-top code {
-  flex: 1;
-  font-size: var(--fs-13);
-  line-height: 1.7;
-  word-break: break-all;
+.command-line {
   white-space: pre-wrap;
 }
 
+.command-line > span {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.pair-command > .command-line,
+.pair-scan-command > .command-line {
+  display: block;
+  font-size: var(--fs-13);
+  line-height: 1.7;
+}
+
+/* Its first line is level with the button's words. */
+.pair-scan-command > .command-line {
+  flex: 1;
+  min-width: 0;
+  padding-top: 3px;
+}
+
+.pair-command .btn,
+.pair-scan-command .btn {
+  flex: none;
+  background: var(--surface);
+}
+
+/* The code in it, how long that lasts and Copy are the block's last line, so the
+   command has its whole width. The words wrap beside the button. */
 .pair-command-foot {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: 10px var(--sp-4);
-  border-top: 1px solid var(--line);
-  background: var(--surface);
+  margin-top: var(--sp-2);
+}
+
+.pair-command-code {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-3);
+  min-width: 0;
   font-size: var(--fs-12);
 }
 
@@ -216,32 +236,12 @@
   letter-spacing: 0.02em;
 }
 
-.pair-sep {
-  width: 1px;
-  height: 12px;
-  background: var(--line-strong);
-}
-
 .pair-command-foot .hint {
   font-size: var(--fs-12);
 }
 
-.link-btn {
-  border: none;
-  background: none;
-  padding: 0;
-  font-size: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  color: var(--ink);
-}
-
 .pair-steps {
-  margin-top: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  padding: var(--sp-4);
-  background: var(--surface);
+  margin-top: var(--sp-6);
 }
 
 .pair-steps-head {
@@ -262,16 +262,19 @@
   font-size: var(--fs-12);
 }
 
+/* As thick as what is left of a quota is drawn (chat/quota.css). */
 .pair-progress {
-  position: relative;
-  height: 1px;
+  height: 3px;
   margin: var(--sp-3) 0 var(--sp-4);
-  background: var(--line);
+  overflow: hidden;
+  border-radius: 1.5px;
+  background: var(--fill-selected);
 }
 
 .pair-progress > span {
-  position: absolute;
-  inset: 0 auto 0 0;
+  display: block;
+  height: 100%;
+  border-radius: inherit;
   background: var(--ink);
   transition: width 400ms var(--ease);
 }
@@ -289,23 +292,19 @@
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  color: var(--ink-tertiary);
+  color: var(--text-verb);
   font-size: var(--fs-14);
 }
 
-.pair-step-list li.active {
-  color: var(--ink-secondary);
-}
-
 .pair-step-list li.done {
-  color: var(--ink);
+  color: var(--text-body);
 }
 
 .pair-step-mark {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  border: 1.5px solid var(--line-strong);
+  border: 1.5px solid var(--chevron);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -319,20 +318,18 @@
 }
 
 .pair-step-list li.active .pair-step-mark {
-  border-color: var(--ink-secondary);
+  border-color: var(--text-verb);
   animation: rc-pulse 1.6s var(--ease) infinite;
 }
 
 .pair-agents {
   font-size: var(--fs-12);
-  color: var(--ink-secondary);
+  color: var(--text-verb);
 }
 
 /* A23: the second way in, under the code flow rather than beside it. */
 .pair-scan {
-  margin-top: var(--sp-4);
-  padding-top: var(--sp-4);
-  border-top: 1px solid var(--line);
+  margin-top: var(--sp-8);
 }
 
 .pair-scan-title {
@@ -341,49 +338,27 @@
   font-weight: 600;
 }
 
-.pair-scan-command {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface-sunken);
-}
-
-.pair-scan-command code {
-  flex: 1;
-  font-size: var(--fs-13);
-  line-height: 1.7;
-  word-break: break-all;
-}
-
 .pair-scan .hint {
   margin-top: var(--sp-3);
-  font-size: var(--fs-13);
-  max-width: 52ch;
 }
 
-/* The `/pair` page: the same steps, on a page instead of in a dialog. */
+/* The `/pair` page: the same steps, on a card instead of in a dialog, its words
+   where a group's are. */
 .pair-claim {
-  padding: var(--sp-5);
-}
-
-.pair-claim .pair-steps {
-  margin-top: var(--sp-3);
+  padding: var(--sp-5) calc(8px + var(--sp-4));
 }
 
 .pair-manual {
   margin-top: var(--sp-4);
   font-size: var(--fs-13);
-  color: var(--ink-secondary);
+  color: var(--text-verb);
 }
 
 .pair-manual-steps {
   margin: var(--sp-3) 0 0;
   padding-left: var(--sp-5);
   font-size: var(--fs-13);
-  color: var(--ink-secondary);
+  color: var(--text-verb);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -391,41 +366,26 @@
 
 .pair-manual-steps code {
   font-size: var(--fs-12);
-  background: var(--surface-muted);
+  background: var(--fill-code);
+  color: var(--text-body);
   padding: 2px 6px;
   border-radius: 6px;
-  word-break: break-all;
 }
 
 @media (max-width: 760px) {
-  /* The agent chips take a line of their own, so the fixed height grows. */
+  /* The agents take a line of their own, under the name. */
   .device-row {
-    flex-wrap: wrap;
-    align-content: center;
-    gap: var(--sp-2) var(--sp-3);
+    grid-template-columns: auto minmax(0, 1fr) auto;
     min-height: var(--row-h-stacked);
-    padding: var(--sp-3) var(--sp-4);
-  }
-
-  .device-main {
-    order: 1;
-  }
-
-  .device-reach::before {
-    display: none;
   }
 
   .device-row > .popover-root {
-    order: 2;
-    margin-top: -2px;
+    grid-area: 1 / 3;
   }
 
-  /* A line of their own, indented past the glyph so they line up with the name. */
   .device-agents {
-    order: 3;
-    flex-basis: 100%;
+    grid-area: 2 / 2 / auto / -1;
     justify-content: flex-start;
-    padding-left: calc(var(--device-glyph) + var(--sp-3));
   }
 }
 
@@ -433,5 +393,13 @@
 @media (max-width: 480px) {
   .device-row {
     min-height: var(--row-h-stacked-tall);
+  }
+
+  .device-reach {
+    flex-basis: 100%;
+  }
+
+  .device-reach::before {
+    content: none;
   }
 }

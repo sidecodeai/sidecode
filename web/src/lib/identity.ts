@@ -1,7 +1,7 @@
 /**
  * Who is signed in and where, in the two forms the app draws them: the initials
  * in a circle and the gateway's host. Both are pure, and both are read the same
- * way by the top bar and by the Settings header (`docs/DESIGN.md` § "The
+ * way by the account menu and by the Settings header (`docs/DESIGN.md` § "The
  * Settings screen"), so the two never disagree.
  */
 

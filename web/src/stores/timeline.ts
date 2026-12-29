@@ -10,7 +10,8 @@
  *    ones, and it is merged where it belongs;
  *  - a live event that skips a `seq` leaves a hole: `contiguousSeq` stays behind
  *    `lastSeq` until a repair has fetched what lies between (`mergeMissed`);
- *  - `status`, `meta`, `queue` and `todos` are session state, not timeline items;
+ *  - `status`, `meta`, `queue`, `todos` and `turn_started` are session state, not
+ *    timeline items, and an event of a kind this app does not know makes none;
  *  - events carrying `parent_block_id` belong under their parent tool row;
  *  - blocks are ordered by `first_seq ?? seq`, so a tool call that finishes long
  *    after it started keeps its place — live and after a reload.
@@ -34,6 +35,11 @@ export interface TimelineItem {
   /** Ordering key: `first_seq ?? seq` of the block's first appearance. */
   seq: number;
   ts: number;
+  /**
+   * When the block began, by its device's clock, for a block whose first event
+   * this app saw. One read from history says only when it ended.
+   */
+  began?: number;
   parentBlockId: string | null;
   event: SessionEvent;
   /** Set on a row the device has not confirmed yet. */
@@ -151,11 +157,33 @@ export function keepOptimistic(previous: TimelineState): TimelineState {
   return { ...emptyTimeline(), optimistic: previous.optimistic };
 }
 
-/** Event kinds that never produce a timeline item. */
-const STATE_ONLY = new Set(['status', 'meta', 'queue', 'todos', 'turn_started']);
+/**
+ * Whether an event of a kind can make a timeline item. Every kind of the protocol
+ * is here: the app does not compile until one that joins it is, too.
+ */
+const MAKES_ITEM: Readonly<Record<SessionEvent['kind'], boolean>> = {
+  user_message: true,
+  assistant_text: true,
+  thinking: true,
+  tool_call: true,
+  approval: true,
+  question: true,
+  turn_completed: true,
+  resume: true,
+  notice: true,
+  error: true,
+  // What is said of the session, and not of the conversation.
+  status: false,
+  meta: false,
+  queue: false,
+  todos: false,
+  turn_started: false,
+};
 
 function isRenderable(event: SessionEvent): boolean {
-  if (STATE_ONLY.has(event.kind)) return false;
+  // A device newer than this app may send a kind that is not in the table. It is
+  // ignored (PROTOCOL.md §8 rule 9): it does not part the blocks around it either.
+  if (MAKES_ITEM[event.kind] !== true) return false;
   // A clean turn boundary needs no row; interrupted / failed turns do.
   if (event.kind === 'turn_completed') return event.stop_reason !== 'completed';
   // A35: the moment of resuming is the prompt in the person's bubble, so the
@@ -178,6 +206,11 @@ function keyFor(event: SessionEvent): string {
 function orderSeq(event: SessionEvent, previous: TimelineItem | undefined): number {
   const declared = typeof event.first_seq === 'number' ? event.first_seq : event.seq;
   return previous ? Math.min(previous.seq, declared) : declared;
+}
+
+/** The time of a block's first event, which numbers itself or names no first one. */
+function beganWith(event: SessionEvent): number | undefined {
+  return (event.first_seq ?? event.seq) === event.seq ? event.ts : undefined;
 }
 
 function streamingText(previous: SessionEvent | undefined, next: SessionEvent): string | undefined {
@@ -203,6 +236,7 @@ function mergeItem(previous: TimelineItem | undefined, event: SessionEvent): Tim
     key,
     seq: orderSeq(event, previous),
     ts: event.ts,
+    began: previous === undefined ? beganWith(event) : previous.began,
     parentBlockId: event.parent_block_id ?? previous?.parentBlockId ?? null,
     event: merged,
   };
@@ -542,20 +576,11 @@ export function selectPendingQuestion(state: TimelineState): QuestionEvent | nul
   return null;
 }
 
+/** The blocks drawn at a level: those with a place of their own, and what a tool call holds, by its key. */
 export interface TimelineView {
   roots: TimelineItem[];
   children: Record<string, TimelineItem[]>;
 }
-
-/**
- * How much of the timeline is drawn (`docs/DESIGN.md` § "The timeline"). Simple
- * shows only what is written to the person; Detailed adds everything the agent
- * did on the way. A41 made the level the account's, so it is a wire value and
- * lives with the protocol's own types.
- */
-
-/** Kinds Simple never draws: not collapsed, not summarised, not counted. */
-const WORKINGS = new Set(['thinking', 'tool_call']);
 
 /** Kinds no level hides, wherever they sit: they are waiting for an answer. */
 const ALWAYS_DRAWN = new Set(['approval', 'question']);
@@ -563,49 +588,46 @@ const ALWAYS_DRAWN = new Set(['approval', 'question']);
 /**
  * A27: the device reports what a terminal would have printed for a slash
  * command as a `tool_call` whose `tool` and `title` are the command itself
- * (PROTOCOL.md §6.3). That block is not one of the agent's workings — it is
- * the answer to what the person asked for — so Simple draws it too, or
- * `/usage` would run and show nothing at all.
+ * (PROTOCOL.md §6.3). That block is not one of the agent's steps: it is the
+ * answer to what the person asked for.
  */
-const isCommandOutput = (event: SessionEvent): boolean =>
+export const isCommandOutput = (event: SessionEvent): boolean =>
   event.kind === 'tool_call' && event.tool.startsWith('/');
 
 /**
  * A34: a `user_message` another agent filed — a teammate's report, a background
- * task's notification. Nobody typed it, so it belongs with the agent's workings
- * rather than with the person's messages, and Simple hides it with them. The
- * rule therefore reads `source` as well as `kind`.
+ * task's notification. Nobody typed it and it is not written to the person, so
+ * Simple leaves it out. The rule reads `source` as well as `kind`.
  */
 const isAgentMessage = (event: SessionEvent): boolean =>
   event.kind === 'user_message' && event.source === 'agent';
 
-const isWorkings = (event: SessionEvent): boolean =>
-  !isCommandOutput(event) && (WORKINGS.has(event.kind) || isAgentMessage(event));
+/** Whether blocks can lie under this one: only a tool call starts a sub-agent. */
+const holds = (event: SessionEvent): boolean => event.kind === 'tool_call' && !isCommandOutput(event);
 
-const drawnAt = (item: TimelineItem, detail: TimelineDetail): boolean =>
-  detail === 'detailed' || !isWorkings(item.event);
+/** Whether a level draws the block at all (`docs/DESIGN.md` § "The timeline"). */
+export const isDrawnAt = (item: TimelineItem, detail: TimelineDetail): boolean =>
+  detail === 'detailed' || !isAgentMessage(item.event);
 
 /**
- * Split items into top-level rows and sub-agent children keyed by parent block,
- * then append the sends the device has not confirmed yet. A pending row carries
- * the `user_message` it will become, so the timeline renders it like any other.
+ * Split items into top-level blocks and what a sub-agent did, keyed by the tool
+ * call that started it, then append the sends the device has not confirmed yet.
+ * A pending row carries the `user_message` it will become, so the timeline
+ * renders it like any other.
  *
- * Simple drops the agent's workings along with everything nested under them,
- * except a card that needs an answer: it comes up to the top level rather than
- * going with the tool row that held it.
+ * Simple keeps what a tool call holds behind that call, so a card that needs an
+ * answer comes up to the top level rather than waiting for the call to be opened.
  */
 export function selectView(state: TimelineState, detail: TimelineDetail): TimelineView {
   const roots: TimelineItem[] = [];
   const children: Record<string, TimelineItem[]> = {};
   for (const key of state.order) {
     const item = state.items[key];
-    if (!item || !drawnAt(item, detail)) continue;
+    if (!item || !isDrawnAt(item, detail)) continue;
     const parent = item.parentBlockId ? state.items[item.parentBlockId] : undefined;
-    if (parent && drawnAt(parent, detail)) {
-      (children[parent.key] ??= []).push(item);
-    } else if (!parent || ALWAYS_DRAWN.has(item.event.kind)) {
-      roots.push(item);
-    }
+    const comesUp = detail === 'simple' && ALWAYS_DRAWN.has(item.event.kind);
+    if (parent && holds(parent.event) && !comesUp) (children[parent.key] ??= []).push(item);
+    else roots.push(item);
   }
   for (const block of state.optimistic) {
     if (state.items[block.id]) continue;

@@ -7,6 +7,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { MoreHorizontal, RefreshCw } from 'lucide-react';
+import { focusFirstItem, moveMenuFocus } from '../../../components/menuKeys';
 import { strings } from '../../../strings';
 import { sectionPath } from '../../settings/sections';
 
@@ -63,14 +64,21 @@ export function BoardActions({ updating, onRefresh, onStartOver, onLeave }: Prop
 }
 
 function BoardMenu({ id, onStartOver, onLeave }: { id: string; onStartOver: () => void; onLeave: () => void }) {
-  const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => first.current?.focus(), []);
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => focusFirstItem(list.current), []);
   const s = strings.chat.board;
 
   return (
-    <ul className="board-menu" id={id} role="menu" aria-label={s.title}>
+    <ul
+      className="popover-panel board-menu"
+      id={id}
+      role="menu"
+      aria-label={s.title}
+      ref={list}
+      onKeyDown={(e) => void moveMenuFocus(e, list.current)}
+    >
       <li role="none">
-        <button type="button" role="menuitem" className="menu-item" ref={first} onClick={onStartOver}>
+        <button type="button" role="menuitem" className="menu-item" onClick={onStartOver}>
           <span className="menu-label">{s.startOver}</span>
         </button>
       </li>

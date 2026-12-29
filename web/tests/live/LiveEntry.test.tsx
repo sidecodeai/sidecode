@@ -423,6 +423,24 @@ describe('ending a call', () => {
     expect(screen.getByRole('button', { name: en.start })).toBeInTheDocument();
   });
 
+  it('asks for no microphone once it was given up while the audio was still waking', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let wake: () => void = () => undefined;
+    vi.spyOn(FakeAudioContext.prototype, 'resume').mockReturnValueOnce(
+      new Promise<void>((resolve) => (wake = resolve)),
+    );
+    await openPanel();
+    fireEvent.click(screen.getByRole('button', { name: en.start }));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(800)));
+    fireEvent.click(screen.getByRole('button', { name: en.hangUp }));
+
+    await act(async () => wake());
+    expect(fakes.getUserMedia).not.toHaveBeenCalled();
+    expect(context().closed).toBe(true);
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    expect(screen.getByRole('button', { name: en.start })).toBeInTheDocument();
+  });
+
   it('can start again at once after giving up', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await openPanel();

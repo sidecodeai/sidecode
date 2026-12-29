@@ -1,0 +1,23 @@
+/* A sheet of the popovers' glass (`popover.css`) under the capsule, in the header's own box. */
+.popover-panel.header-panel {
+  position: absolute;
+  z-index: auto;
+  top: calc(100% + var(--sp-2));
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(
+    100dvh - var(--bar-top) - var(--bar-h) - var(--sp-2) - var(--sp-4) -
+      env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+  );
+}
+
+/* What it holds scrolls in it. */
+.header-panel > * {
+  min-height: 0;
+}
+
+/* Focus rests on the panel itself where nothing in it takes any. */
+.header-panel:focus {
+  outline: none;
+}

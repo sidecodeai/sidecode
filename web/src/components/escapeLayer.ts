@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * Open overlays, innermost last: modals, drawers and the popovers opened over
- * them. Escape closes only the top one, so a list open in a drawer goes before
- * the drawer does. Every handler sits on `document`, where stopPropagation
- * cannot reorder them, so each asks whether it is the top one.
+ * Open overlays, innermost last: dialogs and the popovers opened over them.
+ * Escape closes only the top one, so a list open in a dialog goes before the
+ * dialog does. Every handler sits on `document`, where stopPropagation cannot
+ * reorder them, so each asks whether it is the top one.
  */
 const stack: symbol[] = [];
 

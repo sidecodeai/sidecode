@@ -2,7 +2,7 @@
  * Who is signed in and where (`docs/DESIGN.md` § "The Settings screen"): the
  * initials in a circle, the name, and `role · host` with the connection's dot
  * before the host. It opens the Account section, on the canvas rather than on a
- * surface, and on a narrow screen it is also the first row of the section list,
+ * card, and on a narrow screen it is also the first row of the section list,
  * where it leads to that section.
  */
 import { ChevronRight } from 'lucide-react';
@@ -26,11 +26,11 @@ export function IdentityHeader() {
   );
 }
 
-/** The same, as the narrow list's first row: on a surface of its own, and a link to Account. */
+/** The same, as the narrow list's first row: on a card of its own, and a link to Account. */
 export function IdentityRow() {
   return (
-    <div className="surface">
-      <Link to={sectionPath('account')} className="settings-identity target">
+    <div className="group-card glass-flat squircle">
+      <Link to={sectionPath('account')} className="settings-identity target squircle">
         <Identity />
         <ChevronRight size={16} aria-hidden className="settings-row-chevron" />
       </Link>

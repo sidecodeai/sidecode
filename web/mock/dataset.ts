@@ -1,0 +1,36 @@
+/**
+ * The data the mock gateway serves: the devices, sessions and histories of
+ * `fixtures.ts`, and beside them two sessions that wait at requests which reach
+ * further than their title (`requests.ts`). `server.ts` and the tests that play
+ * its sessions read them from here.
+ */
+import * as fixtures from './fixtures';
+import { askingHistory, askingSessions } from './requests';
+
+export {
+  CLIENT_BUILD,
+  CLIENT_VERSION,
+  HOME,
+  commandsFor,
+  deviceAgents,
+  queueFor,
+  recentDirs,
+  repositoryAt,
+  wholeCall,
+} from './fixtures';
+
+export const GATEWAY_VERSION = '0.1.0-mock';
+
+/** The two devices the unit tests know and, beside them, a laptop that is asleep. */
+export const devices = [...fixtures.devices, fixtures.offlineDevice];
+
+export const sessions = [...fixtures.sessions, ...askingSessions, ...fixtures.offlineSessions];
+
+export const historyFor: typeof fixtures.historyFor = (sessionId) =>
+  askingHistory(sessionId) ?? fixtures.historyFor(sessionId);
+
+/** The branch a new session finds in its folder. */
+export const branchAt: typeof fixtures.repositoryAt = () => ({ branch: 'main', dirty: false });
+
+/** What a session is called until it has a name. */
+export const UNNAMED = 'New session';

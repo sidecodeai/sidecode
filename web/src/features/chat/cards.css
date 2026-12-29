@@ -1,0 +1,577 @@
+/*
+ * The cards that wait for the person: an approval, a plan, a question
+ * (`blocks/`), put together from the parts in `cards/`. One card of glass at
+ * the left of the column; once it is settled, a line of the transcript.
+ */
+
+.ask {
+  --r: var(--r-card);
+  --c: 34px;
+  width: 620px;
+  max-width: 100%;
+  margin: 10px 0 8px;
+  padding: 16px 12px 12px;
+  color: var(--text-body);
+}
+
+.approval.resolved > .ask,
+.question.resolved > .ask {
+  padding-bottom: 16px;
+}
+
+/* A plan is a page of prose, and takes the whole column. */
+.approval.plan > .ask {
+  width: 100%;
+}
+
+/* What the words of a card have at their sides; a block inside it stands 14 px further out. */
+.ask-head,
+.ask-object,
+.ask-place,
+.ask-note,
+.ask-tool,
+.question-prompt,
+.question-typed {
+  padding-inline: 14px;
+}
+
+.ask-lead,
+.ask-object,
+.ask-place,
+.ask-note,
+.ask-tool {
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--text-verb);
+}
+
+.ask-title {
+  font-size: var(--fs-16);
+  line-height: 26px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--text-name);
+  overflow-wrap: anywhere;
+}
+
+/* The whole path or address, where the title says only the end of it. */
+.ask-object {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+/* A character nobody could see, drawn as its code point. */
+.ask-unseen {
+  margin: 0 1px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--state-fail) 16%, transparent);
+  color: var(--state-fail-text);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  /* Whole in a word that is cut where a line is full (`WholeWords`). */
+  line-break: auto;
+}
+
+/* What the person decides on: the command, the access asked for, a patch as it came, what else the tool was given. */
+.ask-command,
+.ask-grants,
+.ask-patch,
+.ask-fields {
+  --r: 18px;
+  margin: 10px 0 0;
+  padding: 11px 14px;
+  background: var(--fill-bubble);
+}
+
+/* The room at its right is the copy button's, which shows itself there. */
+.ask-command {
+  position: relative;
+  padding-right: 44px;
+}
+
+.ask-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+  color: #1f1d23;
+  white-space: pre-wrap;
+  text-wrap: wrap; /* a line is as full as it can be: this is no prose, as in base.css */
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+
+/* Set in from its second line on. An empty box takes the first one back to the edge: with a negative
+   `text-indent` WebKit lets a word that is longer than the line run out of it, the further the deeper
+   the line is set in. */
+.ask-line {
+  display: block;
+  padding-left: var(--hang);
+}
+
+.ask-line::before {
+  content: '';
+  margin-left: calc(-1 * var(--hang));
+}
+
+/* Two signs side by side stay two signs, whatever the font would make of them. */
+.ask-object {
+  font-variant-ligatures: none;
+}
+
+/* Eight lines, the number `AskText` counts to. It is cut in its height alone: the button under it says
+   how many lines are out of sight, and nothing would say that of a letter at the side. */
+.ask-text.folded {
+  max-height: calc(8 * 22px);
+  overflow: hidden;
+  overflow: visible clip;
+}
+
+.ask-grants,
+.ask-fields {
+  list-style: none;
+  color: var(--text-name);
+}
+
+.ask-grants {
+  font-size: var(--fs-14);
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+/* The words go on a sentence as well ("You allowed · use the network"); here each begins one. */
+.ask-grants > li::first-letter {
+  text-transform: uppercase;
+}
+
+/* A name and what it holds. Where a phone has no room for the two side by side, by what `AskFields`
+   asks for, the value goes under its name, set in by as much as keeps any line of it from passing
+   for a name. */
+.ask-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.ask-fields > li {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1ch;
+  padding-left: 2ch;
+}
+
+.ask-name {
+  margin-left: -2ch;
+  max-width: calc(100% + 2ch);
+  color: var(--text-verb);
+  overflow-wrap: anywhere;
+}
+
+.ask-value {
+  flex-grow: 1;
+  min-width: 0;
+}
+
+.ask-copy.icon-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 32px;
+  height: 32px;
+  border-radius: 12px;
+  color: var(--icon);
+}
+
+.ask-copy > svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.8;
+}
+
+@media (hover: hover) {
+  .ask-command:not(:hover) > .ask-copy:not(:focus-visible) {
+    opacity: 0;
+  }
+}
+
+/* The words one presses inside a card: more of a command, the request as it came. */
+.ask-more,
+.ask-link,
+.ask-details-toggle {
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-verb);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-align: left;
+}
+
+.ask-more:hover,
+.ask-link:hover:not(:disabled),
+.ask-details-toggle:hover {
+  color: var(--text-name);
+}
+
+.ask-more {
+  display: block;
+  margin-top: 8px;
+}
+
+.ask-change {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: 10px;
+}
+
+.ask-note {
+  margin-top: 8px;
+}
+
+/* The line clips the dots that start it, and would clip the ring round the words one presses. */
+.ask-note > .facts {
+  margin: -4px;
+  padding: 4px;
+}
+
+/* It stays as wide while it says that it waits: less wide, it could go back to the line before, and
+   the card would be a line shorter until the rest is there. */
+.ask-note .ask-link {
+  display: inline-grid;
+}
+
+.ask-note .ask-link > span {
+  grid-area: 1 / 1;
+}
+
+/* Deciding on a part as if it were the whole is what these words prevent. */
+.ask-warning {
+  color: var(--state-wait-text);
+  font-weight: 600;
+}
+
+.ask-link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ask-link:disabled {
+  text-decoration: none;
+  cursor: default;
+}
+
+.ask-failed {
+  color: var(--state-fail-text);
+}
+
+.ask-place {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 9px;
+  color: var(--text-extra);
+}
+
+.ask-details-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.ask-details-toggle > svg {
+  width: 13px;
+  height: 13px;
+  color: var(--chevron);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.ask-details-toggle[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+
+.ask-details {
+  margin-top: 8px;
+}
+
+.ask-tool {
+  margin-bottom: 6px;
+}
+
+/* The options, each as wide as its words; a long one wraps inside itself. */
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.ask-btn {
+  --c: 18px;
+  position: relative;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 8px 18px;
+  border: none;
+  border-radius: var(--c);
+  font-size: 13.5px;
+  line-height: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.ask-btn.glass {
+  color: #2c2c2e;
+}
+
+.ask-btn.quiet {
+  padding-inline: 12px;
+  background: transparent;
+  color: var(--text-verb);
+  font-weight: 400;
+}
+
+@media (hover: hover) {
+  .ask-btn.ink-glass:hover:not(:disabled, [aria-disabled='true']) {
+    background: linear-gradient(#3b3b41, #252529 46%, #1b1b1e);
+  }
+
+  .ask-btn.glass:hover:not(:disabled, [aria-disabled='true']) {
+    background: linear-gradient(var(--hover), var(--hover)) var(--glass-body);
+  }
+
+  .ask-btn.quiet:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--hover);
+    color: var(--text-name);
+  }
+}
+
+.ask-btn:disabled,
+.ask-btn[aria-disabled='true'] {
+  cursor: default;
+}
+
+.ask-btn:disabled {
+  opacity: 0.45;
+}
+
+/* The words keep their place, and their voice for a screen reader, while the spinner stands there. */
+.ask-btn[aria-busy] > :first-child {
+  opacity: 0;
+}
+
+.ask-btn > .spinner {
+  position: absolute;
+  inset: 0;
+  width: 16px;
+  height: 16px;
+  margin: auto;
+  border-color: color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+}
+
+/* A plan, and what should change in it. */
+
+.plan-body {
+  margin-top: 6px;
+  padding-inline: 14px;
+}
+
+/* As wide as its card, for it is cut and fades at its own edges, and nothing would say that of a
+   letter at the side. A link in it that is out of sight comes into view with the focus, for which it
+   has to be `hidden` and not `clip`. */
+.plan-body.folded {
+  max-height: 20rem;
+  margin-inline: -12px;
+  padding-inline: 26px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 78%, transparent);
+  mask-image: linear-gradient(to bottom, #000 78%, transparent);
+}
+
+.plan-toggle {
+  margin-left: 14px;
+}
+
+.plan-feedback {
+  margin-top: 14px;
+}
+
+.plan-feedback textarea.field {
+  display: block;
+  height: auto;
+  padding: 10px 14px;
+  border-radius: 18px;
+  line-height: 22px;
+  resize: vertical;
+}
+
+/* A question, and the questions after it on the same card. */
+
+.question-item + .question-item {
+  margin-top: 20px;
+}
+
+.question-prompt {
+  white-space: pre-wrap;
+}
+
+.question-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.question-option {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: var(--fill-bubble);
+  color: var(--text-object);
+  font-size: 13.5px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+/* The control itself is the row, under its words: it takes the press, the ring and the tint. */
+.question-option > input {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  margin: 0;
+  border-radius: inherit;
+  cursor: inherit;
+}
+
+@media (hover: hover) {
+  .question-option:hover > input:enabled:not(:checked) {
+    background: var(--hover);
+  }
+}
+
+.question-option > input:checked {
+  background: var(--fill-selected);
+}
+
+.option-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 1.5px solid var(--chevron);
+  border-radius: 50%;
+  color: var(--ink-inverse);
+}
+
+.option-mark > svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+
+.question-option > input[type='checkbox'] ~ .option-mark {
+  border-radius: 5px;
+}
+
+/* One of several: a ring filled in but for its middle. Any of several: a box with a tick. */
+.question-option > input:checked ~ .option-mark {
+  border: 5px solid var(--text-name);
+}
+
+.question-option > input[type='checkbox']:checked ~ .option-mark {
+  border-width: 1.5px;
+  background: var(--text-name);
+}
+
+.question-option > input:not(:checked) ~ .option-mark > svg {
+  visibility: hidden;
+}
+
+.option-words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.question-option > input:checked ~ .option-words > :first-child {
+  color: var(--text-name);
+  font-weight: 600;
+}
+
+.option-note {
+  display: block;
+  color: var(--text-verb);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+/* The tint under it is darker, and so is it. */
+.question-option > input:checked ~ .option-words > .option-note {
+  color: var(--text-object);
+}
+
+.question-option:has(> input:disabled) {
+  cursor: default;
+}
+
+.question input.field {
+  display: block;
+  margin-top: 8px;
+  padding-inline: 14px;
+  border-radius: 18px;
+}
+
+.question-typed {
+  margin-top: 2px;
+  font-size: var(--fs-14);
+  line-height: 22px;
+  color: var(--text-object);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The rest of a settled line. The option taken gives way as the object before it does, a
+   question long before the answer to it. */
+.ask-aside {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-extra);
+}
+
+.ask-aside.asked {
+  flex-shrink: 1000;
+  min-width: 4em;
+}
+
+@media (max-width: 640px) {
+  .ask-btn {
+    --c: 22px;
+    min-height: 44px;
+    padding-block: 12px;
+  }
+
+  .question-option {
+    padding-block: 12px;
+  }
+
+  .question input.field {
+    height: 44px;
+  }
+}

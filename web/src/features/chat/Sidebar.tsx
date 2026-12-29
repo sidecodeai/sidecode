@@ -1,41 +1,44 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Link } from 'react-router';
-import { Plus, Search } from 'lucide-react';
-import { Mark } from '../../layout/Mark';
-import { TooltipButton } from '../../components/TooltipButton';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { Search, SquarePen } from 'lucide-react';
+import { DiscButton } from '../../components/DiscButton';
+import { EdgeFade } from '../../components/EdgeFade';
 import { cx } from '../../lib/cx';
-import { strings } from '../../strings';
-import { useDevices } from '../../stores/devices';
-import { countWaiting, selectSessionList, useSessions } from '../../stores/sessions';
 import type { Session } from '../../protocol/types';
+import { countWaiting, selectSessionList, useSessions, type SessionKey } from '../../stores/sessions';
+import { strings } from '../../strings';
 import { AccountButton } from '../account-menu/AccountButton';
 import { SessionRenameDialog } from '../sessions/SessionRenameDialog';
+import { SessionSearch } from '../sessions/SessionSearch';
+import { QuotaCapsule } from './QuotaCapsule';
 import { SidebarList } from './SidebarList';
 import { SidebarToggle } from './SidebarToggle';
 import { useSidebarFold } from './useSidebarFold';
 import './sidebar.css';
 
 interface Props {
-  activeKey: string;
+  /** The conversation beside the list, null on the page of a new one. */
+  activeKey: SessionKey | null;
+  /** The computer whose accounts the quota rings are about. */
+  deviceId: string | null;
   onNewSession: () => void;
 }
 
 /**
- * The chat's first column (`docs/DESIGN.md` § "The chat sidebar"): the toggle,
- * the brand and New session, the search, the sessions, and at its foot the
- * count and the account. Folded by hand it is a rail of the toggle, New
- * session, Search and the account's initials. Whatever a state does not draw is
- * not in the page at all, so nothing hidden can take focus or be read out, and
- * the controls both states draw stay the same elements, focus included.
+ * The chat's first column (`docs/DESIGN.md` § "The chat sidebar"): the
+ * sessions, scrolling under two bars of glass. The toggle, the quota and New
+ * session are at the top, the search and the account at the foot. Folded by
+ * hand it is a rail of the same discs, one under another. Whatever a state does
+ * not draw is not in the page at all, so nothing hidden can take focus or be
+ * read out, and the controls both states draw stay the same elements, focus
+ * included.
  */
-export function Sidebar({ activeKey, onNewSession }: Props) {
-  const sessionsRecord = useSessions((s) => s.sessions);
-  const devices = useDevices((s) => s.devices);
+export function Sidebar({ activeKey, deviceId, onNewSession }: Props) {
   const [query, setQuery] = useState('');
   // A55: the session whose Rename dialog is open, kept here and not in a row so
   // that the dialog outlives a row that moves between lists.
   const [renaming, setRenaming] = useState<Session | null>(null);
+  const waiting = useSessions((s) => countWaiting(selectSessionList(s.sessions)));
+  const agent = useSessions((s) => (activeKey ? (s.sessions[activeKey]?.agent ?? null) : null));
   const { collapsed, moving, setCollapsed, aside, toggle } = useSidebarFold();
   const id = useId();
   const searchField = useRef<HTMLInputElement>(null);
@@ -49,12 +52,33 @@ export function Sidebar({ activeKey, onNewSession }: Props) {
     searchField.current?.focus({ preventScroll: true });
   }, [collapsed]);
 
-  const waiting = useMemo(
-    () => countWaiting(selectSessionList(sessionsRecord)),
-    [sessionsRecord],
-  );
+  const askSearch = (): void => {
+    searchAsked.current = true;
+    setCollapsed(false);
+  };
 
   const side = collapsed ? 'right' : 'bottom';
+  const fold = (
+    <SidebarToggle
+      key="fold"
+      ref={toggle}
+      collapsed={collapsed}
+      waiting={waiting}
+      controls={id}
+      onToggle={() => setCollapsed(!collapsed)}
+    />
+  );
+  const start = (
+    <DiscButton key="start" label={strings.chat.newSession} side={side} onClick={onNewSession}>
+      <SquarePen aria-hidden />
+    </DiscButton>
+  );
+  const find = (
+    <DiscButton key="find" label={strings.common.search} side={side} onClick={askSearch}>
+      <Search aria-hidden />
+    </DiscButton>
+  );
+  const quota = <QuotaCapsule key="quota" deviceId={deviceId} agent={agent} upright={collapsed} />;
 
   return (
     <aside
@@ -64,75 +88,32 @@ export function Sidebar({ activeKey, onNewSession }: Props) {
     >
       <div className="sidebar-inner">
         <div className="sidebar-head">
-          <SidebarToggle
-            ref={toggle}
-            collapsed={collapsed}
-            waiting={waiting}
-            controls={id}
-            onToggle={() => setCollapsed(!collapsed)}
-          />
-          {collapsed ? null : (
-            <Link to="/sessions" className="brand sidebar-brand">
-              <Mark size={18} />
-              <span>{strings.productName}</span>
-            </Link>
-          )}
-          <TooltipButton
-            className="sidebar-action"
-            label={strings.chat.newSession}
-            side={side}
-            onClick={onNewSession}
-          >
-            <Plus size={20} aria-hidden />
-          </TooltipButton>
-          {collapsed ? (
-            <TooltipButton
-              className="sidebar-action"
-              label={strings.common.search}
-              side={side}
-              onClick={() => {
-                searchAsked.current = true;
-                setCollapsed(false);
-              }}
-            >
-              <Search size={20} aria-hidden />
-            </TooltipButton>
-          ) : null}
+          {collapsed ? [fold, start, find, quota] : [fold, quota, start]}
         </div>
 
         {collapsed ? null : (
           <>
-            <label className="search-field sidebar-search">
-              <Search size={14} aria-hidden />
-              <input
-                ref={searchField}
-                type="search"
-                value={query}
-                placeholder={strings.chat.searchPlaceholder}
-                aria-label={strings.chat.searchPlaceholder}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
+            <SessionSearch
+              ref={searchField}
+              className="sidebar-search glass"
+              label={strings.chat.searchPlaceholder}
+              query={query}
+              onQuery={setQuery}
+            />
             <SidebarList activeKey={activeKey} query={query} onRename={setRenaming} />
+            <EdgeFade edge="top" />
+            <EdgeFade edge="bottom" />
           </>
         )}
 
-        <footer className="sidebar-foot">
-          {collapsed ? null : (
-            <p className="sidebar-count">{strings.chat.sidebarFooter(devices.length, waiting)}</p>
-          )}
+        <footer className={cx('sidebar-foot', collapsed && 'glass')}>
           <AccountButton place={collapsed ? 'rail' : 'sidebar'} />
         </footer>
       </div>
 
-      {/* On the body, because this pane is hidden below 1024 px and a dialog
-          inside it would go with it. */}
-      {renaming
-        ? createPortal(
-            <SessionRenameDialog session={renaming} onClose={() => setRenaming(null)} />,
-            document.body,
-          )
-        : null}
+      {renaming ? (
+        <SessionRenameDialog session={renaming} onClose={() => setRenaming(null)} />
+      ) : null}
     </aside>
   );
 }

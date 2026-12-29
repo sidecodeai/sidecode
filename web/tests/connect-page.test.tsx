@@ -180,7 +180,7 @@ describe('/connect, signed in', () => {
     ]);
     expect(screen.queryByText(c.unverified)).toBeNull();
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([c.cancel, c.allow, c.otherAccount]);
-    expect(button(c.allow)).toHaveClass('primary');
+    expect(button(c.allow)).toHaveClass('ink-glass');
     expect(document.activeElement).toBe(document.body);
   });
 
@@ -359,10 +359,10 @@ describe('Use another account', () => {
 
 /** jsdom lays nothing out, so the narrow-window and large-text rules are read from the stylesheet. */
 describe('the card in a narrow window with large text', () => {
-  const css = readFileSync(join(process.cwd(), 'src', 'features', 'connect', 'connect.css'), 'utf8').replace(
-    /\/\*[\s\S]*?\*\//g,
-    '',
-  );
+  const css = ['features/connect/connect.css', 'components/ui.css']
+    .map((path) => readFileSync(join(process.cwd(), 'src', path), 'utf8'))
+    .join('\n')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
   const rule = (selector: string): string => {
     const at = css.indexOf(`${selector} {`);
     expect(at, `${selector} has no rule`).toBeGreaterThan(-1);
@@ -371,8 +371,8 @@ describe('the card in a narrow window with large text', () => {
 
   it('breaks a long name, host or account anywhere rather than widen the page', () => {
     expect(rule('.connect-card')).toMatch(/overflow-wrap: anywhere/);
-    expect(rule('.connect-card')).toMatch(/max-width: 460px/);
-    expect(rule('.connect-card')).toMatch(/width: 100%/);
+    expect(rule('.page-card')).toMatch(/\swidth: 100%/);
+    expect(rule('.page-card')).toMatch(/max-width: 460px/);
   });
 
   it('lets the buttons grow with their words and share a line only while both fit', () => {

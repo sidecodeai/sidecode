@@ -1,6 +1,7 @@
 /*
- * The experimental voice assistant: a button in the top bar and in the chat and terminal headers,
- * and a floating card, light and quiet.
+ * The experimental voice assistant: its button, in the top bar, in the terminal page's header and,
+ * while a call is on, in a conversation's header (`header.css` sets it into the capsule there) or in
+ * the corner of a page that has none of these, and the panel it opens.
  */
 
 .live-entry {
@@ -18,7 +19,7 @@
 }
 
 .live-entry:hover {
-  background: var(--surface-hover);
+  background: var(--hover);
   color: var(--ink);
 }
 
@@ -54,29 +55,55 @@
 }
 
 /*
- * A portal on the body, hung under the button that opened it (`--live-top` is set from the button).
- * Its height stops short of the foot of the screen by `--live-reserve`, which is where a chat
- * page's composer is, so the card never covers it; the conversation inside scrolls instead.
+ * The call on a page with no entry of its own (`CallCorner.tsx`): one disc of glass, just where the
+ * capsule of a conversation has it, and like it on top of whatever scrolls by.
  */
-.live-panel {
-  --live-reserve: 132px;
+.call-corner {
+  --c: 20px;
   position: fixed;
-  top: var(--live-top, calc(var(--header-h) + var(--sp-2)));
-  right: var(--sp-4);
-  z-index: var(--z-popover);
+  z-index: var(--z-sticky);
+  top: calc(var(--bar-top) + env(safe-area-inset-top, 0px));
+  right: calc(var(--sp-4) + env(safe-area-inset-right, 0px) + var(--page-bar));
+  display: flex;
+  padding: 4px;
+  border-radius: 20px;
+}
+
+/* The website has its own bar at the top of the window, with a button in that corner. */
+:root:has(.site-header) .call-corner {
+  top: calc(var(--header-h) + var(--bar-top));
+}
+
+.call-corner > .live-entry {
+  width: 32px;
+  height: 32px;
+}
+
+/*
+ * A sheet of the popovers' glass on the body, hung under the bar or the capsule its entry is in
+ * (`--live-top` is measured from it). Its height stops short of the foot of the screen by
+ * `--live-reserve`, which is where a chat page's composer is, so the panel never covers it; the
+ * conversation inside scrolls instead.
+ */
+.popover-panel.live-panel {
+  --live-top: calc(var(--bar-top) + var(--bar-h) + var(--sp-2));
+  --live-reserve: 132px;
+  /* Under every dialog: what the panel asks permission for may come up in the same moment as it. */
+  z-index: calc(var(--z-popover) - 1);
+  top: var(--live-top);
+  right: calc(var(--sp-4) + env(safe-area-inset-right, 0px) + var(--page-bar));
   width: min(360px, calc(100vw - 2 * var(--sp-4)));
-  max-height: max(
-    300px,
-    min(640px, calc(100dvh - var(--live-top, calc(var(--header-h) + var(--sp-2))) - var(--live-reserve)))
-  );
+  max-height: max(300px, min(640px, calc(100dvh - var(--live-top) - var(--live-reserve))));
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
   padding: var(--sp-5);
   overflow-y: auto;
-  background: var(--surface);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-pop);
+}
+
+/* Focus rests on the panel itself when a person opens it, where no ring would say anything. */
+.live-panel:focus {
+  outline: none;
 }
 
 .live-panel > * {
@@ -84,8 +111,7 @@
 }
 
 /* What gives way when the card is short: the conversation, never the buttons. */
-.live-panel > .live-transcript,
-.live-panel > .live-history {
+.live-panel > .live-transcript {
   flex: 1 1 auto;
   min-height: 0;
 }
@@ -117,8 +143,11 @@
   border-radius: var(--r-pill);
 }
 
-.live-close:hover {
-  background: var(--surface-hover);
+/* A tap leaves its hover behind on a touch screen, so only a pointer has one. */
+@media (hover: hover) {
+  .live-close:hover {
+    background: var(--hover);
+  }
 }
 
 .live-note {
@@ -131,7 +160,7 @@
 .live-notice {
   margin: 0;
   font-size: var(--fs-13);
-  color: var(--attention);
+  color: var(--state-wait-text);
 }
 
 .live-status {
@@ -160,7 +189,7 @@
 
 .live-status[data-speaker='assistant'] .live-orb {
   background: var(--ink);
-  box-shadow: 0 0 0 4px rgba(17, 17, 17, 0.1);
+  box-shadow: 0 0 0 4px rgba(10, 10, 28, 0.1);
 }
 
 .live-status[data-muted='true'][data-speaker='none'] .live-orb {
@@ -184,14 +213,15 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   border-radius: var(--r-md);
-  background: var(--surface-sunken);
+  background: var(--surface-muted);
+  text-wrap: wrap; /* its words arrive while they are read: base.css */
 }
 
 .live-transcript-empty {
   margin: auto 0;
   font-size: var(--fs-13);
   line-height: 1.5;
-  color: var(--ink-tertiary);
+  color: var(--ink-secondary);
   text-align: center;
 }
 
@@ -209,7 +239,7 @@
 .live-who {
   display: block;
   font-size: var(--fs-11);
-  color: var(--ink-tertiary);
+  color: var(--ink-secondary);
 }
 
 /* A message the assistant sent to a session, set apart from the talk around it. */
@@ -217,10 +247,6 @@
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-sm);
   background: var(--running-soft);
-}
-
-.live-sent-entry .live-who {
-  color: var(--ink-secondary);
 }
 
 .live-sent-entry p {
@@ -243,7 +269,7 @@
 .live-draft-title {
   font-size: var(--fs-12);
   font-weight: 600;
-  color: var(--attention);
+  color: var(--attention-text);
 }
 
 .live-draft-to {
@@ -268,11 +294,11 @@
 .live-error {
   margin: 0;
   font-size: var(--fs-13);
-  color: var(--danger);
+  color: var(--state-fail-text);
 }
 
 .live-sent {
-  color: var(--running);
+  color: var(--running-text);
 }
 
 .live-actions {
@@ -289,20 +315,18 @@
   flex: 1;
 }
 
-/* With no call on: the latest conversation, the calls kept, and what clearing them does. */
-.live-history {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
+/*
+ * With no call on: the latest conversation, the calls kept, and what clearing them does. All of it is
+ * one column with the rest of the panel. A column in it would be made too short before its own
+ * conversation was, and what no longer fits it would lie over what comes after.
+ */
+.live-history,
+.live-record {
+  display: contents;
 }
 
 .live-history > * {
   flex: none;
-}
-
-.live-history > .live-record {
-  flex: 1 1 auto;
-  min-height: 0;
 }
 
 .live-section {
@@ -310,12 +334,6 @@
   font-size: var(--fs-12);
   font-weight: 600;
   color: var(--ink-secondary);
-}
-
-.live-record {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
 }
 
 .live-record > * {
@@ -327,6 +345,11 @@
   margin: 0;
   font-size: var(--fs-12);
   color: var(--ink-tertiary);
+}
+
+/* The lines of one conversation stand closer than the panel's own parts do. */
+.live-record > * + * {
+  margin-top: calc(var(--sp-2) - var(--sp-4));
 }
 
 .live-record > .live-record-transcript {
@@ -379,6 +402,8 @@
 }
 
 .live-clear-ask {
+  /* It comes into sight with the room the panel keeps under its last line. */
+  scroll-margin-block-end: var(--sp-5);
   display: flex;
   flex-wrap: wrap;
   align-items: center;

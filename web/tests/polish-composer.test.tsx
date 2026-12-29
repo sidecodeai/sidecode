@@ -10,6 +10,8 @@ import userEvent from '@testing-library/user-event';
 import { claudeAgent } from '../mock/fixtures';
 import { strings } from '../src/strings';
 import { useSettings } from '../src/stores/settings';
+import { composerField } from './composerField';
+import { pressClock } from './pressClock';
 import type * as ReactModule from 'react';
 import type * as LevelFeedModule from '../src/features/voice/levelFeed';
 import type { PolishContextItem, Session } from '../src/protocol/types';
@@ -127,6 +129,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   useSettings.setState({ polishEnabled: false, polishModel: '', polishStrength: 'moderate' });
 });
@@ -148,16 +151,18 @@ function setup(polishEnabled = true, state: Session['state'] = 'idle') {
       onSetOption={vi.fn()}
       onRemoveQueued={vi.fn()}
       onTakeover={vi.fn()}
+      stopping={false}
+      onStop={vi.fn()}
     />,
   );
-  return { onSend, field: () => screen.getByLabelText(strings.composer.placeholder) };
+  return { onSend, field: composerField };
 }
 
 const say = (text: string, isFinal = false) => act(() => voice.publish?.(text, isFinal));
 
 /** Mic, a partial, Done, then the transcript the gateway settled on. */
 const dictate = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
-  await user.click(screen.getByRole('button', { name: strings.composer.micStart }));
+  await user.click(screen.getByRole('button', { name: strings.compose.dictate }));
   say(text);
   await user.click(screen.getByRole('button', { name: strings.voice.done }));
   say(text, true);
@@ -172,9 +177,9 @@ const settle = async (text: string) => {
 
 const polishCalls = () => calls.filter((call) => call.path === '/api/polish');
 
-/** The spinner standing in Send's slot, or null when Send itself is there. */
-const working = () => document.querySelector('.working-pill');
-const sendButton = () => document.querySelector('.send-btn');
+/** The round button while it is a spinner, or null when it can be pressed. */
+const working = () => document.querySelector('.round-btn[aria-busy="true"]');
+const sendButton = () => screen.queryByRole('button', { name: strings.compose.send });
 
 describe('polishing a dictation', () => {
   it('sends the dictated words, the choices and the conversation, and says it is working', async () => {
@@ -247,7 +252,7 @@ describe('polishing a dictation', () => {
     expect(screen.queryByText(strings.voice.polishing)).toBeNull();
     // The dictated words are sendable as they are, so Send comes back with them.
     expect(working()).toBeNull();
-    expect(screen.getByRole('button', { name: strings.composer.send })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.compose.send })).toBeInTheDocument();
   });
 
   it('offers no Send while the model is writing, and Enter waits with it', async () => {
@@ -255,10 +260,10 @@ describe('polishing a dictation', () => {
     const { field, onSend } = setup();
     await dictate(user, 'um run the the auth suite');
 
-    // The slot Done gave way to is still a spinner: the words are on their way.
-    const pill = screen.getByRole('status', { name: strings.voice.polishing });
-    expect(pill.className).toContain('working-pill');
-    expect(pill.querySelector('.spinner')).not.toBeNull();
+    // What was Done is still a spinner: the words are on their way.
+    expect(working()).toHaveAccessibleName(strings.voice.polishing);
+    expect(working()?.querySelector('.spinner')).not.toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(strings.voice.polishing);
     expect(sendButton()).toBeNull();
 
     // Enter is Send, so a keystroke sends no more than the button would.
@@ -270,24 +275,28 @@ describe('polishing a dictation', () => {
 
     // The field holds what will be sent, so the slot is Send again.
     expect(working()).toBeNull();
-    expect(screen.getByRole('button', { name: strings.composer.send })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.compose.send })).toBeInTheDocument();
   });
 
-  it('draws no menu beside the spinner, and brings it back with Send', async () => {
+  it('keeps Stop beside the spinner, and offers to interrupt once the words can go', async () => {
     const user = userEvent.setup();
     setup(true, 'running');
     await dictate(user, 'um run the the auth suite');
 
     expect(working()).not.toBeNull();
-    expect(screen.queryByRole('button', { name: strings.composer.sendOptions })).toBeNull();
+    const more = screen.getByRole('button', { name: strings.compose.more });
+    await user.click(more);
+    expect(screen.getByRole('button', { name: strings.compose.stop })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: strings.compose.now })).toBeNull();
 
     await settle('Run the auth suite.');
 
-    expect(screen.getByRole('button', { name: strings.composer.sendOptions })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.compose.now })).toBeEnabled();
     expect(sendButton()).not.toBeNull();
   });
 
   it('gives Send back to the person who types over the wait', async () => {
+    const clock = pressClock();
     const user = userEvent.setup();
     const { field, onSend } = setup();
     await dictate(user, 'um run the the auth suite');
@@ -299,12 +308,13 @@ describe('polishing a dictation', () => {
     // The person's words won: the request is dropped and the slot is Send.
     expect(working()).toBeNull();
     expect(screen.queryByText(strings.voice.polishing)).toBeNull();
-    expect(screen.getByRole('button', { name: strings.composer.send })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.compose.send })).toBeInTheDocument();
 
     await settle('Run the auth suite.');
     expect(field()).toHaveValue('um run the the auth suite twice');
 
-    await user.click(screen.getByRole('button', { name: strings.composer.send }));
+    clock.later();
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     expect(onSend).toHaveBeenCalledWith('um run the the auth suite twice', [], 'auto');
   });
 
@@ -318,7 +328,7 @@ describe('polishing a dictation', () => {
     expect(screen.queryByText(strings.voice.polishing)).toBeNull();
     // Nothing is on its way, so Send is offered the moment dictation ends.
     expect(working()).toBeNull();
-    expect(screen.getByRole('button', { name: strings.composer.send })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.compose.send })).toBeInTheDocument();
   });
 
   it('polishes nothing when the reader has chosen no model', async () => {

@@ -5,7 +5,7 @@
  * field whose own placeholder says the value is not stored.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { QuestionCard } from '../src/features/chat/blocks/QuestionCard';
 import { useAnswers } from '../src/stores/answers';
 import { useChat } from '../src/stores/chat';
@@ -17,6 +17,7 @@ import { useFront } from '../src/stores/front';
 import { useOutbox } from '../src/stores/outbox';
 import { useSessions } from '../src/stores/sessions';
 import { signOut } from '../src/stores/signOut';
+import { useStart } from '../src/stores/start';
 import { rememberTerminal, rememberedTerminal } from '../src/stores/terminal';
 import { useUsers } from '../src/stores/users';
 import { emptyTimeline } from '../src/stores/timeline';
@@ -70,6 +71,7 @@ function fillStores(): void {
     },
   });
   useDrafts.getState().setText(KEY, 'UNSENT-A');
+  useDrafts.getState().setFailure(KEY, { reason: 'The agent of A is not signed in.' });
   useOutbox.getState().add({
     id: 'req-9',
     sessionKey: KEY,
@@ -98,6 +100,9 @@ function fillStores(): void {
   rememberTerminal('dev-a', 'term-a');
   // A47: the conversation this account had in front of it.
   useFront.setState({ key: KEY });
+  // The session it was about to start, and the one it had just asked for.
+  useStart.getState().typeFolder('/srv/PRIVATE-A');
+  useStart.getState().begin();
 }
 
 beforeEach(() => {
@@ -110,6 +115,7 @@ describe('signing out', () => {
 
     expect(Object.keys(useChat.getState().sessions)).toEqual([]);
     expect(Object.keys(useDrafts.getState().drafts)).toEqual([]);
+    expect(Object.keys(useDrafts.getState().failures)).toEqual([]);
     expect(Object.keys(useOutbox.getState().pending)).toEqual([]);
     expect(useAnswers.getState().drafts).toEqual({});
     expect(Object.keys(useCommands.getState().entries)).toEqual([]);
@@ -117,9 +123,10 @@ describe('signing out', () => {
     expect(useSessions.getState().agentFilter).toBeNull();
     expect(useSessions.getState().statusFilter).toBe('all');
     expect(useDevices.getState().updateErrors).toEqual({});
-    expect(useUsers.getState().registrationOpen).toBe(false);
+    expect(useUsers.getState().registrationOpen).toBeNull();
     expect(rememberedTerminal('dev-a')).toBeNull();
     expect(useFront.getState().key).toBeNull();
+    expect(useStart.getState()).toMatchObject({ run: null, choices: { deviceId: null, folder: null } });
   });
 
   it('puts the gateway’s capabilities back to what no hello has confirmed', () => {
@@ -137,15 +144,19 @@ describe('signing out', () => {
 describe('a question that stops being pending', () => {
   it('takes its working state with it, however it ended', () => {
     const answered = vi.fn().mockResolvedValue(undefined);
-    const { rerender } = render(<QuestionCard event={question('pending')} onAnswer={answered} />);
+    const card = (status: 'pending' | 'resolved') => (
+      <QuestionCard event={question(status)} sessionKey={KEY} onAnswer={answered} />
+    );
+    const { rerender, container } = render(card('pending'));
     expect(useAnswers.getState().drafts['req-1']?.text['q1']).toBe('MY-API-KEY');
 
     // Answered in the terminal, or expired: neither goes through this card's
     // own submit, which is the only thing that used to clear the draft.
-    rerender(<QuestionCard event={question('resolved')} onAnswer={answered} />);
+    rerender(card('resolved'));
 
     expect(useAnswers.getState().drafts['req-1']).toBeUndefined();
-    // And the secret is not echoed back into the resolved card either.
-    expect(screen.getByLabelText('API key?')).toHaveValue('');
+    // And the secret is not echoed back into the settled card either.
+    fireEvent.click(screen.getByRole('button', { name: /API key\?/ }));
+    expect(container.innerHTML).not.toContain('MY-API-KEY');
   });
 });

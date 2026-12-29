@@ -2,6 +2,8 @@ import { Paperclip, Pencil, X } from 'lucide-react';
 import { Popover } from '../../components/Popover';
 import { strings } from '../../strings';
 import type { QueuedMessage } from '../../protocol/types';
+import { ComposerNote, NoteButton } from './ComposerNote';
+import './composerWord.css';
 import './upNext.css';
 
 interface Props {
@@ -20,22 +22,30 @@ interface Props {
 const filesOf = (item: QueuedMessage): number => item.attachments ?? 0;
 
 /**
- * A43 — the queue as one control (`docs/DESIGN.md` § "Up next"). The chip that
- * leads the control row (A44) says how many messages wait behind the turn, and
- * only while one does; the list it opens has them in the order they will go,
- * one line each. × takes a message out of the line for good, and tapping one
- * edits it. A message that carries files has only the ×: its files are on the
- * device, and nothing can bring them back into the field.
+ * A43 — the queue as one control (`docs/DESIGN.md` § "Up next"). The word before
+ * the pickers says how many messages wait behind the turn, and is there only
+ * while one does; the list it opens has them in the order they will go, one line
+ * each. × takes a message out of the line for good, and tapping one edits it. A
+ * message that carries files has only the ×: its files are on the device, and
+ * nothing can bring them back into the field.
  */
 export function UpNext({ queue, canEdit, onRemove, onEdit }: Props) {
-  // The last one removed takes the chip with it, and the open list goes too.
+  // The last one removed takes the word with it, and the open list goes too.
   if (queue.length === 0) return null;
   return (
     <Popover
       side="top"
       align="start"
       chevron={false}
-      label={strings.composer.upNextCount(queue.length)}
+      className="composer-anchor"
+      triggerClassName="composer-word"
+      ariaLabel={strings.composer.upNextCount(queue.length)}
+      label={
+        <>
+          <span className="up-next-word">{strings.composer.upNext}</span>
+          <span className="num">{queue.length}</span>
+        </>
+      }
     >
       {(close) => (
         <div className="up-next">
@@ -107,7 +117,7 @@ function UpNextRow({
         aria-label={strings.chat.queuedRemove}
         onClick={() => onRemove(item.id)}
       >
-        <X size={14} />
+        <X size={14} aria-hidden />
       </button>
     </li>
   );
@@ -120,14 +130,15 @@ function UpNextRow({
  */
 export function EditingStrip({ sending, onCancel }: { sending: boolean; onCancel: () => void }) {
   return (
-    <div className="editing-strip">
-      <span className="editing-strip-text">
-        <Pencil size={13} aria-hidden />
-        {strings.composer.editingQueued}
-      </span>
-      <button type="button" className="link-btn" disabled={sending} onClick={onCancel}>
-        {strings.common.cancel}
-      </button>
-    </div>
+    <ComposerNote
+      icon={<Pencil size={13} />}
+      actions={
+        <NoteButton disabled={sending} onClick={onCancel}>
+          {strings.common.cancel}
+        </NoteButton>
+      }
+    >
+      {strings.composer.editingQueued}
+    </ComposerNote>
   );
 }

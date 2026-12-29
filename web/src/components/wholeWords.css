@@ -1,0 +1,24 @@
+/*
+ * A word of a command that a line would end inside of (`WholeWords`). It goes to the next line whole.
+ * One that is longer than a line is cut where the line is full, as a terminal does it: cut after its
+ * last sign that fits, it could still leave a "--" alone.
+ */
+.word-whole {
+  display: inline-block;
+  max-width: 100%;
+  line-break: anywhere;
+}
+
+/* A block has a width to ask for, and says when it changes. */
+.whole-sentence {
+  display: block;
+}
+
+/*
+ * The first word of a line, which is longer than the line if one ends inside of it. In a box it would
+ * leave the line's indent on a line alone, and go on without the indent that sets off what goes on.
+ * In a sentence it is not the command's, and breaks as the language does.
+ */
+pre .word-first {
+  line-break: anywhere;
+}

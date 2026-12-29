@@ -1,7 +1,9 @@
 /*
- * A38 — `docs/DESIGN.md` § "The terminal". A page of its own: a header with
- * the device's name, the status line under it and Close at the trailing edge,
- * and the emulator taking everything that is left.
+ * A38 — `docs/DESIGN.md` § "The terminal". A page of its own: the way back, the
+ * device's name with the status line under it, and Close at the trailing edge,
+ * then the emulator, on a sheet that takes everything that is left. The three
+ * at the top are a conversation's header (`chat/header/header.css`), in the
+ * page's flow because nothing scrolls under them.
  *
  * The emulator is light, like every other surface here (`terminalTheme.ts`).
  * A black rectangle would be the only dark thing in the app, and would read as
@@ -10,78 +12,120 @@
 .terminal-page {
   display: flex;
   flex-direction: column;
+  gap: var(--sp-3);
   height: 100vh;
   height: 100dvh;
+  padding: calc(var(--bar-top) - (var(--title-h) - var(--bar-h)) / 2 + env(safe-area-inset-top, 0px))
+    max(var(--sp-4), env(safe-area-inset-right, 0px)) max(var(--sp-4), env(safe-area-inset-bottom, 0px))
+    max(var(--sp-4), env(safe-area-inset-left, 0px));
   background: var(--canvas);
 }
 
+/* The name stands in the middle while the sides leave it there, and gives way to them. */
 .terminal-head {
   flex: none;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
   gap: var(--sp-3);
-  min-height: var(--header-h);
-  padding: var(--sp-2) var(--sp-4);
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
 }
 
-.terminal-back {
-  flex: none;
+.terminal-title {
+  --c: 22px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 560px;
+  min-height: var(--title-h);
+  /* Over and under: what the name and a line of its state leave of the height. */
+  padding: 5px 22px 5px 6px;
+  border-radius: 22px;
 }
 
 .terminal-heading {
-  flex: 1;
   min-width: 0;
 }
 
 .terminal-heading h1 {
   margin: 0;
-  font-size: var(--fs-15);
+  color: var(--text-name);
+  font-size: var(--fs-14);
   font-weight: 600;
-  line-height: 1.4;
-  letter-spacing: -0.01em;
+  line-height: 1.286;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* One thin line: the state, why it is that state, and the one action it earns. */
+/* The state, why it is that state, and the one action it earns: a line, or as
+   many as a narrow screen needs. */
 .terminal-status {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 0 var(--sp-2);
-  margin: 1px 0 0;
+  margin: 0;
+  color: var(--text-group);
   font-size: var(--fs-12);
-  line-height: 1.45;
-  color: var(--ink-secondary);
-}
-
-.terminal-state.connected {
-  color: var(--running);
+  line-height: 1.25;
 }
 
 .terminal-state.disconnected {
-  color: var(--attention);
-}
-
-.terminal-reason::before {
-  content: '· ';
-  color: var(--line-strong);
+  color: var(--state-wait-text);
 }
 
 .terminal-action {
+  color: var(--text-name);
   font-size: var(--fs-12);
-  color: var(--ink);
 }
 
+.terminal-actions {
+  --c: 20px;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  min-height: var(--bar-h);
+  padding: 4px;
+  border-radius: 20px;
+}
+
+/* Inside the capsule by its padding, so the two corners share a centre. */
+.terminal-close {
+  min-height: 32px;
+  padding: 0 var(--sp-3);
+  border: none;
+  border-radius: 16px;
+  background: transparent;
+  color: #2c2c2e;
+  font-size: var(--fs-13);
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+/* The voice assistant, as large as the button beside it. */
+.terminal-actions > .live-entry {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+
+/* A tap leaves its hover behind on a touch screen, so only a pointer has one. */
+@media (hover: hover) {
+  .terminal-close:hover {
+    background: var(--hover);
+  }
+}
+
+/* The sheet the emulator is on, inside whose corners nothing is drawn. */
 .terminal-body {
+  --r: var(--r-card);
   position: relative;
   flex: 1;
   min-height: 0;
-  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-5);
   background: var(--surface-sunken);
+  overflow: hidden;
 }
 
 /* The emulator measures itself against this box, so it has to be one. */
@@ -94,7 +138,10 @@
   height: 100%;
 }
 
+/* xterm draws a scroll bar of its own and moves the lines itself; its style sheet
+   still gives the ground under them the browser's, which has nothing to scroll. */
 .terminal-view .xterm-viewport {
+  overflow-y: hidden;
   background: transparent;
 }
 
@@ -107,14 +154,29 @@
   justify-content: center;
   margin: 0;
   padding: var(--sp-4);
-  text-align: center;
+  color: var(--text-verb);
   font-size: var(--fs-14);
-  color: var(--ink-secondary);
+  text-align: center;
   background: var(--surface-sunken);
 }
 
+@media (max-width: 640px) {
+  .terminal-head {
+    gap: var(--sp-2);
+  }
+
+  .terminal-title {
+    padding-right: 16px;
+  }
+}
+
 @media (max-width: 480px) {
+  .terminal-page {
+    padding-inline: max(var(--sp-3), env(safe-area-inset-left, 0px))
+      max(var(--sp-3), env(safe-area-inset-right, 0px));
+  }
+
   .terminal-body {
-    padding: var(--sp-2) var(--sp-3) var(--sp-3);
+    padding: var(--sp-3) var(--sp-3) var(--sp-3) 14px;
   }
 }

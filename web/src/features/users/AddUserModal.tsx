@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Button } from '../../components/Button';
+import { Field, FormError } from '../../components/Field';
 import { Modal } from '../../components/Modal';
 import { Segmented } from '../../components/Segmented';
-import { api } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { userErrorText } from '../../lib/accountErrors';
+import { refusedAt, useRefusal, type Refusal } from '../../lib/refusal';
 import type { UserRole } from '../../protocol/types';
 import { roleLabel, strings } from '../../strings';
 
@@ -27,19 +29,19 @@ export function AddUserModal({ onClose, onDone }: Props) {
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('member');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { refusal, refuse, changed } = useRefusal<'username'>();
 
   const ready = username.trim().length > 0 && password.length >= MIN_PASSWORD;
 
   async function submit() {
     setBusy(true);
-    setError(null);
+    refuse(null);
     try {
       await api.createUser(username.trim(), password, role);
       await onDone();
       onClose();
     } catch (err) {
-      setError(userErrorText(err, strings.account.taken));
+      refuse(additionRefusal(err));
       setBusy(false);
     }
   }
@@ -60,25 +62,24 @@ export function AddUserModal({ onClose, onDone }: Props) {
       }
     >
       <div className="form-stack">
-        <label className="label" htmlFor="rc-new-username">
-          {strings.account.username}
-        </label>
-        <input
+        <Field
           id="rc-new-username"
-          className="field"
+          label={strings.account.username}
+          error={refusedAt(refusal, 'username')}
           type="text"
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
           value={username}
-          onChange={(e) => setUsername(e.target.value)}
+          onChange={(e) => {
+            setUsername(e.target.value);
+            changed('username');
+          }}
         />
-        <label className="label" htmlFor="rc-new-user-password">
-          {strings.account.password}
-        </label>
-        <input
+        <Field
           id="rc-new-user-password"
-          className="field"
+          label={strings.account.password}
+          note={strings.account.passwordRule}
           type="password"
           autoComplete="new-password"
           value={password}
@@ -91,12 +92,13 @@ export function AddUserModal({ onClose, onDone }: Props) {
           onChange={setRole}
           options={ROLES.map((id) => ({ value: id, label: roleLabel(id) }))}
         />
-        {error ? (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        ) : null}
+        <FormError text={refusedAt(refusal, null)} />
       </div>
     </Modal>
   );
 }
+
+const additionRefusal = (err: unknown): Refusal<'username'> => ({
+  text: userErrorText(err, strings.account.taken),
+  field: err instanceof ApiError && err.code === 'conflict' ? 'username' : null,
+});

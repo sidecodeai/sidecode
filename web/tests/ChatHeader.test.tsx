@@ -1,37 +1,30 @@
 /**
- * `docs/DESIGN.md` § "Session lists", "A session with no title still has a
- * name": the chat header prints "Untitled session" in the title's own type
- * rather than leaving an empty heading above the path.
+ * The capsule in the middle of the conversation's header: the session's title, "Untitled session"
+ * for one with none (`docs/DESIGN.md` § "Session lists"), the project and the branch under it, and
+ * the agent's mark, whose ring says in words too what the agent is doing.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { ChatHeader } from '../src/features/chat/ChatHeader';
 import { strings } from '../src/strings';
-import { sessions } from '../mock/fixtures';
-import type { Session } from '../src/protocol/types';
+import { devices, sessions } from '../mock/fixtures';
+import type { Device, Session } from '../src/protocol/types';
 
-/** A quiet session: no turn timer, so the header renders once and settles. */
-const named: Session = { ...sessions[0]!, turn: null, usage: null };
+const mac = devices[0]!;
+/** A session at rest. */
+const named: Session = { ...sessions[0]!, state: 'idle', turn: null, activity: null };
 
-const header = (session: Session) =>
+const header = (session: Session, device: Device | null = mac) =>
   render(
     <MemoryRouter>
-      <ChatHeader
-        session={session}
-        agent={null}
-        deviceName="mac-studio-office"
-        deviceOnline
-        todos={[]}
-        stopping={false}
-        onStop={vi.fn()}
-      />
+      <ChatHeader session={session} agent={null} device={device} todos={[]} />
     </MemoryRouter>,
   );
 
 const heading = (): HTMLElement => screen.getByRole('heading', { level: 1 });
 
-describe('the chat header title', () => {
+describe('the title', () => {
   it('names a session with an empty title', () => {
     header({ ...named, title: '' });
 
@@ -44,48 +37,69 @@ describe('the chat header title', () => {
     expect(heading()).toHaveTextContent(strings.sessions.untitled);
   });
 
-  it('leaves a real title alone', () => {
+  it('leaves a real title alone, and says all of it where the line cuts it', () => {
     header(named);
 
     expect(heading()).toHaveTextContent(named.title);
+    expect(screen.getByTitle(named.title)).toHaveTextContent(named.title);
   });
 });
 
-/**
- * The line under the title: the device, the working directory and the branch. A narrow line cuts
- * the directory from its head, never past the folder it ends in, before the device or the branch
- * (`chat.css`, which jsdom does not lay out); what is drawn here are the parts that rule needs.
- */
-describe('the line under the chat header title', () => {
+describe('the line under the title', () => {
   const git = { branch: 'main', dirty: false, ahead: 0, behind: 0, worktree: false };
-  const line = (): HTMLElement => document.querySelector('.chat-sub') as HTMLElement;
-  const part = (name: string): HTMLElement | null => line().querySelector(`.chat-sub-${name}`);
+  const line = (): string | null | undefined => document.querySelector('.chat-title-place')?.textContent;
 
-  it('keeps the device, the whole directory and the branch in its text', () => {
+  it('is the folder the session is in and the branch', () => {
     header({ ...named, cwd: '/Users/me/dev/remote-control/gateway', git });
 
-    expect(line().textContent).toBe('mac-studio-office:~/dev/remote-control/gateway · main');
-    expect(part('device')).toHaveTextContent('mac-studio-office');
-    expect(part('branch')).toHaveTextContent('main');
+    expect(line()).toBe('gateway · main');
   });
 
-  it('sets the folder the path ends in apart from what leads to it, which is cut from its head', () => {
-    header({ ...named, cwd: '/Users/me/dev/remote-control/gateway', git });
+  it('is the folder alone outside a repository, and where the branch has no name', () => {
+    const outside = header({ ...named, cwd: '/srv/tools/', git: null });
+    expect(line()).toBe('tools');
+    outside.unmount();
 
-    expect(part('folder')?.textContent).toBe('gateway');
-    // Right-to-left outside, an isolated left-to-right run inside: the characters keep their
-    // order, a "~/" with no letter in it included, and the ellipsis lands at the head.
-    const run = part('head')?.querySelector('bdi');
-    expect(run).toHaveAttribute('dir', 'ltr');
-    expect(run?.textContent).toBe('~/dev/remote-control/');
+    header({ ...named, cwd: '/srv/tools', git: { ...git, branch: '' } });
+    expect(line()).toBe('tools');
   });
 
-  it('draws no branch outside a repository, and no head for a path that is all folder', () => {
+  it('is "~" for a session in the home folder', () => {
     header({ ...named, cwd: '/Users/me', git: null });
 
-    expect(line().textContent).toBe('mac-studio-office:~');
-    expect(part('branch')).toBeNull();
-    expect(part('head')).toBeNull();
-    expect(part('folder')?.textContent).toBe('~');
+    expect(line()).toBe('~');
+  });
+});
+
+describe("the agent's mark", () => {
+  const mark = (): HTMLElement => screen.getByRole('img', { name: /^Claude Code/ });
+
+  it.each([
+    ['running', strings.bar.state.working],
+    ['starting', strings.bar.state.working],
+    ['needs_approval', strings.bar.state.waiting],
+    ['needs_input', strings.bar.state.waiting],
+    ['error', strings.bar.state.failed],
+  ] as const)('says what the ring says while the session is %s', (state, word) => {
+    header({ ...named, state });
+
+    expect(mark()).toHaveAccessibleName(`Claude Code, ${word}`);
+  });
+
+  it('is the agent alone at rest', () => {
+    header(named);
+
+    expect(mark()).toHaveAccessibleName('Claude Code');
+    expect(mark()).toHaveAttribute('data-ring', 'none');
+  });
+
+  it('has no ring, and is faded, while the computer is offline or gone', () => {
+    for (const device of [{ ...mac, online: false }, null]) {
+      const view = header({ ...named, state: 'running' }, device);
+
+      expect(mark()).toHaveAccessibleName('Claude Code');
+      expect(mark()).toHaveAttribute('data-faded');
+      view.unmount();
+    }
   });
 });

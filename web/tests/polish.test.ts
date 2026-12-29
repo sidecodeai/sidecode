@@ -9,10 +9,8 @@ import {
   CONTEXT_TEXT_LIMIT,
   applyPolished,
   canPolish,
-  dictatedDraft,
   polishContext,
   polishRequest,
-  polishedDraft,
   undoPolished,
 } from '../src/features/voice/polish';
 import { applyEvent, addOptimistic, emptyTimeline } from '../src/stores/timeline';
@@ -137,21 +135,16 @@ describe('the conversation a polish request carries', () => {
 
 describe('what the answer does to the draft', () => {
   const span = { base: 'after lunch', dictated: 'um run the the auth suite' };
+  const dictated = 'after lunch um run the the auth suite';
+  const polished = 'after lunch Run the auth suite.';
 
   it('replaces the dictated span and leaves what was typed before it', () => {
-    expect(dictatedDraft(span)).toBe('after lunch um run the the auth suite');
-
-    const next = applyPolished(dictatedDraft(span), span, 'Run the auth suite.');
-
-    expect(next).toBe('after lunch Run the auth suite.');
-    expect(next).toBe(polishedDraft(span, 'Run the auth suite.'));
+    expect(applyPolished(dictated, span, 'Run the auth suite.')).toBe(polished);
   });
 
   it('trims the whitespace and reads an empty answer as no answer', () => {
-    expect(applyPolished(dictatedDraft(span), span, '  Run the auth suite.\n')).toBe(
-      'after lunch Run the auth suite.',
-    );
-    expect(applyPolished(dictatedDraft(span), span, '   ')).toBeNull();
+    expect(applyPolished(dictated, span, '  Run the auth suite.\n')).toBe(polished);
+    expect(applyPolished(dictated, span, '   ')).toBeNull();
   });
 
   it('leaves a field the person has moved on alone', () => {
@@ -159,13 +152,21 @@ describe('what the answer does to the draft', () => {
   });
 
   it('says nothing happened when the model returned the words it was given', () => {
-    expect(applyPolished(dictatedDraft(span), span, span.dictated)).toBeNull();
+    expect(applyPolished(dictated, span, span.dictated)).toBeNull();
   });
 
   it('puts the dictated words back on undo, and only from the polished draft', () => {
-    const polished = polishedDraft(span, 'Run the auth suite.');
-
-    expect(undoPolished(polished, span, 'Run the auth suite.')).toBe(dictatedDraft(span));
+    expect(undoPolished(polished, span, 'Run the auth suite.')).toBe(dictated);
     expect(undoPolished('edited since', span, 'Run the auth suite.')).toBeNull();
+  });
+
+  // A message that was refused can come back while the model is at work, or before Undo.
+  it.each([
+    ['words typed before', span, 'after lunch '],
+    ['nothing before', { ...span, base: '' }, ''],
+  ])('finds the words behind a message that has come back in front of %s', (_, said, base) => {
+    const front = `fix the flaky test\n\n${base}`;
+    expect(applyPolished(front + said.dictated, said, 'Run the auth suite.')).toBe(`${front}Run the auth suite.`);
+    expect(undoPolished(`${front}Run the auth suite.`, said, 'Run the auth suite.')).toBe(front + said.dictated);
   });
 });

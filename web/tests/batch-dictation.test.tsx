@@ -20,6 +20,8 @@ import { useDrafts } from '../src/stores/drafts';
 import { sessionKey } from '../src/stores/sessions';
 import { useSettings } from '../src/stores/settings';
 import { strings } from '../src/strings';
+import { composerField } from './composerField';
+import { stubSpeech, unstubSpeech, type Speech, type SpeechSocket } from './speechGateway';
 import { agreedToVoice } from './voiceConsent';
 
 const session: Session = {
@@ -46,77 +48,17 @@ const session: Session = {
   queued: 0,
 };
 
-/** Every `/ws/stt` the page dials, which accepts at once and answers when told. */
-const gateway: SpeechSocket[] = [];
-
-class SpeechSocket {
-  binaryType = '';
-  readyState = 0;
-  sent: (string | ArrayBuffer)[] = [];
-  onopen: ((ev: unknown) => void) | null = null;
-  onclose: ((ev: unknown) => void) | null = null;
-  onerror: ((ev: unknown) => void) | null = null;
-  onmessage: ((ev: { data: unknown }) => void) | null = null;
-
-  constructor(readonly url: string) {
-    gateway.push(this);
-    queueMicrotask(() => {
-      this.readyState = 1;
-      this.onopen?.({});
-    });
-  }
-
-  send(data: string | ArrayBuffer): void {
-    this.sent.push(data);
-  }
-
-  close(): void {
-    this.readyState = 3;
-  }
-
-  deliver(frame: Record<string, unknown>): void {
-    this.onmessage?.({ data: JSON.stringify(frame) });
-  }
-
-  said(type: string): boolean {
-    return this.sent.some((item) => typeof item === 'string' && item.includes(type));
-  }
-}
-
-/** Just enough of an audio graph for the recorder's ScriptProcessor path. */
-class SilentAudioContext {
-  sampleRate = 48_000;
-  state = 'running';
-  destination = {};
-  resume = () => Promise.resolve();
-  close = () => Promise.resolve();
-  createMediaStreamSource = () => ({ connect: () => undefined, disconnect: () => undefined });
-  createScriptProcessor = () => ({
-    connect: () => undefined,
-    disconnect: () => undefined,
-    onaudioprocess: null,
-  });
-  createGain = () => ({ gain: { value: 1 }, connect: () => undefined });
-}
+let speech: Speech;
 
 beforeEach(() => {
   agreedToVoice();
-  gateway.length = 0;
+  speech = stubSpeech();
   // A test that ends while listening hands its dictation to the job store.
   useDictationJobs.getState().reset();
   useSettings.setState({ language: 'en', polishEnabled: false });
-  vi.stubGlobal('WebSocket', SpeechSocket);
-  vi.stubGlobal('AudioContext', SilentAudioContext);
-  Object.defineProperty(navigator, 'mediaDevices', {
-    configurable: true,
-    value: { getUserMedia: async () => ({ getTracks: () => [] }) },
-  });
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  Reflect.deleteProperty(navigator, 'mediaDevices');
-});
+afterEach(unstubSpeech);
 
 const KEY = sessionKey(session.device_id, session.session_id);
 
@@ -137,25 +79,27 @@ function setup(sttStreaming: boolean | undefined, polishEnabled = false) {
       onSetOption={vi.fn()}
       onRemoveQueued={vi.fn()}
       onTakeover={vi.fn()}
+      stopping={false}
+      onStop={vi.fn()}
     />,
   );
   return {
     user: userEvent.setup(),
-    field: () => screen.getByLabelText(strings.composer.placeholder) as HTMLTextAreaElement,
+    field: composerField,
     unmount: view.unmount,
   };
 }
 
-const mic = () => screen.getByRole('button', { name: strings.composer.micStart });
-const send = () => screen.queryByRole('button', { name: strings.composer.send });
-/** The spinner in Send's slot while the words are on their way. */
-const waiting = () => screen.queryByRole('status', { name: strings.voice.finishing });
+const mic = () => screen.getByRole('button', { name: strings.compose.dictate });
+const send = () => screen.queryByRole('button', { name: strings.compose.send });
+/** The round button as a spinner while the words are on their way. */
+const waiting = () => screen.queryByRole('button', { name: strings.voice.finishing });
 
 /** The socket of the dictation under way, once it is listening. */
 async function listening(user: ReturnType<typeof userEvent.setup>): Promise<SpeechSocket> {
   await user.click(mic());
   await waitFor(() => expect(screen.getByRole('button', { name: strings.voice.done })).toBeEnabled());
-  return gateway[0]!;
+  return speech.dialled[0]!;
 }
 
 describe('a batch dictation in the composer', () => {
@@ -186,7 +130,7 @@ describe('a batch dictation in the composer', () => {
     act(() => socket.deliver({ type: 'stt.final', text: 'run the auth suite' }));
 
     expect(field()).toHaveValue('after lunch run the auth suite');
-    expect(screen.getByRole('button', { name: strings.composer.send })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.compose.send })).toBeInTheDocument();
   });
 
   it('hands the dictation on when the field is reached for, and gives Send back to typing', async () => {
@@ -233,7 +177,7 @@ describe('a batch dictation in the composer', () => {
   it('offers no new dictation until the words on their way have landed', async () => {
     const { user } = setup(false);
     const socket = await listening(user);
-    await user.click(screen.getByLabelText(strings.composer.placeholder));
+    await user.click(composerField());
     await user.keyboard('typed');
 
     expect(mic()).toBeDisabled();
@@ -268,7 +212,58 @@ describe('a batch dictation in the composer', () => {
     act(() => socket.deliver({ type: 'stt.final', text: '' }));
 
     expect(field()).toHaveValue('as typed');
-    expect(screen.getByRole('button', { name: strings.composer.send })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.compose.send })).toBeInTheDocument();
+  });
+});
+
+/**
+ * A recording shows no words before its end, so while nothing is typed its waveform
+ * has the field's room too: one row, on a phone as well, where the field otherwise
+ * always has a row of its own.
+ */
+describe('the shape of a recording', () => {
+  const box = () => document.querySelector<HTMLElement>('.composer-box')!;
+  const hasOwnRow = () => box().hasAttribute('data-expanded');
+
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+  });
+
+  it('is one row on a phone while nothing is typed, and two again once the words land', async () => {
+    const { user, field } = setup(false);
+    expect(hasOwnRow()).toBe(true);
+
+    const socket = await listening(user);
+    expect(hasOwnRow()).toBe(false);
+    expect(box()).toHaveClass('sound-alone');
+    // Nothing shows through the waveform that lies over the field.
+    expect(field().placeholder).toBe('');
+
+    await user.click(screen.getByRole('button', { name: strings.voice.done }));
+    await waitFor(() => expect(socket.said('stt.stop')).toBe(true));
+    act(() => socket.deliver({ type: 'stt.final', text: 'run the auth suite' }));
+    expect(field()).toHaveValue('run the auth suite');
+    expect(hasOwnRow()).toBe(true);
+    expect(box()).not.toHaveClass('sound-alone');
+  });
+
+  it('leaves the words that were typed before it on their own row', async () => {
+    const { user, field } = setup(false);
+    await user.type(field(), 'after lunch');
+    await listening(user);
+    expect(hasOwnRow()).toBe(true);
+    expect(box()).not.toHaveClass('sound-alone');
+  });
+
+  it('is two rows for a dictation whose words appear as they are said', async () => {
+    const { user } = setup(true);
+    await listening(user);
+    expect(hasOwnRow()).toBe(true);
+    expect(box()).toHaveClass('dictating');
   });
 });
 

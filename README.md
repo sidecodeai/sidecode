@@ -59,6 +59,7 @@ keep working.
 | `gateway/` | `rc_gateway`, the server. Python 3.12, FastAPI, SQLite, WebSockets |
 | `client/` | `rc-client`, the device daemon and its installer. Python 3.12, `claude-agent-sdk`, Codex app-server |
 | `web/` | The browser app. React 19, Vite, TypeScript, hand-written CSS |
+| `fixtures/interface/` | What the interface says and draws for given data, as tables every SideCode app tests itself against |
 | `docs/` | The documentation |
 | `docker-compose.yml`, `.env.example` | The one-command stack and every setting it takes |
 

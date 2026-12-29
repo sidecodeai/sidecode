@@ -1,15 +1,25 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AddDeviceModal } from '../src/features/devices/AddDeviceModal';
+import { CommandLine } from '../src/features/devices/CommandLine';
+import { useAuth } from '../src/stores/auth';
 import { useConnection } from '../src/stores/connection';
 import { claudeAgent, codexAgent } from '../mock/fixtures';
 import type { Device } from '../src/protocol/types';
 import { strings } from '../src/strings';
+import { linesEndInside } from './lineEnds';
 
 const CODE = 'RC-7K42-QX9M';
+
+/** A command on screen stands in parts, so it is known by the text of them all. */
+const commandLike = (text: RegExp) => (_content: string, element: Element | null) =>
+  element?.classList.contains('command-line') === true && text.test(element.textContent ?? '');
+
 // Two one-liners are on screen now: this one, and the scan flow's (A23).
-const PAIR_COMMAND = /curl -fsSL.+--pair/;
+const PAIR_COMMAND = commandLike(/curl -fsSL.+--pair/);
 
 const pairingResponse = {
   code: CODE,
@@ -58,8 +68,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   useConnection.setState({ pairing: null });
+  useAuth.setState({ config: null });
 });
 
 describe('AddDeviceModal', () => {
@@ -75,6 +87,16 @@ describe('AddDeviceModal', () => {
     expect(await screen.findAllByText(new RegExp(CODE))).toHaveLength(2);
     expect(screen.getByText(PAIR_COMMAND)).toHaveTextContent(CODE);
     expect(screen.getByText(/single use/)).toHaveTextContent(/expires in \d+:\d\d/);
+  });
+
+  it('gives the command the whole width of its block, and Copy the end of the line under it', async () => {
+    render(<AddDeviceModal open onClose={vi.fn()} />);
+    const command = await screen.findByText(PAIR_COMMAND);
+    const under = command.nextElementSibling as HTMLElement;
+
+    expect(command.parentElement).toHaveClass('pair-command');
+    expect(under).toHaveTextContent(CODE);
+    expect(under.lastElementChild).toBe(within(under).getByRole('button', { name: 'Copy' }));
   });
 
   it('says under its first paragraph where messages go, naming no agent vendor (A65)', async () => {
@@ -122,7 +144,9 @@ describe('AddDeviceModal', () => {
 
     useConnection.setState({ pairing: { code: CODE, step: 'agents', device: pairedDevice } });
     await waitFor(() => expect(stepItem('Detect installed agents')).toHaveClass('done'));
-    expect(screen.getByText('claude · codex')).toBeInTheDocument();
+    // Each a fact of its own: a line they wrap onto does not begin with the dot between two.
+    const agents = document.querySelectorAll('.pair-agents.facts > span');
+    expect([...agents].map((agent) => agent.textContent)).toEqual(['claude', 'codex']);
   });
 
   it('ignores progress frames for a different pairing code', async () => {
@@ -138,8 +162,8 @@ describe('AddDeviceModal', () => {
 
     expect(screen.getByRole('heading', { name: 'From your phone' })).toBeInTheDocument();
     // The scan one-liner carries no code: the host asks for its own token.
-    const scan = screen.getByText(`curl -fsSL ${window.location.origin}/install.sh | sh`);
-    expect(scan).toHaveTextContent(/install\.sh \| sh$/);
+    const scan = screen.getByText(commandLike(/install\.sh \| sh$/));
+    expect(scan.textContent).toBe(`curl -fsSL ${window.location.origin}/install.sh | sh`);
     expect(scan.textContent).not.toContain(CODE);
     expect(screen.getByText(/The host prints a QR code/)).toBeInTheDocument();
   });
@@ -149,7 +173,33 @@ describe('AddDeviceModal', () => {
     render(<AddDeviceModal open onClose={vi.fn()} />);
     await screen.findByText(PAIR_COMMAND);
     await user.click(screen.getByRole('button', { name: 'Manual install' }));
-    expect(screen.getByText(/rc-client pair --gateway/)).toHaveTextContent(CODE);
+    expect(screen.getByText(commandLike(/^rc-client pair --gateway/))).toHaveTextContent(CODE);
+  });
+
+  it('keeps an option of a manual step in one piece', async () => {
+    linesEndInside('--user');
+    const user = userEvent.setup();
+    render(<AddDeviceModal open onClose={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Manual install' }));
+    const [install] = document.querySelectorAll('.pair-manual-steps > li');
+    expect(install?.textContent).toBe(strings.pairing.manualSteps[0]);
+    const whole = [...install!.querySelectorAll('.word-whole')].map((word) => word.textContent);
+    expect(whole).toEqual(['--user', 'rc-client']);
+  });
+
+  it('names the gateway by its public address in the commands it writes itself', async () => {
+    useAuth.setState({ config: { public_origin: 'https://gateway.example.com' } as never });
+    const user = userEvent.setup();
+    render(<AddDeviceModal open onClose={vi.fn()} />);
+    await screen.findByText(PAIR_COMMAND);
+    await user.click(screen.getByRole('button', { name: 'Manual install' }));
+
+    expect(screen.getByText(commandLike(/install\.sh \| sh$/)).textContent).toBe(
+      'curl -fsSL https://gateway.example.com/install.sh | sh',
+    );
+    expect(screen.getByText(commandLike(/^rc-client pair/)).textContent).toMatch(
+      /^rc-client pair --gateway https:\/\/gateway\.example\.com /,
+    );
   });
 
   /**
@@ -159,7 +209,7 @@ describe('AddDeviceModal', () => {
    */
   describe('focus', () => {
     const commandCopy = (): HTMLElement =>
-      within(document.querySelector('.pair-command-top') as HTMLElement).getByRole('button', {
+      within(document.querySelector('.pair-command') as HTMLElement).getByRole('button', {
         name: 'Copy',
       });
 
@@ -225,6 +275,17 @@ describe('AddDeviceModal', () => {
     }, 10_000);
   });
 
+  it('cancels a code that comes after the dialog was closed', async () => {
+    const { unmount } = render(<AddDeviceModal open onClose={vi.fn()} />);
+    unmount();
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        `/api/devices/pairing/${CODE}`,
+        expect.objectContaining({ method: 'DELETE' }),
+      ),
+    );
+  });
+
   it('cancels an unclaimed code when the dialog is dismissed', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
@@ -239,5 +300,45 @@ describe('AddDeviceModal', () => {
         expect.objectContaining({ method: 'DELETE' }),
       ),
     );
+  });
+});
+
+describe('a command on screen', () => {
+  /** The parts a line keeps whole, once their text is seen to be the command to the letter. */
+  function partsOf(command: string): (string | null)[] {
+    const { container } = render(<CommandLine command={command} />);
+    const line = container.querySelector('.command-line');
+    expect(line?.textContent).toBe(command);
+    return [...(line?.children ?? [])].map((part) => part.textContent);
+  }
+
+  it('breaks at its spaces and after the slashes of an address, and in no option or code', () => {
+    expect(partsOf(pairingResponse.install.macos)).toEqual([
+      'curl',
+      '-fsSL',
+      'https://',
+      'rc.example.com/',
+      'install.sh',
+      '|',
+      'sh',
+      '-s',
+      '--',
+      '--pair',
+      CODE,
+    ]);
+  });
+
+  it('keeps the lines and the blanks it was written with', () => {
+    expect(partsOf(`curl -fsSL https://rc.example.com/install.sh | sh \\\n  -s -- --pair ${CODE}`)).toContain('\\');
+    expect(partsOf(' ')).toEqual([]);
+  });
+
+  it('is cut inside a part only where that part alone is wider than the line', () => {
+    const css = readFileSync(join(process.cwd(), 'src/features/devices/devices.css'), 'utf8');
+    expect(css).toMatch(/\.command-line \{\s*white-space: pre-wrap;/);
+    expect(css).toMatch(
+      /\.command-line > span \{\s*display: inline-block;\s*max-width: 100%;\s*overflow-wrap: anywhere;/,
+    );
+    expect(css).not.toMatch(/word-break/);
   });
 });

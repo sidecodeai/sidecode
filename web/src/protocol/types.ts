@@ -237,6 +237,8 @@ export interface Device {
    * A38, which is the same as false: its row opens nothing and says so.
    */
   terminal?: boolean;
+  /** A77: true when the device shows its files. Absent from a client older than A77, which does not. */
+  files?: boolean;
 }
 
 export interface GitInfo {
@@ -344,6 +346,25 @@ export interface Preferences {
   task_board?: boolean;
 }
 
+/**
+ * A73 (4.4): what a session is doing now, or how its last turn ended, as one
+ * line for a list. The gateway reads it from the events that pass through it,
+ * keeps it in memory only and never takes it from a device. Absent on an older
+ * gateway, and null or absent until something has happened since it started.
+ */
+export interface SessionActivity {
+  kind: 'step' | 'think' | 'write' | 'ask' | 'reply' | 'failed' | 'limit';
+  /** For a step, and for an approval that waits: which kind of tool it is. */
+  tool_kind?: ToolKind;
+  /** One line, at most 120 characters. */
+  text?: string;
+  /** Of a command only: `text` is what the agent says it is for, a sentence with a verb of its own. */
+  described?: boolean;
+  /** With `limit` only: when the vendor's window opens again, if it said. */
+  resets_at?: number | null;
+  at: number;
+}
+
 export interface Session {
   session_id: string;
   device_id: string;
@@ -376,6 +397,27 @@ export interface Session {
    * never sends it — and absent is false, which is all an older gateway says.
    */
   unseen?: boolean;
+  /** A73 (4.4): the line a list draws under the title. */
+  activity?: SessionActivity | null;
+  /** A76 (4.4): the agents its agent put to work. Null while it has none, absent from an older device. */
+  subagents?: Subagents | null;
+}
+
+/** A76: how a session's sub-agents stand now, those at work first, at most 24 of them. */
+export interface Subagents {
+  working: number;
+  items: Subagent[];
+}
+
+export interface Subagent {
+  id: string;
+  /** Empty where its agent gave it none, as `task` is. */
+  name: string;
+  task: string;
+  /** `idle` has answered and waits for more; the last three have ended. */
+  state: 'working' | 'idle' | 'done' | 'failed' | 'stopped';
+  started_at: number | null;
+  ended_at: number | null;
 }
 
 /* ---------------------------------------------------------------- events */
@@ -515,7 +557,11 @@ export interface ApprovalEvent extends EventBase {
   /** Tool category (amendment A1). */
   tool_kind?: ToolKind;
   title: string;
+  /** A73: why the agent asks, in its own words: one line, at most 200 characters. */
+  reason?: string;
   input?: Record<string, unknown>;
+  /** `input` was cut to 8 KiB and may lack part of what is asked; `session.block` has it all. */
+  input_truncated?: boolean;
   diff?: DiffInfo;
   options: ApprovalOption[];
   /** A54: a plan to approve; the Markdown plan is `input.plan`. */
@@ -651,8 +697,6 @@ export type SessionEvent =
   | NoticeEvent
   | ErrorEvent
   | ResumeEvent;
-
-export type SessionEventKind = SessionEvent['kind'];
 
 /* ------------------------------------------- dictation polish (A29, §3.5) */
 

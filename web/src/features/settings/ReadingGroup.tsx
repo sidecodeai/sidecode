@@ -38,7 +38,7 @@ export function ReadingGroup() {
       />
       <SettingsRow
         title={strings.settings.timelineDetail}
-        sentence={strings.settings.timelineDetailNote}
+        sentence={strings.format.twoSentences(strings.steps.detailSimple, strings.steps.detailDetailed)}
         control={
           <Segmented<TimelineDetail>
             ariaLabel={strings.settings.timelineDetail}

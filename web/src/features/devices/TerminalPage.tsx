@@ -1,21 +1,22 @@
 /**
  * A38 — the shell on a device, at `/devices/:deviceId/terminal`.
  *
- * `docs/DESIGN.md` § "The terminal": the device's name as the title, a thin
- * status line under it, Close at the trailing edge, and the emulator taking
- * the rest of the page. Copy and paste are xterm's own, and the web has no key
- * bar — the keyboard here is real.
+ * `docs/DESIGN.md` § "The terminal": the way back, the device's name with a
+ * thin status line under it, and Close at the trailing edge float over the page
+ * as a conversation's header does, and the emulator takes the rest. Copy and
+ * paste are xterm's own, and the web has no key bar — the keyboard here is real.
  *
  * Nothing that travels through the terminal is stored or logged by this app.
  */
 import { useEffect } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router';
-import { Button } from '../../components/Button';
+import { useNavigate, useParams } from 'react-router';
+import { DiscLink } from '../../components/DiscLink';
 import { cx } from '../../lib/cx';
 import { strings } from '../../strings';
 import { selectDevice, useDevices } from '../../stores/devices';
 import { LiveEntry } from '../live/LiveEntry';
+import { DeviceDisc } from './DeviceDisc';
 import { useTerminal, type TerminalStatus } from './useTerminal';
 import '@xterm/xterm/css/xterm.css';
 import './terminal.css';
@@ -56,37 +57,43 @@ export function TerminalPage() {
   return (
     <div className="terminal-page">
       <header className="terminal-head">
-        <Link to="/devices" className="icon-btn terminal-back" aria-label={strings.terminal.back}>
-          <ArrowLeft size={17} />
-        </Link>
-        <div className="terminal-heading">
-          <h1>{device?.name ?? strings.terminal.title}</h1>
-          {/* A device with no shell to give says so once, where the shell
-              would have been, rather than in the status line as well. */}
-          {say === null ? (
-            <StatusLine
-              status={status}
-              exitCode={exitCode}
-              error={error}
-              gap={gap}
-              onReconnect={reconnect}
-              onRestart={restart}
-            />
-          ) : null}
+        <DiscLink to="/devices" label={strings.nav.backToDevices}>
+          <ArrowLeft aria-hidden />
+        </DiscLink>
+        <div className="terminal-title glass">
+          <DeviceDisc size="title" plain />
+          <div className="terminal-heading">
+            <h1>{device?.name ?? strings.terminal.title}</h1>
+            {/* A device with no shell to give says so once, where the shell
+                would have been, rather than in the status line as well. */}
+            {say === null ? (
+              <StatusLine
+                status={status}
+                exitCode={exitCode}
+                error={error}
+                gap={gap}
+                onReconnect={reconnect}
+                onRestart={restart}
+              />
+            ) : null}
+          </div>
         </div>
-        <LiveEntry />
-        <Button
-          small
-          onClick={() => {
-            close();
-            navigate('/devices');
-          }}
-        >
-          {strings.common.close}
-        </Button>
+        <div className="terminal-actions glass">
+          <LiveEntry />
+          <button
+            type="button"
+            className="terminal-close"
+            onClick={() => {
+              close();
+              navigate('/devices');
+            }}
+          >
+            {strings.common.close}
+          </button>
+        </div>
       </header>
 
-      <div className="terminal-body">
+      <div className="terminal-body squircle">
         <div className="terminal-view" ref={host} />
         {say !== null ? <p className="terminal-blocked">{say}</p> : null}
       </div>
@@ -122,9 +129,11 @@ function StatusLine({ status, exitCode, error, gap, onReconnect, onRestart }: St
 
   return (
     <p className="terminal-status" role="status">
-      <span className={cx('terminal-state', status)}>{word}</span>
-      {error !== null ? <span className="terminal-reason">{error}</span> : null}
-      {gap ? <span className="terminal-reason">{strings.terminal.gap}</span> : null}
+      <span className="facts">
+        <span className={cx('terminal-state', status)}>{word}</span>
+        {error !== null ? <span>{error}</span> : null}
+        {gap ? <span>{strings.terminal.gap}</span> : null}
+      </span>
       {status === 'disconnected' ? (
         <button type="button" className="link-btn terminal-action" onClick={onReconnect}>
           {strings.terminal.reconnect}

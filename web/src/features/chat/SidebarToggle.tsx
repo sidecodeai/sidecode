@@ -1,6 +1,6 @@
 import type { Ref } from 'react';
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { TooltipButton } from '../../components/TooltipButton';
+import { PanelLeft } from 'lucide-react';
+import { DiscButton } from '../../components/DiscButton';
 import { strings } from '../../strings';
 import { sidebarShortcut } from './useSidebarFold';
 
@@ -16,8 +16,8 @@ interface Props {
 
 /**
  * The sidebar's own toggle, top left and in the same place open and folded, so
- * the same button undoes what it did. Folded, it carries what the footer's
- * count would say: a dot in the attention colour while anything waits.
+ * the same button undoes what it did. Folded, it says what the rows would: a
+ * dot in the colour of their waiting rings while anything waits.
  */
 export function SidebarToggle({ collapsed, waiting, controls, onToggle, ref }: Props) {
   const shortcut = sidebarShortcut();
@@ -29,9 +29,9 @@ export function SidebarToggle({ collapsed, waiting, controls, onToggle, ref }: P
       : strings.chat.openSidebar;
 
   return (
-    <TooltipButton
+    <DiscButton
       ref={ref}
-      className="sidebar-action sidebar-toggle"
+      className="sidebar-toggle"
       label={label}
       side={collapsed ? 'right' : 'bottom'}
       shortcut={shortcut.label}
@@ -40,8 +40,8 @@ export function SidebarToggle({ collapsed, waiting, controls, onToggle, ref }: P
       aria-keyshortcuts={shortcut.aria}
       onClick={onToggle}
     >
-      {collapsed ? <PanelLeftOpen size={20} aria-hidden /> : <PanelLeftClose size={20} aria-hidden />}
+      <PanelLeft aria-hidden />
       {flagged ? <span className="sidebar-toggle-dot" aria-hidden /> : null}
-    </TooltipButton>
+    </DiscButton>
   );
 }

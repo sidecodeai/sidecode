@@ -7,6 +7,7 @@ import { foldSession } from '../src/stores/chatFold';
 import { strings } from '../src/strings';
 import { claudeAgent, codexAgent } from '../mock/fixtures';
 import type { AgentInfo, Session, SessionEvent, SessionState } from '../src/protocol/types';
+import { composerField } from './composerField';
 import { labelled } from './choice';
 
 const baseSession: Session = {
@@ -59,6 +60,8 @@ function setup(
     onSetOption: vi.fn(),
     onRemoveQueued: vi.fn(),
     onTakeover: vi.fn(),
+    stopping: false,
+    onStop: vi.fn(),
   };
   render(<Composer {...props} />);
   return { onSend };
@@ -66,7 +69,7 @@ function setup(
 
 const typeAndSend = async (text: string, buttonName: RegExp | string) => {
   const user = userEvent.setup();
-  await user.click(screen.getByLabelText('Message the agent…'));
+  await user.click(composerField());
   await user.keyboard(text);
   await user.click(screen.getByRole('button', { name: buttonName }));
 };
@@ -81,29 +84,37 @@ describe('Composer send mode', () => {
 
   it('still sends mode "auto" while the turn is running, so the device can queue', async () => {
     const { onSend } = setup({ state: 'running' });
-    // Without the steer capability the button reads "Queue"…
-    await typeAndSend('and then lint', 'Queue');
+    // Without the steer capability the field says the message waits for the turn…
+    expect(composerField()).toHaveAttribute(
+      'placeholder',
+      strings.compose.queue,
+    );
+    await typeAndSend('and then lint', 'Send');
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
     // …but the wire mode stays "auto": forcing "queue" would bypass steering.
     expect(onSend).toHaveBeenCalledWith('and then lint', [], 'auto');
   });
 
-  it('sends mode "auto" for a steer-capable agent and labels the button Send', async () => {
+  it('sends mode "auto" for a steer-capable agent, which reads it within the turn', async () => {
     expect(codexAgent.capabilities).toContain('steer');
     const { onSend } = setup({ state: 'running', agent: codexAgent });
+    expect(composerField()).toHaveAttribute(
+      'placeholder',
+      strings.compose.steer,
+    );
     await typeAndSend('actually target the CI runner', 'Send');
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
     expect(onSend).toHaveBeenCalledWith('actually target the CI runner', [], 'auto');
   });
 
-  it('offers "Interrupt & send" as an explicit alternative while running', async () => {
+  it('offers to interrupt and send as an explicit alternative while a turn is under way', async () => {
     const user = userEvent.setup();
     const { onSend } = setup({ state: 'needs_approval' });
-    await user.click(screen.getByLabelText('Message the agent…'));
+    await user.click(composerField());
     await user.keyboard('stop and do this instead');
 
-    await user.click(screen.getByRole('button', { name: 'Send options' }));
-    await user.click(screen.getByRole('button', { name: 'Interrupt & send' }));
+    await user.click(screen.getByRole('button', { name: strings.compose.more }));
+    await user.click(screen.getByRole('button', { name: strings.compose.now }));
 
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
     expect(onSend).toHaveBeenCalledWith('stop and do this instead', [], 'interrupt');
@@ -111,13 +122,13 @@ describe('Composer send mode', () => {
 
   it('does not offer the interrupt alternative when the session is idle', () => {
     setup();
-    expect(screen.queryByRole('button', { name: 'Send options' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: strings.compose.more })).not.toBeInTheDocument();
   });
 
   it('sends on Enter and inserts a newline on Shift+Enter', async () => {
     const user = userEvent.setup();
     const { onSend } = setup();
-    const input = screen.getByLabelText('Message the agent…');
+    const input = composerField();
 
     await user.click(input);
     await user.keyboard('first{Shift>}{Enter}{/Shift}second');
@@ -132,7 +143,7 @@ describe('Composer send mode', () => {
   it("leaves the Enter that confirms an input method's text to the input method", async () => {
     const user = userEvent.setup();
     const { onSend } = setup();
-    const input = screen.getByLabelText('Message the agent…');
+    const input = composerField();
     await user.click(input);
     await user.keyboard('hello');
 
@@ -168,7 +179,7 @@ describe('Composer send mode', () => {
 
   it('refuses to send an empty message', async () => {
     const { onSend } = setup();
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: strings.compose.send })).toBeDisabled();
     await typeAndSend('   ', 'Send');
     expect(onSend).not.toHaveBeenCalled();
   });
@@ -190,20 +201,22 @@ describe('Composer send mode', () => {
         onSetOption={vi.fn()}
         onRemoveQueued={vi.fn()}
         onTakeover={vi.fn()}
+        stopping={false}
+        onStop={vi.fn()}
       />,
     );
-    const input = screen.getByLabelText('Message the agent…');
+    const input = composerField();
     await user.click(input);
     await user.keyboard('run the tests');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
 
     expect(onSend).toHaveBeenCalledWith('run the tests', [], 'auto');
     expect(input).toHaveValue('');
     // Empty again, so the button is ready for the next message rather than busy.
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: strings.compose.send })).toBeDisabled();
     await user.click(input);
     await user.keyboard('and then lint');
-    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: strings.compose.send })).toBeEnabled();
   });
 
   it('hands the draft back when the gateway refuses the message', async () => {
@@ -222,17 +235,19 @@ describe('Composer send mode', () => {
         onSetOption={vi.fn()}
         onRemoveQueued={vi.fn()}
         onTakeover={vi.fn()}
+        stopping={false}
+        onStop={vi.fn()}
       />,
     );
-    await user.click(screen.getByLabelText('Message the agent…'));
+    await user.click(composerField());
     await user.keyboard('keep me');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
 
     await screen.findByText('That device is offline.');
-    expect(screen.getByLabelText('Message the agent…')).toHaveValue('keep me');
+    expect(composerField()).toHaveValue('keep me');
   });
 
-  it('leaves a newer draft alone when an older send is refused', async () => {
+  it('puts an older send that is refused in front of a newer draft', async () => {
     const user = userEvent.setup();
     let refuse = (_: unknown) => {};
     const onSend = vi.fn().mockReturnValue(new Promise((_resolve, reject) => (refuse = reject)));
@@ -249,18 +264,20 @@ describe('Composer send mode', () => {
         onSetOption={vi.fn()}
         onRemoveQueued={vi.fn()}
         onTakeover={vi.fn()}
+        stopping={false}
+        onStop={vi.fn()}
       />,
     );
-    const input = screen.getByLabelText('Message the agent…');
+    const input = composerField();
     await user.click(input);
     await user.keyboard('first message');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     await user.click(input);
     await user.keyboard('second message');
 
     refuse(new Error('That device is offline.'));
     await screen.findByText('That device is offline.');
-    expect(input).toHaveValue('second message');
+    expect(input).toHaveValue('first message\n\nsecond message');
   });
 });
 
@@ -281,10 +298,12 @@ describe('Composer disabled states', () => {
         onSetOption={vi.fn()}
         onRemoveQueued={vi.fn()}
         onTakeover={onTakeover}
+        stopping={false}
+        onStop={vi.fn()}
       />,
     );
-    expect(screen.getByLabelText('Message the agent…')).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Take over' }));
+    expect(composerField()).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: strings.compose.takeOver }));
     expect(onTakeover).toHaveBeenCalled();
   });
 
@@ -303,23 +322,25 @@ describe('Composer disabled states', () => {
         onSetOption={vi.fn()}
         onRemoveQueued={vi.fn()}
         onTakeover={onTakeover}
+        stopping={false}
+        onStop={vi.fn()}
       />,
     );
-    const input = screen.getByLabelText('Message the agent…');
+    const input = composerField();
     expect(input).toBeDisabled();
-    // The field says who holds it; the status line offers taking it over.
-    expect(input).toHaveAttribute('placeholder', 'Controlled by the terminal');
-    expect(screen.getByRole('button', { name: 'Take over' })).toBeInTheDocument();
+    // The field says who holds it, and Send's place offers taking it over.
+    expect(input).toHaveAttribute('placeholder', strings.compose.terminal);
+    expect(screen.getByRole('button', { name: strings.compose.takeOver })).toBeInTheDocument();
   });
 
   it('disables the composer while the device is offline', () => {
     setup({ deviceOnline: false });
-    const input = screen.getByLabelText('Message the agent…');
+    const input = composerField();
     expect(input).toBeDisabled();
-    expect(input).toHaveAttribute('placeholder', 'Device is offline');
+    expect(input).toHaveAttribute('placeholder', strings.compose.offline);
   });
 
-  it('shows queued messages as one Up next chip whose list removes them', async () => {
+  it('shows queued messages as one word of the row whose list removes them', async () => {
     const user = userEvent.setup();
     const onRemoveQueued = vi.fn();
     render(
@@ -335,6 +356,8 @@ describe('Composer disabled states', () => {
         onSetOption={vi.fn()}
         onRemoveQueued={onRemoveQueued}
         onTakeover={vi.fn()}
+        stopping={false}
+        onStop={vi.fn()}
       />,
     );
     // A43: a count, never a stack of lines over the field.
@@ -347,15 +370,15 @@ describe('Composer disabled states', () => {
 
   it('hides the microphone when the gateway has speech-to-text disabled', () => {
     setup();
-    expect(screen.queryByRole('button', { name: 'Start voice input' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: strings.compose.dictate })).not.toBeInTheDocument();
   });
 });
 
 /**
  * `docs/DESIGN.md` § "The control row" (A43, A44): from the leading edge, Up
- * next, the model card, the permission mode. The web dictates only through the
- * gateway, which detects the language, so the row offers no language even
- * while the microphone is there.
+ * next, the permission mode, the model and its effort. The web dictates only
+ * through the gateway, which detects the language, so the row offers no language
+ * even while the microphone is there.
  */
 describe('Composer control row', () => {
   const renderRow = (control: Session['control']) =>
@@ -372,22 +395,24 @@ describe('Composer control row', () => {
         onSetOption={vi.fn()}
         onRemoveQueued={vi.fn()}
         onTakeover={vi.fn()}
+        stopping={false}
+        onStop={vi.fn()}
       />,
     );
 
-  const row = () => document.querySelector('.composer-bottom') as HTMLElement;
+  const row = () => document.querySelector('.composer-box-options') as HTMLElement;
 
-  it('reads Up next, the model card, then the permission mode, each with what it is set to', () => {
+  it('reads Up next, the permission mode, then the model, each with what it is set to', () => {
     renderRow('remote');
 
-    expect(screen.getByRole('button', { name: strings.composer.micStart })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.compose.dictate })).toBeInTheDocument();
     const names = within(row())
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label') ?? button.textContent);
     expect(names).toEqual([
       strings.composer.upNextCount(1),
-      'Model and effort, Sonnet 4.5 High',
       'Permission mode, Ask before edits',
+      'Model and effort, Sonnet 4.5 · High',
     ]);
   });
 
@@ -398,15 +423,14 @@ describe('Composer control row', () => {
     expect(row().firstElementChild).toContainElement(
       screen.getByRole('button', { name: strings.composer.upNextCount(1) }),
     );
-    expect(row().querySelectorAll('.composer-chip.readonly')).toHaveLength(2);
+    expect(row().querySelectorAll('.composer-word.readonly')).toHaveLength(2);
   });
 });
 
 /**
  * A17 — what the terminal chose is shown, not offered. `docs/DESIGN.md`
- * § "The composer": a session a terminal holds draws the model card and the
- * permission mode as chips that open nothing, and A21 puts the tier on the
- * first of them.
+ * § "The composer": a session a terminal holds draws the permission mode and the
+ * model as words that open nothing, and A21 puts the tier on the second of them.
  */
 describe('Composer settings a terminal holds', () => {
   const renderComposer = (session: Partial<Session>, agent: AgentInfo | null = claudeAgent) =>
@@ -423,10 +447,12 @@ describe('Composer settings a terminal holds', () => {
         onSetOption={vi.fn()}
         onRemoveQueued={vi.fn()}
         onTakeover={vi.fn()}
+        stopping={false}
+        onStop={vi.fn()}
       />,
     );
 
-  const chip = (name: string, value: string) =>
+  const held = (name: string, value: string) =>
     screen.queryByLabelText(strings.composer.setInTerminal(name, value));
 
   it('shows only the setting A40 leaves the terminal on a shared Claude session', () => {
@@ -434,43 +460,43 @@ describe('Composer settings a terminal holds', () => {
 
     // The device types `/model` and `/effort` into the terminal, so the card
     // opens; it has nothing to type for the permission mode, which stays a
-    // chip that opens nothing.
+    // word that opens nothing.
     expect(screen.getByRole('button', { name: labelled(strings.composer.modelCard) })).toBeEnabled();
-    expect(chip(strings.composer.permissionMode, 'Ask before edits')).toBeInTheDocument();
-    expect(document.querySelectorAll('.composer-chip.readonly')).toHaveLength(1);
+    expect(held(strings.composer.permissionMode, 'Ask before edits')).toBeInTheDocument();
+    expect(document.querySelectorAll('.composer-word.readonly')).toHaveLength(1);
   });
 
   it('shows them on a terminal session too, whose composer is disabled', () => {
     renderComposer({ control: 'terminal' });
 
-    expect(chip(strings.composer.modelCard, 'Sonnet 4.5 High')).toBeInTheDocument();
-    expect(screen.getByLabelText(strings.composer.placeholder)).toBeDisabled();
+    expect(held(strings.composer.modelCard, 'Sonnet 4.5 · High')).toBeInTheDocument();
+    expect(composerField()).toBeDisabled();
   });
 
   it('draws nothing for a value the device has not seen', () => {
     renderComposer({ control: 'shared', model: null, effort: null });
 
-    expect(document.querySelectorAll('.composer-chip.readonly')).toHaveLength(1);
-    expect(chip(strings.composer.permissionMode, 'Ask before edits')).toBeInTheDocument();
+    expect(document.querySelectorAll('.composer-word.readonly')).toHaveLength(1);
+    expect(held(strings.composer.permissionMode, 'Ask before edits')).toBeInTheDocument();
   });
 
   it('shows an id the agent does not advertise by its id', () => {
     // `auto` is a real Claude permission mode the device does not list, and
-    // the chip that shows it is the terminal's (A40).
+    // the word that shows it is the terminal's (A40).
     renderComposer({ control: 'terminal', permission_mode: 'auto', model: 'claude-opus-5[1m]' });
 
-    expect(chip(strings.composer.permissionMode, 'auto')).toBeInTheDocument();
-    expect(chip(strings.composer.modelCard, 'claude-opus-5[1m] High')).toBeInTheDocument();
+    expect(held(strings.composer.permissionMode, 'auto')).toBeInTheDocument();
+    expect(held(strings.composer.modelCard, 'claude-opus-5[1m] · High')).toBeInTheDocument();
   });
 
   it('shows them with no agent at all, by their ids', () => {
     renderComposer({ control: 'terminal' }, null);
 
-    expect(chip(strings.composer.modelCard, 'claude-sonnet-4-5 high')).toBeInTheDocument();
+    expect(held(strings.composer.modelCard, 'claude-sonnet-4-5 · high')).toBeInTheDocument();
   });
 
   /** A21: a Codex thread that was switched to the faster tier in its terminal. */
-  it('names the tier on the read-only chip of a terminal-held Codex session', () => {
+  it('names the tier on the read-only word of a terminal-held Codex session', () => {
     renderComposer(
       {
         agent: 'codex',
@@ -482,25 +508,25 @@ describe('Composer settings a terminal holds', () => {
       codexAgent,
     );
 
-    const held = chip(strings.composer.modelCard, 'GPT-5.4 Codex Medium · Fast');
-    expect(held).toBeInTheDocument();
-    expect(held).toHaveTextContent('GPT-5.4 Codex Medium');
+    const word = held(strings.composer.modelCard, 'GPT-5.4 Codex · Medium · Fast');
+    expect(word).toBeInTheDocument();
+    expect(word?.textContent).toBe('GPT-5.4 Codex · Medium');
     // The lightning is the only mark of the tier in the row itself.
-    expect(held?.querySelector('.speed-glyph')).not.toBeNull();
+    expect(word?.querySelector('.speed-glyph')).not.toBeNull();
   });
 
   it('keeps the card on a session the device drives', () => {
     renderComposer({ control: 'remote' });
 
     expect(screen.getByRole('button', { name: labelled(strings.composer.modelCard) })).toBeInTheDocument();
-    expect(document.querySelectorAll('.composer-chip.readonly')).toHaveLength(0);
+    expect(document.querySelectorAll('.composer-word.readonly')).toHaveLength(0);
   });
 
   it('keeps the card on a shared agent that carries the settings', () => {
     renderComposer({ control: 'shared', agent: 'codex', model: 'gpt-5.4' }, codexAgent);
 
     expect(screen.getByRole('button', { name: labelled(strings.composer.modelCard) })).toBeInTheDocument();
-    expect(document.querySelectorAll('.composer-chip.readonly')).toHaveLength(0);
+    expect(document.querySelectorAll('.composer-word.readonly')).toHaveLength(0);
   });
 
   /**
@@ -511,7 +537,7 @@ describe('Composer settings a terminal holds', () => {
   it('follows a meta event that changes the model', () => {
     const session = { ...baseSession, control: 'terminal' as const };
     const { rerender } = renderComposer(session);
-    expect(chip(strings.composer.modelCard, 'Sonnet 4.5 High')).toBeInTheDocument();
+    expect(held(strings.composer.modelCard, 'Sonnet 4.5 · High')).toBeInTheDocument();
 
     // What the socket does with a `/model` typed in the terminal.
     const next = foldSession(session, [
@@ -530,16 +556,18 @@ describe('Composer settings a terminal holds', () => {
         onSetOption={vi.fn()}
         onRemoveQueued={vi.fn()}
         onTakeover={vi.fn()}
+        stopping={false}
+        onStop={vi.fn()}
       />,
     );
 
-    expect(chip(strings.composer.modelCard, 'Haiku 4.5 High')).toBeInTheDocument();
-    expect(chip(strings.composer.modelCard, 'Sonnet 4.5 High')).toBeNull();
+    expect(held(strings.composer.modelCard, 'Haiku 4.5 · High')).toBeInTheDocument();
+    expect(held(strings.composer.modelCard, 'Sonnet 4.5 · High')).toBeNull();
   });
 });
 
 /**
- * A21 — the model card. `docs/DESIGN.md` § "The composer": one chip for what
+ * A21 — the model card. `docs/DESIGN.md` § "The composer": one word for what
  * runs and how hard, a card with the tier and the model on one row and the
  * effort slider under it.
  */
@@ -559,36 +587,34 @@ describe('Composer model card', () => {
         onSetOption={onSetOption}
         onRemoveQueued={vi.fn()}
         onTakeover={vi.fn()}
+        stopping={false}
+        onStop={vi.fn()}
       />,
     );
     return { onSetOption };
   };
 
+  const word = () => screen.getByRole('button', { name: labelled(strings.composer.modelCard) });
+
   const openCard = async () => {
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: labelled(strings.composer.modelCard) }));
+    await user.click(word());
     return user;
   };
 
   /** The effort word actually drawn, rather than one of the hidden sizers. */
   const shownWord = () => document.querySelector('.sized-box-shown [data-effort-word]');
 
-  it('reads the model and the effort in one chip', () => {
+  it('reads the model and the effort in one word of the row', () => {
     renderComposer({});
-    expect(screen.getByRole('button', { name: labelled(strings.composer.modelCard) })).toHaveTextContent(
-      'Sonnet 4.5 High',
-    );
-    expect(document.querySelector('.model-card-chip .sized-box-shown .speed-glyph')).toBeNull();
+    expect(word().textContent).toBe('Sonnet 4.5 · High');
+    expect(word().querySelector('.speed-glyph')).toBeNull();
   });
 
-  it('marks the chip with the lightning while a tier is on, and reads the tier in words', () => {
+  it('marks the word with the lightning while a tier is on, and says the tier', () => {
     renderComposer({ agent: 'codex', model: 'gpt-5.4-codex', speed: 'priority' }, codexAgent);
-    expect(
-      document.querySelector('.model-card-chip .sized-box-shown .speed-glyph'),
-    ).not.toBeNull();
-    expect(screen.getByRole('button', { name: labelled(strings.composer.modelCard) })).toHaveAccessibleName(
-      'Model and effort, GPT-5.4 Codex High · Fast',
-    );
+    expect(word().querySelector('.speed-glyph')).not.toBeNull();
+    expect(word()).toHaveAccessibleName('Model and effort, GPT-5.4 Codex · High · Fast');
   });
 
   it('opens a card with the model name and the effort slider', async () => {
@@ -640,28 +666,19 @@ describe('Composer model card', () => {
     expect(document.querySelector('.effort-fill')).toBeNull();
   });
 
-  it('sizes the chip and the name row on every model-and-effort pair', async () => {
+  it('sizes the card on every model-and-effort pair, and the row on what it reads', async () => {
     renderComposer({});
-    const chip = screen.getByRole('button', { name: labelled(strings.composer.modelCard) });
-    // Three models times three levels, laid out under the visible label so the
-    // chip cannot change width when either of them changes.
-    expect(chip.querySelectorAll('.sized-box-ghost')).toHaveLength(9);
-    expect(chip.querySelectorAll('.sized-box-ghost[aria-hidden="true"]')).toHaveLength(9);
+    // The word in the row is as wide as what it says: nothing is laid out unseen.
+    expect(word().querySelectorAll('.sized-box-ghost')).toHaveLength(0);
 
     await openCard();
     const name = screen.getByRole('button', {
       name: strings.a11y.choice(strings.composer.model, 'Sonnet 4.5'),
     });
-    expect(name.querySelectorAll('.sized-box-ghost')).toHaveLength(9);
+    // Three models times three levels, laid out under the visible name so the
+    // card cannot change width while the thumb moves.
+    expect(name.querySelectorAll('.sized-box-ghost[aria-hidden="true"]')).toHaveLength(9);
     expect(name.querySelector('.sized-box-ghost')).toHaveTextContent(/Sonnet 4\.5\s*Low/);
-  });
-
-  it('reserves the width of the lightning for an agent that lists tiers', () => {
-    renderComposer({ agent: 'codex', model: 'gpt-5.4-codex', effort: 'medium' }, codexAgent);
-    // Standard speed, so nothing is lit — but the box is already as wide as it
-    // will be once a tier is on.
-    expect(document.querySelector('.sized-box-shown .speed-glyph')).toBeNull();
-    expect(document.querySelectorAll('.sized-box-ghost .speed-glyph')).toHaveLength(6);
   });
 
   it('draws no slider for an agent with no effort levels', async () => {

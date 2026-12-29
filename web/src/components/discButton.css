@@ -1,0 +1,36 @@
+/* An icon button (`.icon-btn`) made of glass, so its rules outweigh that one's. */
+.disc-btn.icon-btn {
+  --c: 20px;
+  flex: none;
+  width: var(--bar-h);
+  height: var(--bar-h);
+  border-radius: 50%;
+  color: var(--icon);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.disc-btn > svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.7;
+}
+
+.disc-btn.icon-btn:hover {
+  background: var(--glass-body);
+}
+
+/* A tap leaves its hover behind on a touch screen, so only a pointer has one. */
+@media (hover: hover) {
+  .disc-btn.icon-btn:hover:not(:disabled) {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+}
+
+.disc-btn.icon-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.disc-btn.icon-btn:disabled {
+  color: var(--chevron);
+  cursor: default;
+}

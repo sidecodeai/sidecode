@@ -2,8 +2,8 @@
  * Mock gateway for local web development (`npm run dev:mock`).
  *
  * Speaks the app-facing half of PROTOCOL-FROZEN.md: the HTTP API, `WS /ws/app`
- * with two scripted devices and five sessions, a scripted live turn, pairing
- * progress, history paging, and a fake `WS /ws/stt`.
+ * with scripted devices and sessions, a scripted live turn, pairing progress,
+ * history paging, and a fake `WS /ws/stt`.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -12,6 +12,7 @@ import type {
   AgentInfo,
   Device,
   Preferences,
+  QuestionAnswers,
   Session,
   SessionEvent,
   TodoItem,
@@ -20,15 +21,20 @@ import type {
 import {
   CLIENT_BUILD,
   CLIENT_VERSION,
+  GATEWAY_VERSION,
   HOME,
+  UNNAMED,
+  branchAt,
   commandsFor,
   deviceAgents,
   devices,
   historyFor,
   queueFor,
   recentDirs,
+  repositoryAt,
   sessions,
-} from './fixtures';
+  wholeCall,
+} from './dataset';
 import {
   MEMBER_PASSWORD,
   MEMBER_USERNAME,
@@ -49,13 +55,14 @@ import {
 } from './accounts';
 import {
   ECHO_DELAY_MS,
+  afterDecision,
   codexSharedAfterApproval,
   codexSharedTurn,
   commandScript,
   sharedAfterApproval,
   sharedTurn,
 } from './script';
-import { turnPlayer } from './turns';
+import { turnPlayer, type Said } from './turns';
 import {
   ANSWER_THE_PROMPT,
   TERMINAL_BUSY,
@@ -67,11 +74,16 @@ import {
   typedSession,
 } from './typing';
 import { ServedSends, needsResync, replayFor } from './replay';
+import { activityFeed } from './activity';
+import { endsTheTurn } from './approvalOptions';
 import { briefEvent } from './brief';
 import { filesField, heldTs, hold, readQueueTs } from './queue';
+import { leftOpen, waitsAtCard } from './leftOpen';
 import { dirEntries, makeDir } from './dirs';
+import { filePiece } from './files';
 import { planRename } from './rename';
 import { planTerminalClose } from './closeTerminal';
+import { claimToken, installCommand, pairingCode } from './pairing';
 import { emptyPreferences, patchPreferences } from './preferences';
 import { FakeShell } from './shell';
 import { clearMark, moveState } from './unseen';
@@ -90,8 +102,9 @@ import {
 
 const PORT = Number(process.env.PORT ?? 8787);
 const PASSWORD = process.env.RC_PASSWORD ?? 'dev';
-const GATEWAY_VERSION = '0.1.0-mock';
 const COOKIE = 'rc_session';
+/** Where the gateway says it is, as a real one reads it from `PUBLIC_ORIGIN`. */
+const PUBLIC_ORIGIN = 'http://127.0.0.1:5173';
 
 /**
  * A65: who receives what each AI feature sends, as this mock names them. The permissions
@@ -153,6 +166,8 @@ const state = {
    * in the `ts` order of the queue entries that stand for them (A43).
    */
   held: new Map<string, { block_id: string; text: string; queued_id: string; ts: number }[]>(),
+  /** What the messages queued behind a remote turn say in full, by request id: a queue entry only counts their files. */
+  waiting: new Map<string, Said>(),
   /** A12: what each `session.send` request id was already answered with. */
   served: new ServedSends(),
   /** A38: the shells this mock is running, by terminal id. */
@@ -173,8 +188,8 @@ for (const session of state.sessions) {
   session.last_seq = history.at(-1)?.seq ?? 0;
 }
 
-// A43: what a session holds behind its turn when the mock starts, so the Up
-// next chip, its list and an edit can be seen without queueing anything first.
+// A43: what a session holds behind its turn when the mock starts, so Up next,
+// its list and an edit can be seen without queueing anything first.
 for (const session of state.sessions) {
   const queue = queueFor(session.session_id);
   if (queue.length === 0) continue;
@@ -182,8 +197,34 @@ for (const session of state.sessions) {
   session.queued = queue.length;
 }
 
+/** A73: the line each session shows in a list, and the frame that says it changed. */
+const activity = activityFeed((session) =>
+  broadcast({
+    type: 'session.activity',
+    device_id: session.device_id,
+    session_id: session.session_id,
+    activity: session.activity ?? null,
+  }),
+);
+for (const session of state.sessions) {
+  activity.seed(session, state.events.get(session.session_id) ?? []);
+}
+
 const findSession = (id: string): Session | undefined =>
   state.sessions.find((s) => s.session_id === id);
+
+/** A turn is under way or stopped to ask, so a message sent now is for it, or waits for its end. */
+const inTurn = ({ turn, state }: Session): boolean =>
+  turn !== null || state === 'running' || state === 'needs_approval' || state === 'needs_input';
+
+/** Takes sessions away for good, and with them what their apps were still to be told. */
+function dropSessions(gone: (session: Session) => boolean): void {
+  for (const session of state.sessions.filter(gone)) {
+    silence(session);
+    activity.forget(session);
+  }
+  state.sessions = state.sessions.filter((session) => !gone(session));
+}
 
 const agentFor = (session: Session): AgentInfo | undefined =>
   state.devices
@@ -305,8 +346,13 @@ function emit(sessionId: string, event: SessionEvent): void {
   stampFirstSeq(list, event);
   list.push(event);
   state.events.set(sessionId, list);
-  applyToSummary(sessionId, event);
-  const deviceId = findSession(sessionId)?.device_id;
+  const session = findSession(sessionId);
+  if (session) {
+    // Read first, so that a summary the event changes too already carries the line.
+    activity.read(session, event);
+    applyToSummary(session, event);
+  }
+  const deviceId = session?.device_id;
   for (const conn of conns) {
     if (conn.subscriptions.has(sessionId)) {
       // Amendment A5: the gateway knows the device from the socket.
@@ -315,9 +361,19 @@ function emit(sessionId: string, event: SessionEvent): void {
   }
 }
 
-function applyToSummary(sessionId: string, event: SessionEvent): void {
-  const session = findSession(sessionId);
-  if (!session) return;
+/** The events a device publishes the summary for: what an agent says or runs changes none of it. */
+const SUMMARY_KINDS: ReadonlySet<SessionEvent['kind']> = new Set([
+  'status',
+  'meta',
+  'todos',
+  'turn_started',
+  'turn_completed',
+  'queue',
+]);
+
+function applyToSummary(session: Session, event: SessionEvent): void {
+  if (!SUMMARY_KINDS.has(event.kind)) return;
+  const sessionId = session.session_id;
   session.updated_at = event.ts;
   if (event.kind === 'status') {
     // A47: a turn that ends, or stops to ask, marks the session; working
@@ -353,16 +409,33 @@ const { play, later } = turns;
 
 /**
  * A remote turn, in any session: it stops at its approval and at its question,
- * and only its end takes whatever the queue collected meanwhile. The dequeued
- * message keeps its original request id as its `block_id` (A12).
+ * and only its end takes whatever the queue collected meanwhile.
  */
-const playRemote = turns.startTurn;
+function playRemote(sessionId: string, said: Said): void {
+  const session = findSession(sessionId);
+  // Until it has a name, a conversation goes by what was said in it first.
+  if (session?.title === '') session.title = titleFrom(said.text);
+  turns.startTurn(sessionId, said);
+}
 
+const titleFrom = (text: string): string => (text.trim().split('\n', 1)[0] ?? '').slice(0, 60);
+
+/** How long a device takes to give its agent the next message. */
+const NEXT_MS = 400;
+
+/**
+ * The first queued message begins the next turn, unless one began in the
+ * meantime. It keeps its original request id as its `block_id` (A12).
+ */
 function drainQueue(sessionId: string): void {
-  const [next, ...rest] = state.queues.get(sessionId) ?? [];
-  if (!next) return;
-  emit(sessionId, { seq: nextSeq(sessionId), ts: Date.now(), kind: 'queue', pending: rest });
-  later(sessionId, 400, () => playRemote(sessionId, next.text, next.id));
+  later(sessionId, NEXT_MS, () => {
+    const session = findSession(sessionId);
+    const [next, ...rest] = state.queues.get(sessionId) ?? [];
+    if (!next || !session || inTurn(session)) return;
+    emit(sessionId, { seq: nextSeq(sessionId), ts: Date.now(), kind: 'queue', pending: rest });
+    playRemote(sessionId, state.waiting.get(next.id) ?? { text: next.text, blockId: next.id });
+    state.waiting.delete(next.id);
+  });
 }
 
 /**
@@ -374,11 +447,17 @@ function drainQueue(sessionId: string): void {
  */
 const CLOSE_DELAY_MS = 500;
 
+/** Nothing a session was still going to say is said, not even once it is brought back. */
+function silence(session: Session): void {
+  state.closed.add(session.session_id);
+  turns.cancel(session.session_id);
+}
+
 function closeSession(session: Session, done: () => void): void {
   const working = session.state === 'running' || session.state === 'starting';
   // Marked before the wait rather than after it: nothing the agent says while
   // the close is in progress reaches an app or revives the row.
-  state.closed.add(session.session_id);
+  silence(session);
   const finish = () => {
     session.turn = null;
     session.archived = true;
@@ -386,6 +465,7 @@ function closeSession(session: Session, done: () => void): void {
     moveState(session, 'stopped');
     // A47: an archived session waits for nobody.
     clearMark(session);
+    activity.forget(session);
     session.state_detail = null;
     session.updated_at = Date.now();
     broadcast({ type: 'session.updated', session });
@@ -404,10 +484,13 @@ function reviveSession(session: Session): void {
   broadcast({ type: 'session.updated', session });
 }
 
-/** Ends the running turn as `interrupted` and leaves the session idle. */
+/** Ends the running turn as `interrupted`, whatever it had open, and leaves the session idle. */
 function interruptTurn(sessionId: string): void {
   const session = findSession(sessionId);
   if (!session?.turn) return;
+  for (const event of leftOpen(state.events.get(sessionId) ?? [], Date.now())) {
+    emit(sessionId, { ...event, seq: nextSeq(sessionId) });
+  }
   emit(sessionId, {
     seq: nextSeq(sessionId),
     ts: Date.now(),
@@ -490,22 +573,6 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
   } catch {
     return {};
   }
-}
-
-const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-
-function pairingCode(): string {
-  const group = () =>
-    Array.from({ length: 4 }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('');
-  return `RC-${group()}-${group()}`;
-}
-
-/** A23: 26 Crockford characters, as the gateway mints from 16 random bytes. */
-function claimToken(): string {
-  return Array.from(
-    { length: 26 },
-    () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)],
-  ).join('');
 }
 
 type ClaimLookup =
@@ -750,7 +817,7 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
 
   if (path === '/api/config') {
     json(res, 200, {
-      public_origin: `http://127.0.0.1:5173`,
+      public_origin: PUBLIC_ORIGIN,
       stt: STT,
       polish: POLISH,
       board: BOARD,
@@ -821,13 +888,11 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
     if (method === 'POST') {
       const code = pairingCode();
       startPairing(code, account.username);
+      const command = installCommand(PUBLIC_ORIGIN, code);
       json(res, 200, {
         code,
         expires_at: Date.now() + 10 * 60_000,
-        install: {
-          macos: `curl -fsSL http://127.0.0.1:5173/install.sh | sh -s -- \\\n  --pair ${code}`,
-          linux: `curl -fsSL http://127.0.0.1:5173/install.sh | sh -s -- \\\n  --pair ${code}`,
-        },
+        install: { macos: command, linux: command },
       });
       return;
     }
@@ -857,7 +922,7 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
     }
     if (method === 'DELETE') {
       state.devices = state.devices.filter((d) => d.device_id !== deviceId);
-      state.sessions = state.sessions.filter((s) => s.device_id !== deviceId);
+      dropSessions((s) => s.device_id === deviceId);
       broadcast({ type: 'device.removed', device_id: deviceId });
       state.deviceOwner.delete(deviceId);
       json(res, 200, { ok: true });
@@ -1060,7 +1125,7 @@ function removeAccount(username: string): void {
   forgetConnections(username);
   for (const device of devicesOf(username)) {
     state.deviceOwner.delete(device.device_id);
-    state.sessions = state.sessions.filter((s) => s.device_id !== device.device_id);
+    dropSessions((s) => s.device_id === device.device_id);
   }
   state.devices = state.devices.filter((d) => state.deviceOwner.has(d.device_id));
   for (const [code, owner] of state.pairingOwner) {
@@ -1162,8 +1227,8 @@ const replySend = (conn: AppConn, id: unknown, sessionId: string, result: unknow
 const MAX_TERMINALS = 4;
 const DETACH_MS = 10 * 60_000;
 
-const promptFor = (device: Device): string =>
-  device.platform === 'macos' ? `me@${device.name} ~ % ` : `ci@${device.name}:~$ `;
+const promptFor = ({ platform, name }: Device, user = platform === 'macos' ? 'me' : 'ci'): string =>
+  platform === 'macos' ? `${user}@${name} ~ % ` : `${user}@${name}:~$ `;
 
 /** A column or row count the schema would accept, or null. */
 function extent(value: unknown, max: number): number | null {
@@ -1279,6 +1344,23 @@ function handleBoardFrame(conn: AppConn, type: string, frame: Record<string, unk
   runBoardSoon(session, frame.rebuild === true);
 }
 
+/** What the gateway answers itself. Every other request is the device's, which has to be there. */
+const ANSWERED_HERE: ReadonlySet<string> = new Set([
+  'pong',
+  'session.subscribe',
+  'session.unsubscribe',
+  'session.seen',
+  'board.get',
+  'board.refresh',
+]);
+
+/** Whether a request is for a device that is offline: the one it names, or its session's. */
+function asksOffline(type: string, sessionId: string, deviceId: string): boolean {
+  if (ANSWERED_HERE.has(type)) return false;
+  const asked = findSession(sessionId)?.device_id ?? deviceId;
+  return state.devices.some((device) => device.device_id === asked && !device.online);
+}
+
 function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
   const id = frame.id;
   const type = String(frame.type ?? '');
@@ -1293,6 +1375,9 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
     state.deviceOwner.has(deviceId) && state.deviceOwner.get(deviceId) !== conn.username;
   if (type !== 'pong' && (foreignSession || foreignDevice)) {
     return replyError(conn, id, 'not_found', 'no such session');
+  }
+  if (asksOffline(type, sessionId, deviceId)) {
+    return replyError(conn, id, 'device_offline', 'the device is offline');
   }
 
   switch (type) {
@@ -1372,27 +1457,33 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       const all = state.events.get(sessionId) ?? [];
       const latest = [...all].reverse().find((e) => 'block_id' in e && e.block_id === blockId);
       if (!latest) return replyError(conn, id, 'not_found', 'no such block');
-      const full: SessionEvent =
-        latest.kind === 'tool_call'
-          ? {
-              ...latest,
-              output: `${latest.output ?? ''}\n[full output — ${'-'.repeat(40)}]\n${Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n')}`,
-              output_truncated: false,
-            }
-          : latest;
-      reply(conn, id, { event: full });
+      reply(conn, id, { event: latest.kind === 'tool_call' ? wholeCall(latest) : latest });
+      return;
+    }
+
+    // A77: a file an agent named, a moment later, as one that is read on another computer comes.
+    case 'session.file': {
+      const session = findSession(sessionId);
+      if (!session) return replyError(conn, id, 'not_found', 'unknown session');
+      const piece = filePiece(String(frame.path ?? ''), session.cwd, Number(frame.offset ?? 0));
+      setTimeout(() => {
+        if ('error' in piece) replyError(conn, id, piece.error.code, piece.error.message);
+        else reply(conn, id, piece);
+      }, 250);
       return;
     }
 
     case 'session.create': {
       const deviceId = String(frame.device_id ?? '');
+      const cwd = String(frame.cwd ?? HOME[deviceId] ?? '/');
+      const branch = branchAt(deviceId, cwd);
       const session: Session = {
         session_id: `ses-${randomUUID().slice(0, 8)}`,
         device_id: deviceId,
         agent: String(frame.agent ?? 'claude'),
-        title: String(frame.title ?? frame.first_message ?? 'New session').slice(0, 60),
-        cwd: String(frame.cwd ?? HOME[deviceId] ?? '/'),
-        git: { branch: 'main', dirty: false, ahead: 0, behind: 0, worktree: Boolean(frame.worktree) },
+        title: titleFrom(String(frame.title ?? frame.first_message ?? UNNAMED)),
+        cwd,
+        git: branch && { ...branch, ahead: 0, behind: 0, worktree: Boolean(frame.worktree) },
         state: 'idle',
         state_detail: null,
         origin: 'remote',
@@ -1416,7 +1507,7 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       if (typeof frame.first_message === 'string' && frame.first_message.length > 0) {
         // No `session.send` behind it, so the device mints the block id here.
         const firstMessage = frame.first_message;
-        later(session.session_id, 400, () => playRemote(session.session_id, firstMessage));
+        later(session.session_id, NEXT_MS, () => playRemote(session.session_id, { text: firstMessage }));
       }
       return;
     }
@@ -1445,19 +1536,21 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       }
       const text = String(frame.text ?? '');
       const mode = String(frame.mode ?? 'auto');
-      const running = session.state === 'running' || session.state === 'needs_approval';
-      if (running && mode !== 'interrupt') {
+      const said: Said = { text, blockId: String(id) };
+      const queue = state.queues.get(sessionId) ?? [];
+      // What waits already goes first, also in the moment before it is taken.
+      if ((inTurn(session) || queue.length > 0) && mode !== 'interrupt') {
         // A12: the queue entry keeps the request id all the way to its
         // `user_message`, so the app can correlate the row it already shows.
         // A43: it is held in `ts` order, with the number of its files.
         const queuedId = String(id);
-        const queue = state.queues.get(sessionId) ?? [];
         const entry = {
           id: queuedId,
           text,
           ts: heldTs(queue, queueTs, Date.now()),
           ...filesField(frame.attachments),
         };
+        state.waiting.set(queuedId, said);
         const pending = hold(queue, entry);
         emit(sessionId, { seq: nextSeq(sessionId), ts: Date.now(), kind: 'queue', pending });
         replySend(conn, id, sessionId, { accepted: 'queued', queued_id: queuedId });
@@ -1465,12 +1558,12 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       }
       // `interrupt` on a running turn ends it as Stop does, so nothing of it
       // arrives once the new turn has started.
-      if (running) {
+      if (inTurn(session)) {
         turns.cancel(sessionId);
         interruptTurn(sessionId);
       }
       replySend(conn, id, sessionId, { accepted: 'sent' });
-      playRemote(sessionId, text, String(id));
+      playRemote(sessionId, said);
       return;
     }
 
@@ -1506,13 +1599,17 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       // terminal rather than a busy agent, and the words say so.
       if (typedSession(session, agentFor(session))) {
         if (terminalBusy(session)) return replyError(conn, id, 'conflict', TERMINAL_BUSY);
-      } else if (session.state === 'running' || session.state === 'needs_approval') {
+      } else if (inTurn(session)) {
         return replyError(conn, id, 'conflict', 'wait for the turn to finish');
       }
       const argument = typeof frame.argument === 'string' ? frame.argument : undefined;
       cancelResumeOnSend(sessionId);
       reply(conn, id, {});
-      play(sessionId, commandScript(session.agent, name, argument, String(id)));
+      play(
+        sessionId,
+        commandScript(session.agent, name, argument, String(id)),
+        () => drainQueue(sessionId),
+      );
       return;
     }
 
@@ -1552,10 +1649,11 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       // A11 clarification 2: the app may only send back an option the block
       // offered. A Claude relay offers Allow and Deny; the Codex daemon offers
       // whatever `availableDecisions` held.
-      if (
-        approval?.kind === 'approval' &&
-        !approval.options.some((option) => option.id === optionId)
-      ) {
+      const chosen =
+        approval?.kind === 'approval'
+          ? approval.options.find((option) => option.id === optionId)
+          : undefined;
+      if (approval && !chosen) {
         return replyError(conn, id, 'bad_request', 'that option was not offered');
       }
       if (approval && approval.kind === 'approval') {
@@ -1568,9 +1666,22 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
         });
       }
       reply(conn, id, {});
-      if (approval?.kind === 'approval' && !shared) turns.approved(sessionId, requestId);
+      if (chosen && endsTheTurn(chosen)) {
+        turns.cancel(sessionId);
+        interruptTurn(sessionId);
+        drainQueue(sessionId);
+        return;
+      }
+      // Each agent has words of its own for no, and all of them draw it as the dangerous one.
+      const allowed = chosen?.style !== 'danger';
+      const waited = approval?.kind === 'approval' && approval.status === 'pending' && !shared;
+      if (waited && !turns.decided(sessionId, requestId, allowed)) {
+        // One the session held when the mock started, which no scripted turn waits at.
+        const turnId = session?.turn?.turn_id ?? `turn-${requestId}`;
+        const waits = waitsAtCard(state.events.get(sessionId) ?? []);
+        play(sessionId, afterDecision(approval, turnId, allowed, waits), () => drainQueue(sessionId));
+      }
       if (shared && session) {
-        const allowed = optionId !== 'deny';
         const steps =
           session.agent === 'codex'
             ? codexSharedAfterApproval(
@@ -1586,27 +1697,29 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
 
     case 'session.answer': {
       const requestId = String(frame.request_id ?? '');
+      const answers = (frame.answers ?? {}) as QuestionAnswers;
       const all = state.events.get(sessionId) ?? [];
       const question = [...all]
         .reverse()
         .find((e) => e.kind === 'question' && e.request_id === requestId);
       if (question && question.kind === 'question') {
-        // A20: the block resolves naming whoever answered it, and the session
-        // stops waiting.
+        // A20: the block resolves naming whoever answered it.
         emit(sessionId, {
           ...question,
           seq: nextSeq(sessionId),
           ts: Date.now(),
           status: 'resolved',
-          answers: frame.answers as Record<string, string[] | string>,
+          answers,
           by: 'remote',
         });
-        if (findSession(sessionId)?.state === 'needs_input') {
-          emit(sessionId, { seq: nextSeq(sessionId), ts: Date.now(), kind: 'status', state: 'idle' });
-        }
       }
       reply(conn, id, {});
-      if (question?.kind === 'question') turns.answered(sessionId, requestId);
+      if (question?.kind !== 'question' || turns.answered(sessionId, requestId)) return;
+      // The one the session held when the mock started, which no scripted turn waits at: it stops waiting.
+      if (findSession(sessionId)?.state === 'needs_input') {
+        emit(sessionId, { seq: nextSeq(sessionId), ts: Date.now(), kind: 'status', state: 'idle' });
+        drainQueue(sessionId);
+      }
       return;
     }
 
@@ -1660,6 +1773,7 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
         return replyError(conn, id, 'not_found', 'that message is not queued');
       }
       state.held.set(sessionId, held.filter((h) => h.queued_id !== queuedId));
+      state.waiting.delete(queuedId);
       const pending = queue.filter((q) => q.id !== queuedId);
       emit(sessionId, { seq: nextSeq(sessionId), ts: Date.now(), kind: 'queue', pending });
       reply(conn, id, {});
@@ -1777,14 +1891,10 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
     }
 
     case 'session.delete': {
-      state.sessions = state.sessions.filter((s) => s.session_id !== sessionId);
+      const deviceId = findSession(sessionId)?.device_id ?? '';
+      dropSessions((s) => s.session_id === sessionId);
       forgetBoard(sessionId);
-      const removed = findSession(sessionId);
-      broadcast({
-        type: 'session.removed',
-        session_id: sessionId,
-        device_id: removed?.device_id ?? '',
-      });
+      broadcast({ type: 'session.removed', session_id: sessionId, device_id: deviceId });
       reply(conn, id, {});
       return;
     }
@@ -1814,15 +1924,8 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
     }
 
     case 'device.git': {
-      const path = String(frame.path ?? '');
-      const isRepo = path.includes('remote-control') || path.includes('work');
-      reply(
-        conn,
-        id,
-        isRepo
-          ? { is_repo: true, branch: 'main', dirty: path.endsWith('web'), ahead: 0, behind: 0 }
-          : { is_repo: false },
-      );
+      const repository = repositoryAt(String(frame.device_id ?? ''), String(frame.path ?? ''));
+      reply(conn, id, repository ? { is_repo: true, ...repository, ahead: 0, behind: 0 } : { is_repo: false });
       return;
     }
 
@@ -1832,7 +1935,6 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
     case 'device.agents': {
       const device = state.devices.find((d) => d.device_id === String(frame.device_id ?? ''));
       if (!device) return replyError(conn, id, 'not_found', 'no such device');
-      if (!device.online) return replyError(conn, id, 'device_offline', 'the device is offline');
       const fresh = deviceAgents[device.device_id] ?? device.agents;
       setTimeout(() => reply(conn, id, { agents: fresh }), 900);
       return;
@@ -1843,7 +1945,6 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
     case 'device.update': {
       const device = state.devices.find((d) => d.device_id === String(frame.device_id ?? ''));
       if (!device) return replyError(conn, id, 'not_found', 'no such device');
-      if (!device.online) return replyError(conn, id, 'device_offline', 'the device is offline');
       const build = String(frame.build ?? '');
       if (device.client_build === build) {
         return replyError(conn, id, 'conflict', 'already on this build');
@@ -1867,7 +1968,6 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
     case 'terminal.open': {
       const device = state.devices.find((d) => d.device_id === deviceId);
       if (!device) return replyError(conn, id, 'not_found', 'no such device');
-      if (!device.online) return replyError(conn, id, 'device_offline', 'the device is offline');
       if (device.terminal !== true) {
         return replyError(conn, id, 'unsupported', 'this device offers no terminal');
       }
@@ -2160,7 +2260,7 @@ function maybeStartDemoTurn(): void {
   demoStarted = true;
   const prompt = 'test_refresh_flow fails ~1 in 5 on CI, never locally. Find the race and fix it.';
   // A device-minted block id, the way a pre-A12 device or a terminal sends one.
-  later('ses-flaky', 600, () => playRemote('ses-flaky', prompt));
+  later('ses-flaky', 600, () => playRemote('ses-flaky', { text: prompt }));
 }
 
 /* ---------------------------------------------------------------- ws/stt */

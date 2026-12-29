@@ -1,7 +1,7 @@
 /*
- * A62 — the task board's panel, under the Tasks chip: light and restrained,
- * hairlines between its parts, no colour beyond the status tones the app already
- * has and no motion beyond the spinner while it updates.
+ * A62 — the task board's panel, on the sheet of glass under the header's capsule
+ * (`HeaderPanel.tsx`): light and restrained, hairlines between its parts, no
+ * colour, and no motion beyond the spinner while it updates.
  */
 .board-panel {
   position: relative;
@@ -41,19 +41,20 @@
   cursor: default;
 }
 
-/* Inside the panel, so a press on it is a press in the panel. */
-.board-menu {
+/*
+ * A popover's sheet, inside the panel, so a press on it is a press in the panel. It is a solid one:
+ * the words it covers are the panel's own, which would show through glass on glass.
+ */
+.popover-panel.board-menu {
+  --sheet: #f9f9fa;
   position: absolute;
   top: calc(100% - 2px);
-  right: var(--sp-1);
+  right: 0;
   z-index: 1;
-  min-width: 200px;
   margin: 0;
-  padding: var(--sp-1);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   list-style: none;
-  background: var(--surface);
-  border-radius: var(--r-md);
-  box-shadow: var(--shadow-pop);
 }
 
 .board-scroll {
@@ -62,13 +63,19 @@
   padding-bottom: var(--sp-1);
 }
 
+/* The lines between the parts are as wide as the words, like the menu's beside it. */
+.board-group,
+.board-foot {
+  margin: 0 var(--sp-3);
+}
+
 .board-group + .board-group {
   border-top: 1px solid var(--hairline);
 }
 
 .board-group-title {
   margin: 0;
-  padding: var(--sp-2) var(--sp-3) 2px;
+  padding: var(--sp-2) 0 2px;
   font-size: var(--fs-12);
   font-weight: 600;
   line-height: 1.4;
@@ -85,7 +92,7 @@
   display: flex;
   align-items: flex-start;
   gap: var(--sp-2);
-  padding: 4px var(--sp-3);
+  padding: 4px 0;
   font-size: var(--fs-13);
   line-height: 1.5;
   color: var(--ink);
@@ -99,33 +106,6 @@
 .board-item-text {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.board-glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 13px;
-  height: 19.5px;
-  color: var(--ink-tertiary);
-}
-
-.board-glyph.doing::before,
-.board-glyph.todo::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-
-.board-glyph.doing::before {
-  background: var(--running);
-}
-
-.board-glyph.todo::before {
-  border: 1.5px solid var(--ink-tertiary);
 }
 
 .board-empty {
@@ -166,7 +146,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) 0;
   border-top: 1px solid var(--hairline);
   flex: none;
 }

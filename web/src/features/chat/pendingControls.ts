@@ -7,7 +7,9 @@
  * again, with the count of what arrived meanwhile.
  *
  * What is visible is read from layout: an IntersectionObserver whose root is
- * the timeline's scroller watches each control a pending card draws.
+ * the timeline's scroller watches each control a pending card draws. The strips
+ * the header and the dock cover are taken off the root, so buttons lying under
+ * the composer are not on screen.
  */
 import {
   createContext,
@@ -18,6 +20,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
+import { onClearAreaResize, overlayInsets } from './overlayInsets';
 
 /** Starts watching one control; the function returned stops watching it. */
 export type TrackControl = (control: Element) => () => void;
@@ -55,6 +58,12 @@ export function showsBackToLatest(following: boolean, controlOnScreen: boolean):
   return !following && !controlOnScreen;
 }
 
+/** The root margin that takes off the scroller what the header and the dock cover. */
+function clearArea(scroller: HTMLElement): string {
+  const { top, bottom } = overlayInsets(scroller);
+  return `${-Math.round(top)}px 0px ${-Math.round(bottom)}px 0px`;
+}
+
 /**
  * Watches the pending controls drawn inside `scroller` and says whether any of
  * them is on screen. `track` goes to the cards through `PendingControlContext`.
@@ -88,21 +97,32 @@ export function usePendingControls(scroller: RefObject<HTMLElement | null>) {
     [show],
   );
 
-  // Cards attach their controls before the timeline's effects run, so the
-  // observer takes over every control already watched when it starts.
+  // Cards attach their controls before the timeline's effects run, so an
+  // observer takes over every control already watched when it starts. Its margin
+  // is fixed for its life, so a dock that changes height gets another, which
+  // reports every control again: what was on screen stands until it has.
   useEffect(() => {
     const root = scroller.current;
     if (!root || typeof IntersectionObserver === 'undefined') return;
-    const sightings = new IntersectionObserver(
-      (entries) => show(controlsOnScreen(onScreen.current, entries, watched.current)),
-      { root },
-    );
-    observer.current = sightings;
-    for (const control of watched.current) sightings.observe(control);
+    let margin: string | null = null;
+    const watch = () => {
+      const rootMargin = clearArea(root);
+      if (rootMargin === margin) return;
+      margin = rootMargin;
+      observer.current?.disconnect();
+      const sightings = new IntersectionObserver(
+        (entries) => show(controlsOnScreen(onScreen.current, entries, watched.current)),
+        { root, rootMargin },
+      );
+      observer.current = sightings;
+      for (const control of watched.current) sightings.observe(control);
+    };
+    watch();
+    const stop = onClearAreaResize(root, watch);
     return () => {
-      sightings.disconnect();
+      stop();
+      observer.current?.disconnect();
       observer.current = null;
-      onScreen.current = new Set();
     };
   }, [scroller, show]);
 

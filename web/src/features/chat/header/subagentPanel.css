@@ -1,0 +1,59 @@
+/* The session's sub-agents (`SubagentPanel.tsx`), under the head the to-dos have. */
+.subagent-panel {
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  max-width: 100%;
+  max-height: 60vh;
+}
+
+.subagent-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: 6px var(--sp-3);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}
+
+.subagent-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.subagent-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.subagent-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-object);
+}
+
+.subagent-item[data-state='working'] .subagent-name {
+  color: var(--text-name);
+}
+
+.subagent-when {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-verb);
+}
+
+.subagent-item[data-state='failed'] .subagent-when {
+  color: var(--state-fail);
+}
+
+/* What it was asked is a line of the agent's own words: two of them say enough. */
+.subagent-task {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text-verb);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

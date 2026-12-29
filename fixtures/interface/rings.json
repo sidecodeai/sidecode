@@ -1,0 +1,70 @@
+{
+  "about": "Which ring an agent's mark wears, by the state of its session.",
+  "cases": [
+    { "name": "a session that is starting", "session": { "session_id": "s", "device_id": "d", "state": "starting" }, "online": true, "ring": "working" },
+    { "name": "a turn under way", "session": { "session_id": "s", "device_id": "d", "state": "running" }, "online": true, "ring": "working" },
+    { "name": "an approval that waits", "session": { "session_id": "s", "device_id": "d", "state": "needs_approval" }, "online": true, "ring": "waiting" },
+    { "name": "a question that waits", "session": { "session_id": "s", "device_id": "d", "state": "needs_input" }, "online": true, "ring": "waiting" },
+    { "name": "a session in error", "session": { "session_id": "s", "device_id": "d", "state": "error" }, "online": true, "ring": "failed" },
+    { "name": "a session at rest", "session": { "session_id": "s", "device_id": "d", "state": "idle" }, "online": true, "ring": "none" },
+    { "name": "a session its terminal holds", "session": { "session_id": "s", "device_id": "d", "state": "readonly" }, "online": true, "ring": "none" },
+    { "name": "a session that was closed", "session": { "session_id": "s", "device_id": "d", "state": "stopped" }, "online": true, "ring": "none" },
+    {
+      "name": "at rest after a turn that failed",
+      "session": { "session_id": "s", "device_id": "d", "state": "idle", "activity": { "kind": "failed", "at": 1000 } },
+      "online": true,
+      "ring": "failed"
+    },
+    {
+      "name": "in its terminal after a turn that failed",
+      "session": { "session_id": "s", "device_id": "d", "state": "readonly", "activity": { "kind": "failed", "at": 1000 } },
+      "online": true,
+      "ring": "failed"
+    },
+    {
+      "name": "at rest after a reply",
+      "session": { "session_id": "s", "device_id": "d", "state": "idle", "activity": { "kind": "reply", "at": 1000 } },
+      "online": true,
+      "ring": "none"
+    },
+    {
+      "name": "at rest after a turn the usage limit ended",
+      "session": { "session_id": "s", "device_id": "d", "state": "idle", "activity": { "kind": "limit", "at": 1000 } },
+      "online": true,
+      "ring": "none"
+    },
+    {
+      "name": "closed after a turn that failed",
+      "session": { "session_id": "s", "device_id": "d", "state": "stopped", "activity": { "kind": "failed", "at": 1000 } },
+      "online": true,
+      "ring": "none"
+    },
+    {
+      "name": "at work again after a turn that failed",
+      "session": { "session_id": "s", "device_id": "d", "state": "running", "activity": { "kind": "failed", "at": 1000 } },
+      "online": true,
+      "ring": "working"
+    },
+    { "name": "offline, last heard of at work", "session": { "session_id": "s", "device_id": "d", "state": "running" }, "online": false, "ring": "none" },
+    {
+      "name": "offline, last heard of waiting",
+      "session": { "session_id": "s", "device_id": "d", "state": "needs_approval" },
+      "online": false,
+      "ring": "none"
+    },
+    { "name": "offline, last heard of in error", "session": { "session_id": "s", "device_id": "d", "state": "error" }, "online": false, "ring": "none" },
+    {
+      "name": "offline, at rest after a turn that failed",
+      "session": { "session_id": "s", "device_id": "d", "state": "idle", "activity": { "kind": "failed", "at": 1000 } },
+      "online": false,
+      "ring": "none"
+    },
+    { "name": "a state nobody here has heard of", "session": { "session_id": "s", "device_id": "d", "state": "hibernating" }, "online": true, "ring": "none" },
+    {
+      "name": "an activity nobody here has heard of",
+      "session": { "session_id": "s", "device_id": "d", "state": "idle", "activity": { "kind": "dream", "at": 1000 } },
+      "online": true,
+      "ring": "none"
+    }
+  ]
+}

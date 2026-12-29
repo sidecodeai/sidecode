@@ -1,0 +1,993 @@
+{
+  "about": "The last line of a conversation: what the agent is doing, or what keeps it from going on.",
+  "cases": [
+    {
+      "name": "a command, and how long it has taken",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "s1",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "npm test",
+          "status": "running",
+          "started_at": 88000
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Running {a}", "zh-Hans": "正在跑 {a}" }, "parts": { "a": { "name": "npm test", "whole": "npm test" } } },
+        "time": { "en": "12s", "zh-Hans": "12 秒" }
+      }
+    },
+    {
+      "name": "a command of more than a minute",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "s1",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "npm test",
+          "status": "running",
+          "started_at": 28000
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Running {a}", "zh-Hans": "正在跑 {a}" }, "parts": { "a": { "name": "npm test", "whole": "npm test" } } },
+        "time": { "en": "1m 12s", "zh-Hans": "1 分 12 秒" }
+      }
+    },
+    {
+      "name": "a command in its first second, which is not counted",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "s1",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "npm test",
+          "status": "running",
+          "started_at": 99600
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Running {a}", "zh-Hans": "正在跑 {a}" }, "parts": { "a": { "name": "npm test", "whole": "npm test" } } }
+      }
+    },
+    {
+      "name": "a command whose first line does not say what it is",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "s1",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "cd web && \\",
+          "status": "running",
+          "started_at": 88000,
+          "input": { "command": "cd web && \\\n  npm test" }
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Running {a}", "zh-Hans": "正在跑 {a}" }, "parts": { "a": { "name": "npm test", "whole": "cd web && \\\n  npm test" } } },
+        "time": { "en": "12s", "zh-Hans": "12 秒" }
+      }
+    },
+    {
+      "name": "a command in the words of the agent",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "s1",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "cd gateway && uv run pytest tests/auth",
+          "status": "running",
+          "started_at": 88000,
+          "input": { "command": "cd gateway && uv run pytest tests/auth", "description": "Run the full auth suite" }
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": {
+          "template": { "en": "{a}", "zh-Hans": "{a}" },
+          "parts": { "a": { "name": "Run the full auth suite", "whole": "cd gateway && uv run pytest tests/auth", "described": true } }
+        },
+        "time": { "en": "12s", "zh-Hans": "12 秒" }
+      }
+    },
+    {
+      "name": "a command in Chinese words",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "s1",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "uv run pytest tests/auth",
+          "status": "running",
+          "started_at": 88000,
+          "input": { "command": "uv run pytest tests/auth", "description": "跑一遍登录的测试" }
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": {
+          "template": { "en": "{a}", "zh-Hans": "正在{a}" },
+          "parts": { "a": { "name": "跑一遍登录的测试", "whole": "uv run pytest tests/auth", "described": true } }
+        },
+        "time": { "en": "12s", "zh-Hans": "12 秒" }
+      }
+    },
+    {
+      "name": "a command in Chinese words that say it goes on",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "s1",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "npm run dev",
+          "status": "running",
+          "started_at": 88000,
+          "input": { "command": "npm run dev", "description": "在后台启动服务" }
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "在后台启动服务", "whole": "npm run dev", "described": true } } },
+        "time": { "en": "12s", "zh-Hans": "12 秒" }
+      }
+    },
+    {
+      "name": "a file that is changed",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "e1",
+          "tool": "Edit",
+          "tool_kind": "edit",
+          "title": "auth/session.py",
+          "status": "running",
+          "started_at": 95000
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Editing {a}", "zh-Hans": "正在改 {a}" }, "parts": { "a": { "name": "session.py", "whole": "auth/session.py" } } },
+        "time": { "en": "5s", "zh-Hans": "5 秒" }
+      }
+    },
+    {
+      "name": "files of which the device names one",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "r1",
+          "tool": "Read",
+          "tool_kind": "read",
+          "title": "src/a.py +2 more",
+          "status": "running",
+          "started_at": 95000
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Reading {a} and 2 more", "zh-Hans": "正在读 {a} 等 3 个文件" }, "parts": { "a": { "name": "a.py", "whole": "src/a.py" } } },
+        "time": { "en": "5s", "zh-Hans": "5 秒" }
+      }
+    },
+    {
+      "name": "a page",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "w1",
+          "tool": "WebFetch",
+          "tool_kind": "web",
+          "title": "https://docs.pytest.org/en/stable/",
+          "status": "running",
+          "started_at": 95000
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": {
+          "template": { "en": "Looking up {a}", "zh-Hans": "正在查 {a}" },
+          "parts": { "a": { "name": "docs.pytest.org", "whole": "https://docs.pytest.org/en/stable/" } }
+        },
+        "time": { "en": "5s", "zh-Hans": "5 秒" }
+      }
+    },
+    {
+      "name": "a to-do list, which is not named",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "l1",
+          "tool": "TodoWrite",
+          "tool_kind": "todo",
+          "title": "3 items",
+          "status": "running",
+          "started_at": 95000
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Updating its to-dos", "zh-Hans": "正在更新待办" } },
+        "time": { "en": "5s", "zh-Hans": "5 秒" }
+      }
+    },
+    {
+      "name": "a kind of tool nobody here has heard of",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "x1",
+          "tool": "mcp__stage__project",
+          "tool_kind": "hologram",
+          "title": "",
+          "status": "running",
+          "started_at": 95000
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Using {a}", "zh-Hans": "正在用 {a}" }, "parts": { "a": { "name": "project", "whole": "mcp__stage__project" } } },
+        "time": { "en": "5s", "zh-Hans": "5 秒" }
+      }
+    },
+    {
+      "name": "a sub-agent, and not each step it takes",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "task",
+          "tool": "Task",
+          "tool_kind": "subagent",
+          "title": "Audit clocks",
+          "status": "running",
+          "started_at": 92000
+        },
+        {
+          "seq": 3,
+          "ts": 3000,
+          "kind": "tool_call",
+          "block_id": "in1",
+          "tool": "Read",
+          "tool_kind": "read",
+          "title": "clock.py",
+          "status": "running",
+          "started_at": 98000,
+          "parent_block_id": "task"
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": {
+          "template": { "en": "Delegating {a}", "zh-Hans": "正在派子 Agent 做 {a}" },
+          "parts": { "a": { "name": "Audit clocks", "whole": "Audit clocks" } }
+        },
+        "time": { "en": "8s", "zh-Hans": "8 秒" }
+      }
+    },
+    {
+      "name": "of two calls at once the one that began last",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "r1",
+          "tool": "Read",
+          "tool_kind": "read",
+          "title": "a.py",
+          "status": "running",
+          "started_at": 91000
+        },
+        {
+          "seq": 3,
+          "ts": 3000,
+          "kind": "tool_call",
+          "block_id": "s1",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "npm test",
+          "status": "running",
+          "started_at": 95000
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Running {a}", "zh-Hans": "正在跑 {a}" }, "parts": { "a": { "name": "npm test", "whole": "npm test" } } },
+        "time": { "en": "5s", "zh-Hans": "5 秒" }
+      }
+    },
+    {
+      "name": "the other one once that has ended",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "r1",
+          "tool": "Read",
+          "tool_kind": "read",
+          "title": "a.py",
+          "status": "running",
+          "started_at": 91000
+        },
+        { "seq": 3, "ts": 3000, "kind": "tool_call", "block_id": "s1", "tool": "Bash", "tool_kind": "shell", "title": "npm test", "status": "succeeded" }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Reading {a}", "zh-Hans": "正在读 {a}" }, "parts": { "a": { "name": "a.py", "whole": "a.py" } } },
+        "time": { "en": "9s", "zh-Hans": "9 秒" }
+      }
+    },
+    {
+      "name": "thinking",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        { "seq": 2, "ts": 97000, "kind": "thinking", "block_id": "th1", "text": "thoughts of th1", "done": false }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Thinking", "zh-Hans": "正在想" } },
+        "time": { "en": "3s", "zh-Hans": "3 秒" }
+      }
+    },
+    {
+      "name": "writing its reply",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        { "seq": 2, "ts": 98000, "kind": "assistant_text", "block_id": "a1", "text": "The cause", "done": false }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Writing", "zh-Hans": "正在写" } },
+        "time": { "en": "2s", "zh-Hans": "2 秒" }
+      }
+    },
+    {
+      "name": "a reply before its first word",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        { "seq": 2, "ts": 98000, "kind": "assistant_text", "block_id": "a1", "text": "", "done": false }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Writing", "zh-Hans": "正在写" } },
+        "time": { "en": "2s", "zh-Hans": "2 秒" }
+      }
+    },
+    {
+      "name": "between two steps it thinks about the next one",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        { "seq": 2, "ts": 95000, "kind": "tool_call", "block_id": "r1", "tool": "Read", "tool_kind": "read", "title": "a.py", "status": "succeeded" }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Thinking", "zh-Hans": "正在想" } },
+        "time": { "en": "5s", "zh-Hans": "5 秒" }
+      }
+    },
+    {
+      "name": "an event of a kind nobody here has heard of behind the last step",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        { "seq": 2, "ts": 95000, "kind": "tool_call", "block_id": "r1", "tool": "Read", "tool_kind": "read", "title": "a.py", "status": "succeeded" },
+        { "seq": 3, "ts": 98000, "kind": "postcard", "block_id": "x", "text": "Greetings" }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Thinking", "zh-Hans": "正在想" } },
+        "time": { "en": "5s", "zh-Hans": "5 秒" }
+      }
+    },
+    {
+      "name": "nothing but the message so far",
+      "events": [{ "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" }],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Thinking", "zh-Hans": "正在想" } },
+        "time": { "en": "1m 39s", "zh-Hans": "1 分 39 秒" }
+      }
+    },
+    {
+      "name": "a step of an earlier turn, which a Stop left without an end",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "old",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "sleep 999",
+          "status": "running",
+          "started_at": 1500
+        },
+        { "seq": 3, "ts": 99000, "kind": "user_message", "block_id": "u2", "source": "remote", "text": "again" }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t2", "started_at": 99000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Thinking", "zh-Hans": "正在想" } },
+        "time": { "en": "1s", "zh-Hans": "1 秒" }
+      }
+    },
+    {
+      "name": "a message read in the middle of the turn, behind a step that goes on",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "s1",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "npm test",
+          "status": "running",
+          "started_at": 88000
+        },
+        { "seq": 3, "ts": 97000, "kind": "user_message", "block_id": "steered", "source": "remote", "text": "and lint it" }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Running {a}", "zh-Hans": "正在跑 {a}" }, "parts": { "a": { "name": "npm test", "whole": "npm test" } } },
+        "time": { "en": "12s", "zh-Hans": "12 秒" }
+      }
+    },
+    {
+      "name": "a conversation that is not read yet",
+      "events": [],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Working", "zh-Hans": "正在干活" } }
+      }
+    },
+    {
+      "name": "a turn the device started once the usage limit reset",
+      "events": [{ "seq": 1, "ts": 1000, "kind": "turn_started", "turn_id": "t", "trigger": "resume" }],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Working", "zh-Hans": "正在干活" } }
+      }
+    },
+    {
+      "name": "a connection that was lost: no time is counted from there",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "s1",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "npm test",
+          "status": "running",
+          "started_at": 25000
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "lostSince": 40000,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Running {a}", "zh-Hans": "正在跑 {a}" }, "parts": { "a": { "name": "npm test", "whole": "npm test" } } },
+        "time": { "en": "15s", "zh-Hans": "15 秒" }
+      }
+    },
+    {
+      "name": "a connection that was lost in the first second of a step",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "s1",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "npm test",
+          "status": "running",
+          "started_at": 39600
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "lostSince": 40000,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working", "zh-Hans": "Claude Code 正在工作" },
+        "says": { "template": { "en": "Running {a}", "zh-Hans": "正在跑 {a}" }, "parts": { "a": { "name": "npm test", "whole": "npm test" } } }
+      }
+    },
+    {
+      "name": "a terminal that is mirrored without its turns",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "r1",
+          "tool": "Read",
+          "tool_kind": "read",
+          "title": "a.py",
+          "status": "running",
+          "started_at": 95000
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "control": "terminal" },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Claude Code is working · In use in its terminal", "zh-Hans": "Claude Code 正在工作 · 正在终端里使用" },
+        "says": { "template": { "en": "Reading {a}", "zh-Hans": "正在读 {a}" }, "parts": { "a": { "name": "a.py", "whole": "a.py" } } },
+        "time": { "en": "5s", "zh-Hans": "5 秒" }
+      }
+    },
+    {
+      "name": "an agent nobody here has heard of",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        { "seq": 2, "ts": 97000, "kind": "thinking", "block_id": "th1", "text": "thoughts of th1", "done": false }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "orbiter", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "orbiter is working", "zh-Hans": "orbiter 正在工作" },
+        "says": { "template": { "en": "Thinking", "zh-Hans": "正在想" } },
+        "time": { "en": "3s", "zh-Hans": "3 秒" }
+      }
+    },
+    {
+      "name": "an approval that no card shows",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        { "seq": 2, "ts": 2000, "kind": "assistant_text", "block_id": "a1", "text": "words of a1", "done": true }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "needs_approval" },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "waiting",
+        "heard": { "en": "Waiting for your OK", "zh-Hans": "等你批准" },
+        "says": { "template": { "en": "Waiting for your OK", "zh-Hans": "等你批准" } }
+      }
+    },
+    {
+      "name": "an approval right above the line, which is only heard then",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "approval",
+          "block_id": "ap",
+          "request_id": "q",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "npm ci",
+          "status": "pending",
+          "options": []
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "needs_approval" },
+      "online": true,
+      "requestAtEnd": true,
+      "now": 100000,
+      "line": { "ring": "waiting", "heard": { "en": "Waiting for your OK", "zh-Hans": "等你批准" } }
+    },
+    {
+      "name": "an approval while a step has not ended",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "tool_call",
+          "block_id": "s1",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "npm ci",
+          "status": "running",
+          "started_at": 5000
+        },
+        {
+          "seq": 3,
+          "ts": 3000,
+          "kind": "approval",
+          "block_id": "ap",
+          "request_id": "q",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "npm ci",
+          "status": "pending",
+          "options": []
+        },
+        { "seq": 4, "ts": 4000, "kind": "assistant_text", "block_id": "a1", "text": "words of a1", "done": true }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "needs_approval", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "waiting",
+        "heard": { "en": "Waiting for your OK", "zh-Hans": "等你批准" },
+        "says": { "template": { "en": "Waiting for your OK", "zh-Hans": "等你批准" } }
+      }
+    },
+    {
+      "name": "a question that no card shows",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        { "seq": 2, "ts": 2000, "kind": "assistant_text", "block_id": "a1", "text": "words of a1", "done": true }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "needs_input" },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "waiting",
+        "heard": { "en": "Waiting for your answer", "zh-Hans": "等你回答" },
+        "says": { "template": { "en": "Waiting for your answer", "zh-Hans": "等你回答" } }
+      }
+    },
+    {
+      "name": "a question right above the line",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        { "seq": 2, "ts": 2000, "kind": "question", "block_id": "qu", "request_id": "q", "status": "pending", "questions": [] }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "needs_input" },
+      "online": true,
+      "requestAtEnd": true,
+      "now": 100000,
+      "line": { "ring": "waiting", "heard": { "en": "Waiting for your answer", "zh-Hans": "等你回答" } }
+    },
+    {
+      "name": "an approval in a terminal",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        { "seq": 2, "ts": 2000, "kind": "assistant_text", "block_id": "a1", "text": "words of a1", "done": true }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "needs_approval", "control": "terminal" },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "waiting",
+        "heard": { "en": "Waiting for your OK · In use in its terminal", "zh-Hans": "等你批准 · 正在终端里使用" },
+        "says": { "template": { "en": "Waiting for your OK", "zh-Hans": "等你批准" } }
+      }
+    },
+    {
+      "name": "an approval in a terminal, right above the line",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "approval",
+          "block_id": "ap",
+          "request_id": "q",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "npm ci",
+          "status": "pending",
+          "options": []
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "needs_approval", "control": "terminal" },
+      "online": true,
+      "requestAtEnd": true,
+      "now": 100000,
+      "line": { "ring": "waiting", "heard": { "en": "Waiting for your OK · In use in its terminal", "zh-Hans": "等你批准 · 正在终端里使用" } }
+    },
+    {
+      "name": "a session that is starting",
+      "events": [],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "starting" },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Starting Claude Code", "zh-Hans": "正在启动 Claude Code" },
+        "says": { "template": { "en": "Starting Claude Code", "zh-Hans": "正在启动 Claude Code" } }
+      }
+    },
+    {
+      "name": "an agent nobody here has heard of that is starting",
+      "events": [],
+      "session": { "session_id": "s", "device_id": "d", "agent": "orbiter", "state": "starting" },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "working",
+        "heard": { "en": "Starting orbiter", "zh-Hans": "正在启动 orbiter" },
+        "says": { "template": { "en": "Starting orbiter", "zh-Hans": "正在启动 orbiter" } }
+      }
+    },
+    {
+      "name": "a session that was closed",
+      "events": [{ "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" }],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "stopped" },
+      "online": true,
+      "now": 100000,
+      "line": { "ring": "none", "heard": { "en": "Stopped", "zh-Hans": "已停止" }, "says": { "template": { "en": "Stopped", "zh-Hans": "已停止" } } }
+    },
+    {
+      "name": "an error, and why",
+      "events": [{ "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" }],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "error", "state_detail": "the CLI exited with 1" },
+      "online": true,
+      "now": 100000,
+      "line": {
+        "ring": "failed",
+        "heard": { "en": "the CLI exited with 1", "zh-Hans": "the CLI exited with 1" },
+        "says": { "template": { "en": "the CLI exited with 1", "zh-Hans": "the CLI exited with 1" } }
+      }
+    },
+    {
+      "name": "an error nobody has words for",
+      "events": [{ "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" }],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "error" },
+      "online": true,
+      "now": 100000,
+      "line": { "ring": "failed", "heard": { "en": "Didn't finish", "zh-Hans": "没跑完" }, "says": { "template": { "en": "Didn't finish", "zh-Hans": "没跑完" } } }
+    },
+    {
+      "name": "an error whose words are empty",
+      "events": [{ "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" }],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "error", "state_detail": "" },
+      "online": true,
+      "now": 100000,
+      "line": { "ring": "failed", "heard": { "en": "Didn't finish", "zh-Hans": "没跑完" }, "says": { "template": { "en": "Didn't finish", "zh-Hans": "没跑完" } } }
+    },
+    {
+      "name": "a session at rest has no line",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        { "seq": 2, "ts": 2000, "kind": "assistant_text", "block_id": "a1", "text": "words of a1", "done": true }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "idle" },
+      "online": true,
+      "now": 100000
+    },
+    {
+      "name": "a terminal at rest, which is only heard",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        { "seq": 2, "ts": 2000, "kind": "assistant_text", "block_id": "a1", "text": "words of a1", "done": true }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "readonly", "control": "terminal" },
+      "online": true,
+      "now": 100000,
+      "line": { "ring": "none", "heard": { "en": "In use in its terminal", "zh-Hans": "正在终端里使用" } }
+    },
+    {
+      "name": "a computer that is offline",
+      "events": [{ "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" }],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "turn": { "turn_id": "t", "started_at": 2000 } },
+      "online": false,
+      "device": "mac-studio",
+      "now": 100000,
+      "line": {
+        "ring": "none",
+        "faded": true,
+        "heard": { "en": "mac-studio is offline", "zh-Hans": "mac-studio 离线了" },
+        "says": { "template": { "en": "mac-studio is offline", "zh-Hans": "mac-studio 离线了" } }
+      }
+    },
+    {
+      "name": "a computer that is offline, with a request right above the line",
+      "events": [
+        { "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" },
+        {
+          "seq": 2,
+          "ts": 2000,
+          "kind": "approval",
+          "block_id": "ap",
+          "request_id": "q",
+          "tool": "Bash",
+          "tool_kind": "shell",
+          "title": "npm ci",
+          "status": "pending",
+          "options": []
+        }
+      ],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "needs_approval" },
+      "online": false,
+      "device": "mac-studio",
+      "requestAtEnd": true,
+      "now": 100000,
+      "line": {
+        "ring": "none",
+        "faded": true,
+        "heard": { "en": "mac-studio is offline", "zh-Hans": "mac-studio 离线了" },
+        "says": { "template": { "en": "mac-studio is offline", "zh-Hans": "mac-studio 离线了" } }
+      }
+    },
+    {
+      "name": "a computer that is offline, whose terminal holds the session",
+      "events": [{ "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" }],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "running", "control": "terminal" },
+      "online": false,
+      "device": "mac-studio",
+      "now": 100000,
+      "line": {
+        "ring": "none",
+        "faded": true,
+        "heard": { "en": "mac-studio is offline", "zh-Hans": "mac-studio 离线了" },
+        "says": { "template": { "en": "mac-studio is offline", "zh-Hans": "mac-studio 离线了" } }
+      }
+    },
+    {
+      "name": "a computer that is offline and whose name is not known",
+      "events": [{ "seq": 1, "ts": 1000, "kind": "user_message", "block_id": "u1", "source": "remote", "text": "asking u1" }],
+      "session": { "session_id": "s", "device_id": "d", "agent": "claude", "state": "idle" },
+      "online": false,
+      "now": 100000,
+      "line": {
+        "ring": "none",
+        "faded": true,
+        "heard": { "en": "Device offline", "zh-Hans": "设备离线" },
+        "says": { "template": { "en": "Device offline", "zh-Hans": "设备离线" } }
+      }
+    }
+  ]
+}

@@ -11,8 +11,9 @@ import { DevicesPage } from '../src/features/devices/DevicesPage';
 import { useAuth } from '../src/stores/auth';
 import { useDevices } from '../src/stores/devices';
 import { useSessions } from '../src/stores/sessions';
+import { useSettings } from '../src/stores/settings';
 import { setSocket } from '../src/lib/gateway';
-import { RequestError } from '../src/lib/ws';
+import { RequestError, noConnection } from '../src/lib/ws';
 import { strings } from '../src/strings';
 import { CLIENT_BUILD, OLD_CLIENT_BUILD, devices } from '../mock/fixtures';
 import type { AppSocket } from '../src/lib/ws';
@@ -53,6 +54,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setSocket(null);
+  useSettings.setState({ language: 'en' });
 });
 
 const renderPage = () =>
@@ -76,6 +78,10 @@ const rowOf = (name: string): HTMLElement => {
   if (!row) throw new Error(`no row for ${name}`);
   return row as HTMLElement;
 };
+
+/** The ring around the device's mark. */
+const ringOf = (name: string): string | undefined =>
+  rowOf(name).querySelector<HTMLElement>('.device-disc')?.dataset.ring;
 
 const failed = { update_state: 'failed' as const, update_message: 'the device did not come back' };
 
@@ -103,21 +109,33 @@ describe('the client line on a device row', () => {
     expect(container.querySelectorAll('.device-client')).toHaveLength(0);
   });
 
-  it('draws "Updating…" and a pulsing dot while an update runs', () => {
+  it('draws "Updating…" and a turning ring while an update runs', () => {
     setDevices({ ci: { update_state: 'updating' } });
-    const { container } = renderPage();
+    renderPage();
 
     expect(screen.getByText(strings.devices.updating)).toBeInTheDocument();
-    expect(container.querySelectorAll('.dot.pulse')).toHaveLength(1);
+    expect(ringOf('ci-runner-01')).toBe('working');
+    expect(ringOf('mac-studio-office')).toBe('none');
   });
 
-  it('draws the reason an update failed', () => {
+  it('draws the reason an update failed, and the ring that says one did', () => {
     setDevices({ ci: failed });
     renderPage();
     expect(
       screen.getByText(strings.devices.updateFailed('the device did not come back')),
     ).toBeInTheDocument();
+    expect(ringOf('ci-runner-01')).toBe('failed');
     expect(rowOf('mac-studio-office').querySelector('.device-client')).toBeNull();
+  });
+
+  it.each([
+    ['the gateway gave up waiting, in the reader’s language', failed.update_message, '更新失败 · 设备没有重新连上'],
+    ['the device said why, as it said it', 'uv exited with code 2', '更新失败 · uv exited with code 2'],
+  ])('says that %s', (_, update_message, words) => {
+    useSettings.setState({ language: 'zh-Hans' });
+    setDevices({ ci: { ...failed, update_message } });
+    renderPage();
+    expect(rowOf('ci-runner-01').querySelector('.device-client')).toHaveTextContent(words);
   });
 });
 
@@ -212,19 +230,19 @@ describe('the Retry update item', () => {
     expect(retryItem()).toHaveAttribute('title', strings.devices.updateNoBuild);
   });
 
-  it('shows the device’s own words when the retry is refused', async () => {
-    request.mockRejectedValue(new RequestError({ code: 'conflict', message: '2 sessions running' }));
+  const refusal = new RequestError({ code: 'conflict', message: '2 sessions running' });
+  it.each([
+    ['shows the device’s own words when the retry is refused', refusal, '2 sessions running'],
+    ['says that there is no connection to send the retry over', noConnection(), strings.errors.disconnected],
+  ])('%s', async (_, failure, words) => {
+    request.mockRejectedValue(failure);
     setDevices({ ci: failed });
     renderPage();
     await openMenuFor('ci-runner-01');
     await userEvent.click(retryItem());
     await userEvent.click(screen.getByRole('button', { name: strings.devices.updateConfirm }));
 
-    await waitFor(() =>
-      expect(
-        screen.getByText(strings.devices.updateFailed('2 sessions running')),
-      ).toBeInTheDocument(),
-    );
+    expect(await screen.findByText(strings.devices.updateFailed(words))).toBeInTheDocument();
     // The row still offers the retry: the gateway never accepted this one.
     await openMenuFor('ci-runner-01');
     expect(retryItem()).toBeEnabled();

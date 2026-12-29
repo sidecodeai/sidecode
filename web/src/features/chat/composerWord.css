@@ -1,0 +1,177 @@
+/*
+ * What is chosen, as a word in the composer's row: grey, with nothing around it
+ * until a pointer is on it. The space at its sides is the pad's, and makes the
+ * distance between two words. The pad is as tall as the word's line and the 4 px
+ * over and under it, 28 px at the app's own text size and never less. The popover's
+ * own `.pill` is what it overrides.
+ */
+.composer-word.pill,
+.composer-word.readonly {
+  gap: 5px;
+  min-width: 0;
+  height: calc(20em / 13 + 8px);
+  min-height: 28px;
+  padding: 0 9px;
+  background: transparent;
+  color: var(--text-verb);
+  font-size: 13px;
+  letter-spacing: 0.006em;
+}
+
+.composer-word.pill:hover:not(:disabled) {
+  background: transparent;
+}
+
+/* Under a finger too, which leaves its hover on the word it pressed. */
+.composer-word.pill[aria-expanded='true'],
+.composer-word.pill[aria-expanded='true']:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+@media (hover: hover) {
+  .composer-word.pill:hover:not(:disabled) {
+    background: var(--hover);
+  }
+}
+
+/* A17: what a terminal chose, where its picker would be: the same word, and nothing to press. */
+.composer-word.readonly {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  cursor: default;
+}
+
+/*
+ * What a list opened from the row is placed by (`Popover.tsx`): as tall as the
+ * glass, whatever stands over the row (`--rise`, `fieldFit.ts`), so the list never
+ * lies across the words. It reaches out of the row by its padding and takes no more
+ * of it than its button does. Only that can be pressed; the field is under the rest.
+ */
+.composer-anchor {
+  align-self: stretch;
+  align-items: center;
+  margin: calc(-4px - var(--rise, 0px)) 0 -4px;
+  padding: calc(4px + var(--rise, 0px)) 0 4px;
+  pointer-events: none;
+}
+
+.composer-anchor > .pill {
+  pointer-events: auto;
+}
+
+/*
+ * A window too narrow for the words cuts them short, never the buttons beside
+ * them, and leaves each wide enough to press. The one with something to lose
+ * goes first, down to its name. The other gives up its share all the same, and a
+ * tenth of a pixel would cut it short: hence so large a weight.
+ */
+.composer-word-root {
+  min-width: 40px;
+}
+
+.composer-word-root.yields,
+.composer-word.yields {
+  flex-shrink: 1000000;
+  min-width: min-content;
+}
+
+/* One line high: what no longer fits beside the name wraps under it, out of sight. */
+.composer-word-text {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: calc(20em / 13);
+  overflow: hidden;
+  line-height: calc(20em / 13);
+}
+
+.composer-word-text > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+/* What went out of sight takes no width either: the word is as wide as it reads (`wordFit.ts`). */
+.composer-word-text[data-cut] > span + span {
+  display: none;
+}
+
+.composer-word .num {
+  color: var(--text-object);
+  font-weight: 600;
+}
+
+/* A21: the only sign that a faster tier is on, in the row and in the card alike. */
+.speed-glyph {
+  flex: none;
+  color: var(--attention);
+}
+
+/* A finger needs the row's whole height, not the pad a pointer is shown. */
+@media (pointer: coarse) {
+  .composer-word.pill {
+    min-height: var(--bar-h);
+  }
+}
+
+/*
+ * A phone has room for a name and seldom for more. The model starts from its own
+ * name and grows into what is left; the permission mode is cut before that name
+ * is, and the name itself last. Before any of them the blank at the ends of the
+ * row gives way: the words' cell reaches under the icon button at either side, as
+ * far as the blank around its icon, and holds the words clear of it while they fit.
+ */
+@media (max-width: 640px) {
+  .composer-word.pill,
+  .composer-word.readonly {
+    padding: 0 6px;
+  }
+
+  .composer:not(.dictating) > .composer-box-options {
+    --under-lead: 0px;
+    --under-trail: 0px;
+    margin: 0 calc(-1 * var(--under-trail)) 0 calc(-1 * var(--under-lead));
+  }
+
+  /* How many messages wait is often a number alone, and keeps the room a finger needs. */
+  .composer > .composer-box-lead:not(:empty) ~ .composer-box-options:not(:has(.up-next-word)) {
+    --under-lead: 8px;
+  }
+
+  /* The round button and Take over are drawn to their edge and have no blank to give. */
+  .composer > .composer-box-options:has(+ .composer-box-trail > :is(.icon-btn, .composer-anchor):first-child) {
+    --under-trail: 8px;
+  }
+
+  .composer:not(.dictating) > .composer-box-options::before,
+  .composer:not(.dictating) > .composer-box-options::after {
+    content: '';
+    flex: 0 1e12 auto;
+    width: var(--under-lead);
+  }
+
+  .composer:not(.dictating) > .composer-box-options::after {
+    width: var(--under-trail);
+  }
+
+  /* A word reaches under these two and takes none of what can be pressed there. */
+  .composer > .composer-box-lead > .icon-btn,
+  .composer > .composer-box-trail > :is(.icon-btn, .composer-anchor):first-child {
+    position: relative;
+    z-index: 1;
+  }
+
+  .composer-word-root,
+  .composer-word.readonly {
+    flex-shrink: 1000000;
+  }
+
+  .composer-word-root.yields,
+  .composer-word.yields {
+    flex: 1 1 min-content;
+    min-width: 40px;
+    max-width: max-content;
+  }
+}

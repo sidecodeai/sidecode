@@ -1,0 +1,62 @@
+/* The agent's list (`TodoPanel.tsx`), laid out as the task board beside it is. */
+.todo-panel {
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  max-width: 100%;
+  max-height: 60vh;
+}
+
+.todo-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: 36px;
+  padding: var(--sp-1) var(--sp-3);
+}
+
+.todo-title {
+  font-size: var(--fs-14);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.todo-count {
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-verb);
+}
+
+.todo-items {
+  min-height: 0;
+  margin: 0;
+  padding: 0 0 var(--sp-1);
+  list-style: none;
+  overflow-y: auto;
+}
+
+.todo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: 4px var(--sp-3);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+  color: var(--text-object);
+}
+
+.todo-item[data-status='doing'] {
+  color: var(--text-name);
+}
+
+.todo-item[data-status='done'] {
+  color: var(--text-verb);
+}
+
+/* A file name or a command can be one long word: it wraps rather than widening the panel. */
+.todo-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

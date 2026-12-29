@@ -1,8 +1,9 @@
 /**
  * The mark of an agent: its own logo, drawn monochrome in the ink colour of the
  * text beside it. `docs/DESIGN.md` § "Agents" — the shape is what tells the
- * agents apart, never a colour per vendor, so every vector is inlined with
- * `fill="currentColor"` and inherits whatever colour its surroundings set.
+ * agents apart, so every vector is inlined with `fill="currentColor"` and
+ * inherits whatever colour its surroundings set. Beside a session Claude's is
+ * the one mark in a colour of its own (`tint`).
  *
  * The box is one em square and sits on the cap height of its line, so a logo
  * reads as the same size as the name it stands beside or replaces. An agent
@@ -15,6 +16,8 @@
  * antigravity.google/press. They identify the product and are used for nothing
  * else.
  */
+
+import { cx } from '../lib/cx';
 
 interface Logo {
   viewBox: string;
@@ -43,9 +46,9 @@ const logos: Record<string, Logo> = {
       { d: 'M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815', evenOdd: true },
     ],
   },
-  // pi's pixel P.
+  // pi's pixel P, in a square cut from its 800-unit canvas to the letter itself.
   pi: {
-    viewBox: '0 0 800 800',
+    viewBox: '165.29 165.29 469.43 469.43',
     paths: [
       { d: 'M165.29 165.29H517.36V400H400V517.36H282.65V634.72H165.29ZM282.65 282.65V400H400V282.65Z', evenOdd: true },
       { d: 'M517.36 400H634.72V634.72H517.36Z', evenOdd: true },
@@ -61,7 +64,7 @@ const logos: Record<string, Logo> = {
   },
 };
 
-export function AgentLogo({ agent }: { agent: string }) {
+export function AgentLogo({ agent, tint = false }: { agent: string; tint?: boolean }) {
   const logo = logos[agent];
   if (!logo) {
     return (
@@ -72,7 +75,7 @@ export function AgentLogo({ agent }: { agent: string }) {
   }
   return (
     <svg
-      className="agent-logo"
+      className={cx('agent-logo', tint && 'tinted')}
       data-agent={agent}
       viewBox={logo.viewBox}
       aria-hidden

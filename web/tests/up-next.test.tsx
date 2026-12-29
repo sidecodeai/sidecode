@@ -1,8 +1,9 @@
 /**
  * A43 — `docs/DESIGN.md` § "Up next": the queue is one control, and a queued
- * message can be taken back. The chip says how many messages wait, the list it
- * opens removes or edits them, and an edit takes the message out of the line
- * before the field takes its words, then puts them back in the place they left.
+ * message can be taken back. Its word in the composer says how many messages
+ * wait, the list it opens removes or edits them, and an edit takes the message
+ * out of the line before the field takes its words, then puts them back in the
+ * place they left.
  */
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -24,6 +25,7 @@ import type {
   Session,
   SessionState,
 } from '../src/protocol/types';
+import { composerField as field } from './composerField';
 
 const baseSession: Session = {
   session_id: 'ses-queue',
@@ -105,6 +107,8 @@ function setup(overrides: Setup = {}) {
     onRemoveQueued,
     onTakeQueued,
     onTakeover: vi.fn(),
+    stopping: false,
+    onStop: vi.fn(),
   });
   const view = render(
     <Composer {...props(overrides.queue ?? QUEUE, overrides.state ?? 'running')} />,
@@ -114,7 +118,6 @@ function setup(overrides: Setup = {}) {
   return { onSend, onTakeQueued, onRemoveQueued, rerender, user: userEvent.setup() };
 }
 
-const field = () => screen.getByLabelText(strings.composer.placeholder) as HTMLTextAreaElement;
 const chip = (count = QUEUE.length) =>
   screen.getByRole('button', { name: strings.composer.upNextCount(count) });
 const rows = () => [...document.querySelectorAll<HTMLElement>('.up-next-row')];
@@ -143,16 +146,16 @@ async function editFirst(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => expect(field()).toHaveValue(QUEUE[0]!.text));
 }
 
-describe('the Up next chip', () => {
-  it('is one chip, the first of the control row, and only while something waits', () => {
+describe('the Up next word', () => {
+  it('is the first of the row, with how many wait, and only while something does', () => {
     const { rerender } = setup();
 
-    // A44: first from the leading edge, before the model card.
-    const row = document.querySelector('.composer-bottom');
+    expect(chip()).toHaveTextContent(`${strings.composer.upNext}${QUEUE.length}`);
+    // A44: first from the leading edge, before the permission mode and the model.
+    const row = document.querySelector('.composer-box-options');
     expect(row?.firstElementChild).toContainElement(chip());
     // A count, never the messages themselves stacked over the field.
     expect(screen.queryByText(QUEUE[0]!.text)).not.toBeInTheDocument();
-    expect(document.querySelector('.queue-list')).toBeNull();
 
     rerender([]);
     expect(screen.queryByRole('button', { name: /Up next/ })).not.toBeInTheDocument();
@@ -162,7 +165,7 @@ describe('the Up next chip', () => {
     const { user } = setup();
     await user.click(chip());
 
-    expect(screen.getByText(strings.composer.upNext)).toBeInTheDocument();
+    expect(document.querySelector('.up-next-title')).toHaveTextContent(strings.composer.upNext);
     expect(rows().map((row) => row.querySelector('.up-next-words')?.textContent)).toEqual(
       QUEUE.map((item) => item.text),
     );
@@ -234,7 +237,13 @@ describe('editing a queued message', () => {
     expect(editing()).toEqual({
       ts: 1_000,
       original: QUEUE[0]!.text,
-      aside: { text: 'half a thought', attachments: [FILE] },
+      aside: {
+        text: 'half a thought',
+        attachments: [FILE],
+        returned: null,
+        returnedCommand: null,
+        returnedFiles: [],
+      },
       sending: false,
     });
     // The field is in hand, with the caret after the words.
@@ -257,13 +266,13 @@ describe('editing a queued message', () => {
     expect(editing()).toBeNull();
   });
 
-  it('puts the edited words back under the entry’s ts, as Queue even behind a steering agent', async () => {
+  it('puts the edited words back under the entry’s ts, into the line even behind a steering agent', async () => {
     expect(codexAgent.capabilities).toContain('steer');
     const { user, onSend } = setup({ agent: codexAgent });
     await editFirst(user);
 
     await user.keyboard(' And the linters.');
-    await user.click(screen.getByRole('button', { name: strings.composer.queue }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
 
     expect(onSend).toHaveBeenCalledWith(
       'Then run the full test suite. And the linters.',
@@ -283,7 +292,7 @@ describe('editing a queued message', () => {
     useDrafts.getState().addAttachments(KEY, [FILE]);
     await editFirst(user);
 
-    await user.click(screen.getByRole('button', { name: strings.composer.queue }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     await waitFor(() => expect(field()).toHaveValue('half a thought'));
     expect(screen.getByText('trace.log')).toBeInTheDocument();
     expect(strip()).not.toBeInTheDocument();
@@ -310,13 +319,13 @@ describe('editing a queued message', () => {
     await editFirst(user);
     await user.keyboard(' Edited.');
 
-    await user.click(screen.getByRole('button', { name: strings.composer.queue }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     expect(await screen.findByText(strings.errors.deviceOffline)).toBeInTheDocument();
     expect(field()).toHaveValue(`${QUEUE[0]!.text} Edited.`);
     expect(strip()).toBeInTheDocument();
     expect(editing()?.aside.text).toBe('half a thought');
     expect(editing()?.sending).toBe(false);
-    expect(screen.getByRole('button', { name: strings.composer.queue })).toBeEnabled();
+    expect(screen.getByRole('button', { name: strings.compose.send })).toBeEnabled();
   });
 
   it('holds still while the words are on their way back, so nothing goes twice', async () => {
@@ -325,10 +334,15 @@ describe('editing a queued message', () => {
     const { user } = setup({ onSend });
     await editFirst(user);
 
-    await user.click(screen.getByRole('button', { name: strings.composer.queue }));
-    expect(screen.getByRole('status', { name: strings.chat.sending })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
+    expect(screen.getByRole('button', { name: strings.chat.sending })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
     expect(field()).toHaveAttribute('readonly');
     expect(screen.getByRole('button', { name: strings.common.cancel })).toBeDisabled();
+    // A file picked now would be gone with the edit.
+    expect(screen.getByRole('button', { name: strings.compose.attach })).toBeDisabled();
     await user.keyboard('{Enter}');
     await new Promise((resolve) => setTimeout(resolve, SEND_DELAY_MS + 20));
     expect(onSend).toHaveBeenCalledTimes(1);
@@ -343,20 +357,20 @@ describe('editing a queued message', () => {
     await editFirst(user);
     rerender(QUEUE.slice(1), 'idle');
 
-    // Idle: the button is Send's arrow again, and a `queue` message goes at once.
-    expect(screen.queryByRole('button', { name: strings.composer.queue })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: strings.composer.send })).toBeEnabled();
+    // Idle: there is no turn left to interrupt, and a `queue` message goes at once.
+    expect(screen.queryByRole('button', { name: strings.compose.more })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.compose.send })).toBeEnabled();
     await user.click(field());
     await user.keyboard('{Enter}');
     await waitFor(() => expect(onSend).toHaveBeenCalledWith(QUEUE[0]!.text, [], 'queue', 1_000));
   });
 
-  it('interrupts with the edited words from the ⋯ menu, which keeps no place in the line', async () => {
+  it('interrupts with the edited words from the menu, which keeps no place in the line', async () => {
     const { user, onSend } = setup();
     await editFirst(user);
 
-    await user.click(screen.getByRole('button', { name: strings.composer.sendOptions }));
-    await user.click(screen.getByRole('button', { name: strings.composer.interruptAndSend }));
+    await user.click(screen.getByRole('button', { name: strings.compose.more }));
+    await user.click(screen.getByRole('button', { name: strings.compose.now }));
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
     expect(onSend.mock.calls[0]).toEqual([QUEUE[0]!.text, [], 'interrupt']);
     await waitFor(() => expect(strip()).not.toBeInTheDocument());
@@ -367,7 +381,7 @@ describe('editing a queued message', () => {
     await editFirst(user);
     useDrafts.getState().addAttachments(KEY, [FILE]);
 
-    await user.click(screen.getByRole('button', { name: strings.composer.queue }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     expect(onSend).toHaveBeenCalledWith(QUEUE[0]!.text, [FILE], 'queue', 1_000);
   });
 
@@ -382,15 +396,15 @@ describe('editing a queued message', () => {
 
   it('keeps the field while a question waits, and gives it back to the question after', async () => {
     const { user } = setup({ question: QUESTION });
-    expect(screen.getByRole('button', { name: strings.composer.answer })).toBeInTheDocument();
+    expect(field()).toHaveAttribute('placeholder', strings.compose.answer);
 
     await editFirst(user);
-    expect(screen.queryByRole('button', { name: strings.composer.answer })).not.toBeInTheDocument();
-    expect(field()).not.toHaveAttribute('placeholder', strings.composer.placeholderAnswer);
+    expect(screen.queryByRole('button', { name: strings.compose.sendAnswer })).not.toBeInTheDocument();
+    expect(field()).toHaveAttribute('placeholder', strings.compose.queue);
 
-    await user.click(screen.getByRole('button', { name: strings.composer.queue }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     await waitFor(() => expect(strip()).not.toBeInTheDocument());
-    expect(field()).toHaveAttribute('placeholder', strings.composer.placeholderAnswer);
+    expect(field()).toHaveAttribute('placeholder', strings.compose.answer);
   });
 
   it('offers no second edit while one is open', async () => {

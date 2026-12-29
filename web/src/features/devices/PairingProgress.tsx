@@ -51,7 +51,11 @@ export function PairingSteps({ code, openedAt }: { code: string | null; openedAt
           label={strings.pairing.stepAgents}
           trailing={
             agentChips.length > 0 ? (
-              <span className="mono pair-agents">{agentChips.join(' · ')}</span>
+              <span className="mono pair-agents facts">
+                {agentChips.map((agent) => (
+                  <span key={agent}>{agent}</span>
+                ))}
+              </span>
             ) : null
           }
         />
@@ -76,7 +80,7 @@ function Step({
       <span className="pair-step-mark" aria-hidden>
         {done ? <Check size={11} strokeWidth={3} /> : null}
       </span>
-      <span className="pair-step-label">{label}</span>
+      <span>{label}</span>
       {trailing}
     </li>
   );

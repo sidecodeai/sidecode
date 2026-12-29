@@ -6,14 +6,14 @@
  * A session works while its state is `running` — a turn is under way; one that
  * only started has done nothing to look at — and waits for the person while it
  * is `needs_approval` or `needs_input`, or `idle` or `readonly` with a control
- * other than `none`: the status dot's amber. The mark is set when a session
- * moves from the one to the other, read from the states alone, and cleared when
- * it works again, when an app says the person has looked (`session.seen`) and
- * when the session is explicitly closed: archived, or its agent stopped. A
- * session nothing holds (`control: none`) keeps its mark, as the gateway does
- * (it shows none while nothing holds the session, and the web draws and counts
- * none either, `showsUnseenDot`). Pure, so the rule can be read and tested
- * without a socket; `server.ts` sends the frames.
+ * other than `none`. The mark is set when a session moves from the one to the
+ * other, read from the states alone, and cleared when it works again, when an
+ * app says the person has looked (`session.seen`) and when the session is
+ * explicitly closed: archived, or its agent stopped. A session nothing holds
+ * (`control: none`) keeps its mark, as the gateway does (it shows none while
+ * nothing holds the session, and the web draws and counts none either,
+ * `showsUnseenDot`). Pure, so the rule can be read and tested without a socket;
+ * `server.ts` sends the frames.
  */
 import type { ControlOwner, Session, SessionState } from '../src/protocol/types';
 

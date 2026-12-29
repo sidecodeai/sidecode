@@ -1,0 +1,65 @@
+/* The button at the end of a composer, four px inside its corner. */
+.round-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--bar-h);
+  height: var(--bar-h);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.round-btn[data-tone='quiet'] {
+  background: var(--fill-quiet);
+  color: var(--ink);
+}
+
+.round-btn > svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 2;
+}
+
+.stop-mark {
+  width: 12px;
+  height: 12px;
+  border-radius: 3.5px;
+  background: currentColor;
+}
+
+@media (hover: hover) {
+  .round-btn[data-tone='ink']:hover:not(:disabled, [aria-disabled='true']) {
+    background: linear-gradient(#3b3b41, #252529 46%, #1b1b1e);
+  }
+
+  .round-btn[data-tone='quiet']:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--fill-selected);
+  }
+}
+
+.round-btn:active:not(:disabled, [aria-disabled='true']) {
+  transform: scale(0.95);
+}
+
+.round-btn:disabled,
+.round-btn[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* Nothing to send: the button keeps its place and its icon steps back. */
+.round-btn[data-tone='quiet']:disabled {
+  color: var(--chevron);
+}
+
+.round-btn[data-tone='ink']:disabled {
+  opacity: 0.45;
+}
+
+.round-btn > .spinner {
+  width: 16px;
+  height: 16px;
+  border-color: color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+}

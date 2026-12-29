@@ -22,6 +22,17 @@ describe("the mock device's mkdir", () => {
     expect(dirEntries(`${HOME}/dev/round41`, HOME)).toEqual([]);
   });
 
+  it('marks the repositories among the folders it lists', () => {
+    const marked = (path: string) => dirEntries(path, HOME).map(({ name, is_git }) => [name, is_git]);
+
+    expect(marked(`${HOME}/work`)).toEqual([
+      ['api', true],
+      ['infra', false],
+    ]);
+    expect(marked(`${HOME}/dev`)).toContainEqual(['remote-control', true]);
+    expect(marked(HOME)).toContainEqual(['Documents', false]);
+  });
+
   it('refuses a name already taken', () => {
     expect(makeDir(`${HOME}/dev`, HOME, 'remote-control')).toEqual({
       error: { code: 'conflict', message: expect.any(String) },

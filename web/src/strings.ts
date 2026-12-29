@@ -4,9 +4,9 @@
  * `strings` is a view on whichever table the interface language names, so a
  * component keeps writing `strings.x.y` and follows the setting without holding
  * a copy of anything. `stores/settings.ts` owns the choice; `App` re-renders the
- * screens on it. Nothing a device reported is ever translated — agent output,
- * device names, paths, branches, model and permission ids, and the agent labels
- * below all stay as they arrived.
+ * screens on it. Nothing a device reported is ever translated but the labels it
+ * writes itself (`labels.option`) — agent output, device names, commands, paths,
+ * branches, model names and the agent labels below all stay as they arrived.
  */
 import type { InterfaceLanguage, TimelineDetail } from './protocol/types';
 import { useSettings } from './stores/settings';
@@ -20,6 +20,8 @@ export const en = {
     sessions: 'Sessions',
     settings: 'Settings',
     backToSessions: 'Back to sessions',
+    backToDevices: 'Back to devices',
+    backToSettings: 'Back to settings',
     primary: 'Primary',
   },
 
@@ -36,16 +38,9 @@ export const en = {
     revoke: 'Revoke',
     search: 'Search',
     loading: 'Loading…',
-    expand: 'expand',
-    collapse: 'collapse',
-    showMore: 'Show more',
     showLess: 'Show less',
     dismiss: 'Dismiss',
-    unknown: 'Unknown',
-    none: 'None',
-    ok: 'OK',
     done: 'Done',
-    of: 'of',
   },
 
   /** A24: the words about an account, wherever one is named or typed. */
@@ -54,9 +49,12 @@ export const en = {
     password: 'Password',
     currentPassword: 'Current password',
     newPassword: 'New password',
+    /** Under every field a new password is typed in, on either kind of gateway. */
+    passwordRule: 'Passwords are 8 to 128 characters.',
     role: 'Role',
+    /** Where a username and a password are sent together, and either can be what was refused. */
     rules:
-      'Usernames are 3 to 32 characters: lower-case letters, digits, dots, underscores and hyphens. Passwords are 8 characters or more.',
+      'Usernames are 3 to 32 characters: lower-case letters, digits, dots, underscores and hyphens. Passwords are 8 to 128 characters.',
     taken: 'That username is taken.',
     disabled: 'This account is disabled.',
     wrongCurrentPassword: 'That is not your current password.',
@@ -68,8 +66,6 @@ export const en = {
     title: 'SideCode',
     subtitle: 'Sign in to reach your devices.',
     registerSubtitle: 'Create an account on this gateway.',
-    usernamePlaceholder: 'Username',
-    passwordPlaceholder: 'Password',
     submit: 'Sign in',
     signingIn: 'Signing in…',
     createAccount: 'Create account',
@@ -88,10 +84,9 @@ export const en = {
     registration: 'Registration',
     registrationCaption: 'Anyone with the gateway address can create an account',
     add: 'Add user',
-    meta: (role: string, state: string) => `${role} · ${state}`,
     deviceCount: (n: number) => `${n} ${n === 1 ? 'device' : 'devices'}`,
     lastSignIn: (rel: string) => `last sign-in ${rel}`,
-    never: 'never',
+    neverSignedIn: 'never signed in',
     resetPassword: 'Reset password',
     resetPasswordTitle: (username: string) => `Reset password for ${username}`,
     disable: 'Disable',
@@ -126,6 +121,7 @@ export const en = {
     retryUpdate: 'Retry update',
     updating: 'Updating…',
     updateFailed: (message: string) => `Update failed · ${message}`,
+    didNotComeBack: 'the device did not come back',
     updateTitle: 'Update device',
     updateBody: (name: string, version: string | undefined) =>
       version === undefined
@@ -153,7 +149,6 @@ export const en = {
    */
   terminal: {
     title: 'Terminal',
-    back: 'Devices',
     connecting: 'Connecting',
     connected: 'Connected',
     disconnected: 'Disconnected',
@@ -171,9 +166,10 @@ export const en = {
    * hosts are what the device reported and are never translated.
    */
   devicePage: {
-    back: 'Devices',
     gone: 'This device is no longer here.',
     goneHint: 'It was revoked, or it never reached this gateway.',
+    noAgents: 'No agents detected on this device.',
+    noAgentsHint: 'Install a coding agent on it, and it will show up here by itself.',
     refresh: 'Refresh',
     accountOf: (vendor: string) => `${vendor} account`,
     apiKeyOf: (vendor: string) => `${vendor} API key`,
@@ -183,9 +179,6 @@ export const en = {
     windowHours: (n: number) => `${n}-hour`,
     windowDays: (n: number) => `${n}-day`,
     windowMinutes: (n: number) => `${n}-minute`,
-    percent: (n: number) => `${n}%`,
-    resets: (when: string) => `resets ${when}`,
-    usage: (window: string) => `${window} usage`,
   },
 
   pairing: {
@@ -207,7 +200,6 @@ export const en = {
     connected: (name: string) => `${name} connected`,
     noCurl: 'No curl on the host?',
     manualInstall: 'Manual install',
-    manualTitle: 'Manual install',
     manualSteps: [
       'Install the client: python3 -m pip install --user rc-client',
       'Pair it with this gateway using the code below.',
@@ -235,16 +227,17 @@ export const en = {
     empty: 'No sessions yet.',
     emptyHint: 'Start one from a paired device, or open a terminal session on the machine.',
     noMatches: 'Nothing matches that search.',
+    noMatchesHint: 'Try another word, or clear the search.',
     allDevices: 'All devices',
     allAgents: 'All agents',
     agentFilter: 'Filter by agent',
     deviceFilter: 'Filter by device',
     /**
-     * The filter by status, a menu beside the agent and device filters. Its
-     * options read the dot a row shows: Running is the green one, Waiting both
-     * ambers and Ended the grey and the red. A status that leaves nothing says
-     * so and the way back; beside an agent or device filter it is the pair that
-     * matched nothing, and the words do not blame the status alone.
+     * The filter by status, beside the ones by agent and by device; what each
+     * of its options covers is `components/statusFilter.ts`'s. A status that
+     * leaves nothing says so and the way back; beside an agent or device filter
+     * it is the pair that matched nothing, and the words do not blame the
+     * status alone.
      */
     statusFilter: 'Filter by status',
     allStates: 'All states',
@@ -255,8 +248,10 @@ export const en = {
     statusEmptyHint: 'Choose All states to see every session.',
     noFilterMatches: 'No session matches these filters.',
     filterEmptyHint: 'Clear a filter to see more sessions.',
+    /** The chat sidebar's first line while it holds one agent's sessions alone, and the way back. */
+    onlyAgent: (agent: string) => `Only ${agent}`,
+    showAll: 'Show all',
     archiveGroup: (n: number) => `Archive · ${n}`,
-    archived: 'Archived',
     /**
      * A39: the row action on a session the device drives. It ends the session
      * on the machine and the row lands in the Archive afterwards, so the word
@@ -278,7 +273,6 @@ export const en = {
     closeUnsupported: "This session can't be closed from here. Close it in its terminal.",
     /** A55 and A61: a rename or a Close the device answered `conflict`. */
     busy: 'The session is busy. Try again later.',
-    open: 'Open session',
     /**
      * A55: renaming a session from the row's menu or the chat header. The
      * dialog's buttons are the common words. The two refusals that mean one
@@ -292,101 +286,56 @@ export const en = {
     renameTooLong: (max: number) => `Names can be up to ${max} characters.`,
     renameUnsupported: "This session can't be renamed from here. Rename it in its terminal.",
     /**
-     * A47: what a screen reader hears for the red dot of a session that
-     * stopped working and that nobody on the account has opened since.
+     * A47: what a screen reader hears for the dot of a session that stopped
+     * working and that nobody on the account has opened since.
      */
     unseen: 'not yet opened',
     untitled: 'Untitled session',
-    /**
-     * The dot legend, drawn once above the list (`docs/DESIGN.md` § "A legend,
-     * once, and quiet"). Four entries, not five: the pulsing amber and the
-     * solid amber are one colour to the eye, and "For you" covers both a
-     * question waiting and a finished turn to look at.
-     */
-    legend: 'What the dots mean',
-    legendWorking: 'Working',
-    legendAttention: 'For you',
-    legendOff: 'Not running',
-    legendFailed: 'Error',
   },
 
   newSession: {
-    title: 'New session',
-    continuingOn: (device: string) => `Continuing on ${device}`,
-    pickDevice: 'Pick a device to start on',
-    device: 'Device',
     /** What the device picker has chosen, as its trigger is read: the device and its state. */
     deviceChoice: (name: string, online: boolean) => `${name}, ${online ? 'online' : 'offline'}`,
     agent: 'Agent',
-    agentUnavailable: 'not installed',
-    model: 'Model',
-    effort: 'Effort',
-    permissions: 'Permissions',
-    speed: 'Speed',
-    workingDirectory: 'Working directory',
-    browse: 'Browse…',
+    workingDirectory: 'Folder',
     dirExists: 'exists',
     dirMissing: 'not found',
     dirChecking: 'checking…',
-    recent: 'Recent',
-    git: 'Git',
-    gitClean: 'clean',
-    gitDirty: 'uncommitted changes',
-    gitAhead: (n: number) => `${n} ahead`,
-    gitBehind: (n: number) => `${n} behind`,
-    notARepo: 'Not a git repository',
-    isolateWorktree: 'Isolate in worktree',
-    start: 'Start session',
-    starting: 'Starting…',
-    startFailed: 'Could not start the session.',
-    noDevices: 'No device is online.',
-    browseTitle: 'Choose a directory',
+    browseTitle: 'Choose a folder',
     browseUp: 'Up one level',
-    browseUse: 'Use this directory',
-    browseEmpty: 'No subdirectories.',
+    browseUse: 'Use this folder',
+    browseEmpty: 'No folders in here',
+    browseHome: 'Open home folder',
+    browseForbidden: (folder: string) =>
+      `SideCode is not allowed to read “${folder}”. Allow it on the computer, then try again.`,
+    browseMissing: (folder: string) => `“${folder}” is no longer there.`,
     /** A37: the picker makes one folder where the session will work. */
     newFolder: 'New folder',
     newFolderName: 'Folder name',
     newFolderCreate: 'Create',
     newFolderExists: 'A folder with that name already exists.',
+    newFolderForbidden: 'SideCode is not allowed to make a folder here.',
   },
 
   chat: {
     newSession: 'New session',
     searchPlaceholder: 'Search',
-    sidebarFooter: (devices: number, waiting: number) =>
-      `${devices} ${devices === 1 ? 'device' : 'devices'} · ${waiting} waiting`,
     /** The sidebar's own toggle, the same button open and folded to its rail. */
     closeSidebar: 'Close sidebar',
     openSidebar: 'Open sidebar',
     /** The folded toggle's name and tooltip while sessions wait, the count its dot stands for. */
     openSidebarWaiting: (waiting: number) => `Open sidebar, ${waiting} waiting`,
-    todos: (done: number, total: number) => `Todos ${done}/${total}`,
-    todosTitle: 'Todos',
-    stop: 'Stop',
-    stopping: 'Stopping…',
-    takeOver: 'Take over',
     backToLatest: 'Back to latest',
     /** Its accessible name while it counts what arrived: "Back to latest, 2 new". */
     backToLatestCount: (count: string) => `Back to latest, ${count}`,
     newUpdates: (n: number) => `${n} new`,
     loadingHistory: 'Loading earlier messages…',
     historyStart: 'Start of the conversation',
-    thoughtFor: (s: string) => `Thought for ${s}`,
-    thinking: 'Thinking…',
     openFullOutput: 'Open full output',
     /** A folded output box's way open, with how many lines the whole output has. */
     showMoreLines: (n: number) => `Show more (${n} lines)`,
-    outputTruncated: 'output truncated',
-    inputTruncated: 'input truncated',
     input: 'Input',
-    output: 'Output',
-    patchTruncated: 'patch truncated',
-    subtasks: (n: number) => `${n} ${n === 1 ? 'step' : 'steps'}`,
     attachments: (n: number) => `${n} ${n === 1 ? 'attachment' : 'attachments'}`,
-    running: 'running',
-    failed: 'failed',
-    cancelled: 'cancelled',
     /** The caption above a message nobody here sent: typed at the keyboard, or
      * put into the conversation by another agent (A30). */
     fromTerminal: 'terminal',
@@ -396,16 +345,7 @@ export const en = {
     sending: 'Sending…',
     steering: 'the agent will read it at its next step',
     deliveryAbsorbed: 'will be re-sent',
-    attachHintChannel: 'Start claude through the SideCode shim to control it from here',
-    attachHintDaemon: 'Run rc-client codex setup on the device to attach its Codex sessions',
-    attachHintExtension: 'Run rc-client pi setup on the device to attach its pi sessions',
-    attachHintLeader:
-      'Run rc-client grok setup on the device, then restart Grok to attach its sessions',
-    attachHintRestart:
-      'This terminal session was started without the attachment; restart it to control it from here',
     queuedRemove: 'Remove from queue',
-    approvalNeeded: 'Needs your approval',
-    planReady: 'Plan ready',
     /** A54: the device's plan options are English; these name the ones the app knows. */
     planOptions: {
       plan_accept_edits: 'Yes, auto-accept edits',
@@ -420,21 +360,16 @@ export const en = {
     planFeedbackPlaceholder: 'Tell Claude what to change',
     planFeedbackSend: 'Send feedback',
     planFeedbackCancel: 'Cancel',
-    approvalResolved: (by: string, label: string) => `${label} · decided by ${by}`,
-    approvalElsewhere: 'Answered in the terminal',
-    approvalExpired: 'This request expired.',
     questionResolved: 'Answered',
-    /** A20: the question was answered in the CLI's own dialog, not from here. */
-    questionAnsweredInTerminal: 'Answered in the terminal',
-    questionExpired: 'This question expired.',
     submitAnswer: 'Submit',
     freeTextPlaceholder: 'Type your answer…',
-    secretPlaceholder: 'Value is not stored or logged',
-    sessionErrored: 'The session reported an error.',
+    secretPlaceholder: 'Not shown again once sent',
     emptyTimeline: 'No messages yet. Say something to get started.',
     turnInterrupted: 'Turn interrupted',
     turnFailed: 'Turn failed',
     copyCode: 'Copy code',
+    copyReply: 'Copy reply',
+    copyMessage: 'Copy message',
 
     /**
      * A35 — a session the usage limit stopped, and the resume the device holds
@@ -466,13 +401,10 @@ export const en = {
     turnLimitResets: (when: string) => `Ended at the usage limit · resets ${when}`,
 
     /**
-     * A62 — the task board: the chip in the conversation header, with the count
-     * of what is open, and the panel it opens. The items are the gateway's,
-     * drawn as plain text and never translated.
+     * A62 — the task board, in the panel the conversation's header opens. The
+     * items are the gateway's, drawn as plain text and never translated.
      */
     board: {
-      chip: 'Tasks',
-      chipCount: (open: number) => `Tasks ${open}`,
       title: 'Task board',
       doing: 'Doing',
       todo: 'To do',
@@ -498,6 +430,278 @@ export const en = {
     },
   },
 
+  /** A session row: its second line and the marks around it. */
+  list: {
+    needsApproval: 'Needs your OK',
+    needsInput: 'Needs your answer',
+    failed: "Didn't finish",
+    working: 'Working',
+    workingFor: (t: string) => `Working · ${t}`,
+    starting: 'Starting up',
+    thinking: 'Thinking',
+    writing: 'Writing its reply',
+    resumesAt: (when: string) => `Out of quota, back at ${when}`,
+    /** The same where the vendor named no time and the device worked one out. */
+    resumesAbout: (when: string) => `Out of quota, back about ${when}`,
+    outOfQuota: 'Out of quota',
+    quotaBack: (when: string) => `Out of quota until ${when}`,
+    inTerminal: 'Open in its terminal',
+    offline: 'offline',
+    yesterday: 'Yesterday',
+  },
+
+  /** What an account has left of its vendor's usage windows. */
+  quota: {
+    open: "What's left",
+    title: "What's left",
+    left: (n: number) => `${n}% left`,
+    resets: (when: string) => `back in ${when}`,
+    readAt: (ago: string) => `Read ${ago}`,
+    none: 'No usage limits to show for this computer.',
+    failed: 'Could not read the usage limits just now.',
+    reading: 'Reading…',
+    apiKey: 'API key',
+  },
+
+  /** What an agent did, as one short line; {a} and {b} are drawn heavier. */
+  steps: {
+    done: {
+      shell: { one: 'Ran {a}', two: 'Ran {a} and 1 more', many: 'Ran {a} and {more} more commands' },
+      read: { one: 'Read {a}', two: 'Read {a} and {b}', many: 'Read {a} and {more} more files' },
+      edit: { one: 'Edited {a}', two: 'Edited {a} and {b}', many: 'Edited {a} and {more} more files' },
+      write: { one: 'Wrote {a}', two: 'Wrote {a} and {b}', many: 'Wrote {a} and {more} more files' },
+      search: { one: 'Searched for {a}', two: 'Searched for {a} and {b}', many: 'Searched for {a} and {more} more' },
+      web: { one: 'Looked up {a}', two: 'Looked up {a} and {b}', many: 'Looked up {a} and {more} more pages' },
+      tool: { one: 'Used {a}', two: 'Used {a} and {b}', many: 'Used {a} and {more} more tools' },
+      subagent: { one: 'Delegated {a}', two: 'Delegated {a} and {b}', many: 'Delegated {a} and {more} more tasks' },
+      todo: { one: 'Updated its to-dos', two: 'Updated its to-dos', many: 'Updated its to-dos' },
+    },
+    again: (n: number) => `${n} times`,
+    now: {
+      shell: (x: string) => `Running ${x}`,
+      read: (x: string) => `Reading ${x}`,
+      edit: (x: string) => `Editing ${x}`,
+      write: (x: string) => `Writing ${x}`,
+      search: (x: string) => `Searching for ${x}`,
+      web: (x: string) => `Looking up ${x}`,
+      tool: (x: string) => `Using ${x}`,
+      subagent: (x: string) => `Delegating ${x}`,
+      todo: () => 'Updating its to-dos',
+    },
+    /** The first of several files, and how many more there are: "Reading a.py and 2 more". */
+    andMore: (first: string, more: number) => `${first} and ${more} more`,
+    /**
+     * What stands before the agent's own words for the step it is on. They begin
+     * with a verb, and where that cannot say that it is still being done, this does.
+     */
+    beforeDescription: (_words: string): string => '',
+    thought: 'Thought for a moment',
+    thoughtFor: (t: string) => `Thought for ${t}`,
+    parts: (n: number) => `${n} parts`,
+    failed: 'failed',
+    someFailed: (n: number) => `${n} failed`,
+    cancelled: 'cancelled',
+    nested: (n: number) => (n === 1 ? '1 step' : `${n} steps`),
+    earlier: (n: number) => `${n} earlier steps`,
+    output: 'Output',
+    noOutput: 'No output',
+    openAll: 'Show everything',
+    /** The files of a long change that are not drawn yet, two or more. */
+    moreFiles: (n: number) => `${n} more files`,
+    /** What becomes of a file itself, in small letters behind its name over the change to it. */
+    fate: { new: 'New', deleted: 'Deleted' },
+    movedTo: 'Moved to {a}',
+    copied: 'Copied',
+    copy: 'Copy',
+    /** The line at the end of a conversation. */
+    starting: (agent: string) => `Starting ${agent}`,
+    thinking: 'Thinking',
+    writing: 'Writing',
+    needsApproval: 'Waiting for your OK',
+    needsInput: 'Waiting for your answer',
+    offline: (device: string) => `${device} is offline`,
+    inTerminal: 'In use in its terminal',
+    stopped: 'Stopped',
+    detailSimple: 'Simple merges steps into short lines.',
+    detailDetailed: 'Detailed gives each step its own line and adds messages from other agents.',
+  },
+
+  /** The agents a session's agent put to work (A76). */
+  subagents: {
+    working: (n: number) => `${n} working`,
+    noneWorking: 'None working',
+    unnamed: 'Sub-agent',
+    /** In a list's row: alone, or before what the session itself is doing. */
+    atWork: (n: number) => `${n} ${n === 1 ? 'sub-agent' : 'sub-agents'} working`,
+    count: (n: number) => `${n} ${n === 1 ? 'sub-agent' : 'sub-agents'}`,
+    states: { working: 'Working', idle: 'Idle', done: 'Done', failed: 'Failed', stopped: 'Stopped' },
+  },
+
+  /** A file of the computer an agent names, shown here (A77). */
+  files: {
+    show: 'Preview',
+    view: 'How the file is shown',
+    formatted: 'Formatted',
+    source: 'Source',
+    actualSize: 'Actual size',
+    wholePicture: 'Whole image',
+    empty: 'This file is empty.',
+    missing:
+      "Couldn't find this file on the computer. It may have been moved or deleted, or the path is too short to tell which file it is.",
+    denied: "The computer isn't allowed to read this file.",
+    otherKind: "Files of this kind can't be shown here.",
+    notShown:
+      "This computer doesn't show its files here. It may need a SideCode update, or showing files is turned off on it.",
+    offline: 'The computer is offline.',
+    failed: "Couldn't read this file.",
+    again: 'Try again',
+  },
+
+  /** The capsules over the conversation. */
+  bar: {
+    todos: 'To-dos',
+    board: 'Board',
+    subagents: 'Sub-agents',
+    more: 'More',
+    usage: 'Tokens used',
+    context: 'Context',
+    details: 'About this session',
+    device: 'Computer',
+    folder: 'Folder',
+    branch: 'Branch',
+    copyPath: 'Copy path',
+    rename: 'Rename',
+    close: 'Close session',
+    everyStep: 'Show every step',
+    assistant: 'Voice assistant',
+    state: { working: 'Working', waiting: 'Waiting for you', failed: "Didn't finish" },
+  },
+
+  /** The composer's field and buttons. */
+  compose: {
+    ask: (agent: string) => `Ask ${agent} to do something`,
+    steer: 'Keep going, it reads this after the current step',
+    queue: 'Keep going, this is sent when the turn ends',
+    afterApproval: 'Keep going, it reads this after your decision',
+    answer: 'Type your answer',
+    terminal: 'In use in its terminal',
+    offline: 'This computer is offline',
+    takeOver: 'Take over',
+    /** Over the field of a session its terminal holds: how to have one that takes messages from both. */
+    startAgain: (agent: string, how: string) => `Start ${agent} again ${how} to write both there and here.`,
+    setUpAndStart: (command: string, device: string, agent: string, how: string) =>
+      `Run ${command} on ${device} and start ${agent} again ${how} to write both there and here.`,
+    /** What the agent's next start needs for the device to join it, by how the device does (`attach`). */
+    startHow: {
+      channel: 'in a new terminal',
+      daemon: 'without command-line options',
+      extension: 'in the terminal',
+      leader: 'without a sandbox',
+    },
+    adminFirst: (hint: string) =>
+      `${hint} On a Team or Enterprise plan, an admin has to turn on channels first.`,
+    send: 'Send',
+    sendAnswer: 'Answer',
+    stop: 'Stop',
+    stopping: 'Stopping',
+    more: 'Other ways to send',
+    now: 'Interrupt and send now',
+    dictate: 'Dictate',
+    attach: 'Add files',
+    /** On a file that is still being read from the disk, and on the round button that waits for it. */
+    reading: 'Reading…',
+    readingFiles: 'Reading the files…',
+  },
+
+  /** The approval card. */
+  approvals: {
+    wants: {
+      shell: (who: string) => `${who} wants to run`,
+      edit: (who: string) => `${who} wants to edit`,
+      write: (who: string) => `${who} wants to create`,
+      read: (who: string) => `${who} wants to read`,
+      search: (who: string) => `${who} wants to search`,
+      web: (who: string) => `${who} wants to open`,
+      tool: (who: string) => `${who} wants to use`,
+      subagent: (who: string) => `${who} wants to delegate`,
+      todo: (who: string) => `${who} wants to update its to-dos`,
+      access: (who: string) => `${who} asks for more access`,
+    },
+    runThis: (who: string) => `${who} wants to run this command`,
+    /** What makes a command or a change more than it looks. */
+    notes: {
+      noSandbox: 'Runs outside the sandbox',
+      alsoWrites: 'Also asks to write anywhere in {a} for the rest of the session',
+      everyMatch: 'Changes every match in the file',
+      inBackground: 'Keeps running in the background',
+    },
+    /** The access Codex asks for: lines of its card, and what "You allowed" goes on with. */
+    access: {
+      network: 'use the network',
+      read: (place: string) => `read ${place}`,
+      write: (place: string) => `write to ${place}`,
+      deny: (place: string) => `keep away from ${place}`,
+      everyFile: 'every file on the computer',
+      project: 'the project',
+      inProject: (path: string) => `${path} in the project`,
+      /** All that is said of it afterwards where it has parts there are no words for. */
+      more: 'more access',
+    },
+    allowed: 'You allowed',
+    refused: 'You refused',
+    answered: 'You answered',
+    byTerminal: 'Answered in the terminal',
+    byPolicy: 'Answered by a rule',
+    expired: 'No longer needed',
+    asks: (who: string) => `${who} asks`,
+    plan: (who: string) => `${who} has a plan`,
+    /** The computer sent part of what is asked for, or of what a step changed. The way to the rest follows. */
+    cut: 'Cut short, so not all of it is shown',
+    details: 'Details',
+    /** What was asked for, behind how it ended: "You refused · edit tokens.py". */
+    asked: {
+      shell: 'run {a}',
+      edit: 'edit {a}',
+      write: 'create {a}',
+      read: 'read {a}',
+      search: 'search {a}',
+      web: 'open {a}',
+      tool: 'use {a}',
+      subagent: 'delegate {a}',
+      todo: 'update its to-dos',
+      access: '{a}',
+    },
+    /** Between the options an answer picked, and the parts of the access asked for. */
+    separator: ', ',
+    questions: (n: number) => `${n} questions`,
+    /** How many files a change is to, two or more: "3 files · +4 −3". */
+    files: (n: number) => `${n} files`,
+  },
+
+  /** A new session. */
+  start: {
+    title: 'Who takes this one?',
+    lead: 'Starting on {a} in {b}',
+    placeholder: 'Say what you want done',
+    begin: 'Start',
+    beginning: 'Starting…',
+    branch: (name: string) => `on ${name}`,
+    uncommitted: 'uncommitted changes',
+    noRepo: 'not a git repository',
+    worktree: 'In a worktree of its own',
+    notInstalled: 'not installed here',
+    chooseFolder: 'Choose another folder…',
+    chooseDevice: 'Choose a computer',
+    noDevice: 'No computer is online',
+    missing: 'This folder does not exist',
+    failed: 'Could not start the session.',
+    /** The computer never answered, so the session may or may not have been made. */
+    unsure: 'No answer from the computer. The session may already be in the list.',
+    /** Over a first message that went into a session's field instead of to its agent. */
+    notSent: 'The computer did not confirm in time, so this has not been sent yet.',
+    recent: 'Recent folders',
+  },
+
   /**
    * The account button at the foot of the chat sidebar and in the top bar, and
    * the menu it opens. Its other words are the ones Settings already uses:
@@ -512,46 +716,20 @@ export const en = {
 
   status: {
     working: (agent: string) => `${agent} is working`,
-    workingQueued: (agent: string) => `${agent} is working · your message will be queued`,
-    workingSteer: (agent: string) => `${agent} is working · your message will steer the turn`,
-    needsApproval: 'Needs your approval',
-    needsInput: 'Waiting for your answer',
-    terminalControlled: 'Controlled by the terminal',
-    terminalBusy: 'a turn is running there',
-    /** Added to the line above only where the agent can be taken over. */
-    takeOverToSend: 'take over to send',
-    starting: 'Starting the agent…',
-    stopped: 'Stopped',
-    errored: 'Errored',
-    idle: 'Idle',
     offline: 'Device offline',
   },
 
   composer: {
-    placeholder: 'Message the agent…',
-    placeholderQueued: 'Message will be queued…',
-    placeholderSteer: 'Message will steer the turn…',
-    placeholderTerminal: 'Controlled by the terminal',
-    placeholderOffline: 'Device is offline',
-    send: 'Send',
-    queue: 'Queue',
-    /** A20: what Send becomes while the timeline holds a pending question. */
-    answer: 'Answer',
-    placeholderAnswer: 'Type your answer…',
-    interruptAndSend: 'Interrupt & send',
-    sendOptions: 'Send options',
-    attach: 'Attach files',
     attachTooMany: (max: number) => `At most ${max} attachments.`,
     attachTooLarge: (name: string, max: string) => `${name} is larger than ${max}.`,
     attachFailed: (name: string) => `Could not read ${name}.`,
     textTooLong: 'Message is too long (64 KiB limit).',
     deliveryUnconfirmed: 'Delivery unconfirmed',
     deliveryUnconfirmedBody: 'The gateway did not confirm your last message.',
-    micStart: 'Start voice input',
     model: 'Model',
     permissionMode: 'Permission mode',
     effort: 'Effort',
-    /** A21: the one chip that carries the model, the effort and the tier. */
+    /** A21: the one word of the composer that carries the model, the effort and the tier. */
     modelCard: 'Model and effort',
     /** A21: "Speed, Fast" / "Speed, Standard" on the tier toggle. */
     speed: (tier: string) => `Speed, ${tier}`,
@@ -559,7 +737,7 @@ export const en = {
     /** A17: what a terminal chose, shown where its picker would be. */
     setInTerminal: (name: string, value: string) => `${name} · ${value} · set in the terminal`,
     sendFailed: 'Could not send the message.',
-    /** A43: the first chip of the control row (A44), and the list it opens. */
+    /** A43: the word before the pickers while messages wait, and the list it opens. */
     upNext: 'Up next',
     upNextCount: (n: number) => `Up next · ${n}`,
     /** A43: the strip over the field while it holds a queued message. */
@@ -590,7 +768,7 @@ export const en = {
     denied: 'Microphone permission was denied.',
     unsupported: 'This browser cannot capture audio.',
     failed: 'Transcription failed.',
-    /** A29: the one word the status line reads while the model is working. */
+    /** A29: over the field, and the name of the button that waits, while the model is working. */
     polishing: 'Polishing…',
     polished: 'Polished',
     undo: 'Undo',
@@ -769,8 +947,6 @@ export const en = {
     language: 'Language',
     languageNote: "The app's own words only; what the agent wrote stays as written.",
     timelineDetail: 'Detail',
-    timelineDetailNote:
-      'Simple shows only what is written to you. Detailed adds thinking, tool calls and the task list.',
     /**
      * A62: the account's task board, and the sheet that says what it sends
      * before it is turned on. One wording for every gateway; 7 and 30 days are
@@ -808,7 +984,6 @@ export const en = {
   connection: {
     reconnecting: 'Reconnecting…',
     offline: 'Connection lost. Reconnecting…',
-    restored: 'Reconnected',
   },
 
   /**
@@ -835,6 +1010,8 @@ export const en = {
     notFound: 'Not found.',
     sessionMissing: 'This session is no longer available.',
     deviceOffline: 'That device is offline.',
+    /** The app itself has no connection, so what was asked for never left. */
+    disconnected: 'No connection right now. Try again once it is back.',
     /** The conversation could not be read from its device and no more precise reason is known. */
     historyFailed: 'Could not load this conversation.',
     conflictTerminal: 'This session is controlled by the terminal. Take over first.',
@@ -844,17 +1021,12 @@ export const en = {
   },
 
   a11y: {
-    statusDot: (state: string) => `Status: ${state}`,
     /**
      * The name of a control that shows what is chosen: what it is, then the
      * choice, as "Model, Opus 4.6" or "Device, mac-studio-office, online".
      */
     choice: (name: string, value: string) => `${name}, ${value}`,
     openMenu: 'Open menu',
-    closeDialog: 'Close dialog',
-    toolRow: 'Tool call',
-    expandRow: 'Expand row',
-    collapseRow: 'Collapse row',
   },
 
   /** Word lists the helpers below read. Unknown ids fall back to the id itself. */
@@ -869,31 +1041,59 @@ export const en = {
       stopped: 'stopped',
       readonly: 'terminal',
     } as Record<string, string>,
-    /**
-     * The tooltip on a session dot. It names the tone `dotTone` picked, while
-     * the dot's accessibility label stays the raw state. The table is in
-     * `docs/DESIGN.md`.
-     */
-    dotTone: {
-      working: 'Working',
-      waiting: 'Waiting for you',
-      live: 'Done',
-      off: 'Not running',
-      failed: 'Error',
-    } as Record<string, string>,
     /** The two timeline detail levels, in the order Settings offers them. */
     timelineDetail: { simple: 'Simple', detailed: 'Detailed' } as Record<TimelineDetail, string>,
     /** A24: what an account is and whether it may sign in. */
     role: { admin: 'Admin', member: 'Member' } as Record<string, string>,
     userState: { active: 'Active', disabled: 'Disabled' } as Record<string, string>,
     /**
-     * Where a session came from, which is what its row says beside the dot.
-     * One word for both apps: which of them pressed New session is nobody's
-     * business afterwards.
+     * What a device names itself, by the English it sends: its approval buttons,
+     * its permission modes, its efforts and speeds. `optionLabel` reads them.
      */
-    origin: { terminal: 'Terminal', remote: 'Remote launch' } as Record<string, string>,
-    /** Who settled an approval (`decision.by`), in the words `chat.approvalResolved` reads. */
-    decider: { remote: 'remote', terminal: 'terminal', policy: 'policy' } as Record<string, string>,
+    option: {
+      Allow: 'Allow',
+      Approve: 'Approve',
+      'Allow once': 'Allow once',
+      Yes: 'Yes',
+      'Allow for this session': 'Allow for this session',
+      'Approve for this session': 'Approve for this session',
+      'Grant for this session': 'Grant for this session',
+      'Always allow commands like this': 'Always allow commands like this',
+      'Always allow': 'Always allow',
+      'Allow always': 'Allow always',
+      'Grant for this turn': 'Grant for this turn',
+      Deny: 'Deny',
+      Decline: 'Decline',
+      Reject: 'Reject',
+      'Reject once': 'Reject once',
+      'Reject always': 'Reject always',
+      'Always reject': 'Always reject',
+      No: 'No',
+      'Stop the turn': 'Stop the turn',
+      'Ask before edits': 'Ask before edits',
+      'Auto-accept edits': 'Auto-accept edits',
+      'Accept edits': 'Accept edits',
+      'Plan mode': 'Plan mode',
+      Plan: 'Plan',
+      'Bypass permissions': 'Bypass permissions',
+      'Ask for everything': 'Ask for everything',
+      'Ask when needed': 'Ask when needed',
+      'Never ask': 'Never ask',
+      'Auto mode': 'Auto mode',
+      Auto: 'Auto',
+      'Deny unless allowed': 'Deny unless allowed',
+      Default: 'Default',
+      Off: 'Off',
+      Minimal: 'Minimal',
+      Low: 'Low',
+      Medium: 'Medium',
+      High: 'High',
+      'Extra high': 'Extra high',
+      Extra: 'Extra',
+      Max: 'Max',
+      Ultra: 'Ultra',
+      Fast: 'Fast',
+    } as Record<string, string>,
   },
 
   /** Relative times and durations. Numbers stay; only the words move. */
@@ -917,6 +1117,8 @@ export const en = {
     hoursMinutes: (h: number, m: number) => `${h}h ${m}m`,
     /** A day and a time of day together: "Sep 18, 3:50 PM". */
     dateTime: (date: string, time: string) => `${date}, ${time}`,
+    /** One sentence after another: Chinese sets no space between the two. */
+    twoSentences: (first: string, second: string) => `${first} ${second}`,
   },
 };
 
@@ -995,10 +1197,6 @@ export function stateLabel(state: string): string {
   return strings.labels.state[state] ?? state;
 }
 
-export function dotToneLabel(tone: string): string {
-  return strings.labels.dotTone[tone] ?? tone;
-}
-
 export function timelineDetailLabel(detail: TimelineDetail): string {
   return strings.labels.timelineDetail[detail];
 }
@@ -1011,20 +1209,6 @@ export function roleLabel(role: string): string {
 /** A24: "Active" or "Disabled". */
 export function userStateLabel(state: string): string {
   return strings.labels.userState[state] ?? state;
-}
-
-/**
- * Row label for a session: where it came from, never what it is doing
- * (`docs/DESIGN.md` § "The session row says where it came from"). The state is
- * the dot's colour alone, so a row never says the same thing twice.
- */
-export function sessionOriginLabel(session: { origin: string }): string {
-  return strings.labels.origin[session.origin] ?? session.origin;
-}
-
-/** Who settled an approval, and the id itself for one this app is too old for. */
-export function deciderLabel(by: string): string {
-  return strings.labels.decider[by] ?? by;
 }
 
 /**

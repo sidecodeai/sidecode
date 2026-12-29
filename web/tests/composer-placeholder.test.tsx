@@ -1,23 +1,23 @@
 /**
  * The empty field grows to show its whole placeholder, the way it grows for
- * words (`src/features/chat/fieldFit.ts`). On a 390 px phone "Message will be
- * queued…" wraps beside the controls, and the field used to keep the height it
- * had measured for an earlier, shorter placeholder, cutting the hint to its
+ * words (`src/features/chat/fieldFit.ts`). On a phone "Keep going, this is sent
+ * when the turn ends" can take two lines, and the field used to keep the height
+ * it had measured for an earlier, shorter placeholder, cutting the hint to its
  * first line.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Composer } from '../src/features/chat/Composer';
+import { FIELD_LINE_PX } from '../src/features/chat/fieldFit';
 import { strings } from '../src/strings';
 import { claudeAgent } from '../mock/fixtures';
 import type { Session, SessionState } from '../src/protocol/types';
+import { composerField } from './composerField';
 
 // jsdom has no layout. A textarea's words wrap here at its inline width, 7.5 px
-// a character, on 21 px lines inside 14 px of padding — the composer's field.
+// a character, on the composer's own lines.
 const CHAR_PX = 7.5;
-const LINE_PX = 21;
-const PADDING_PX = 14;
 const original = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'scrollHeight');
 
 beforeAll(() => {
@@ -26,7 +26,7 @@ beforeAll(() => {
     get(this: HTMLTextAreaElement) {
       const width = Number.parseFloat(this.style.width);
       const lines = width > 0 ? Math.max(1, Math.ceil((this.value.length * CHAR_PX) / width)) : 1;
-      return lines * LINE_PX + PADDING_PX;
+      return lines * FIELD_LINE_PX;
     },
   });
 });
@@ -35,8 +35,10 @@ afterAll(() => {
   if (original) Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', original);
 });
 
-const ONE_LINE = '35px';
-const TWO_LINES = '56px';
+const ONE_LINE = `${FIELD_LINE_PX}px`;
+const TWO_LINES = `${2 * FIELD_LINE_PX}px`;
+/** Room for the offline hint on one line, and for the longer ones only on two. */
+const NARROW = '200px';
 
 /** A ResizeObserver the test drives, and animation frames it runs by hand. */
 const observers: ResizeObserverCallback[] = [];
@@ -114,10 +116,12 @@ function setup(initial: { state: SessionState; deviceOnline: boolean }) {
       onSetOption={vi.fn()}
       onRemoveQueued={vi.fn()}
       onTakeover={vi.fn()}
+      stopping={false}
+      onStop={vi.fn()}
     />
   );
   const view = render(element(initial));
-  const field = screen.getByLabelText(strings.composer.placeholder) as HTMLTextAreaElement;
+  const field = composerField();
   return {
     field,
     rerender: (next: typeof initial) => act(() => view.rerender(element(next))),
@@ -129,20 +133,32 @@ describe('the empty field and its placeholder', () => {
     // A first arrival: the device is not known to be online yet, and once it
     // is the running session's hint is the one that wraps at a phone's width.
     const h = setup({ state: 'running', deviceOnline: false });
-    h.field.style.width = '169px';
-    expect(h.field.placeholder).toBe(strings.composer.placeholderOffline);
+    h.field.style.width = NARROW;
+    expect(h.field.placeholder).toBe(strings.compose.offline);
+    expect(h.field.style.height).toBe(ONE_LINE);
 
     h.rerender({ state: 'running', deviceOnline: true });
 
-    expect(h.field.placeholder).toBe(strings.composer.placeholderQueued);
+    expect(h.field.placeholder).toBe(strings.compose.queue);
     expect(h.field.style.height).toBe(TWO_LINES);
+  });
+
+  it('is called what it says at rest, whatever it says at the moment', () => {
+    const h = setup({ state: 'idle', deviceOnline: true });
+    const name = strings.compose.ask('Claude Code');
+    expect(h.field.placeholder).toBe(name);
+    expect(h.field).toHaveAccessibleName(name);
+
+    h.rerender({ state: 'running', deviceOnline: true });
+    expect(h.field.placeholder).toBe(strings.compose.queue);
+    expect(h.field).toHaveAccessibleName(name);
   });
 
   it('fits again when its width changes, on the next frame', () => {
     const h = setup({ state: 'running', deviceOnline: true });
     expect(h.field.style.height).toBe(ONE_LINE);
 
-    h.field.style.width = '169px';
+    h.field.style.width = NARROW;
     resize();
     expect(h.field.style.height).toBe(TWO_LINES);
 
@@ -154,7 +170,7 @@ describe('the empty field and its placeholder', () => {
   it('measures the words once there are some, and the placeholder again when they go', async () => {
     const user = userEvent.setup();
     const h = setup({ state: 'running', deviceOnline: true });
-    h.field.style.width = '169px';
+    h.field.style.width = NARROW;
 
     await user.click(h.field);
     await user.keyboard('hi');
@@ -170,12 +186,14 @@ describe('the empty field and its placeholder', () => {
   });
 
   it('keeps one line for a placeholder that fits', () => {
-    const h = setup({ state: 'idle', deviceOnline: false });
-    h.field.style.width = '169px';
+    const h = setup({ state: 'running', deviceOnline: true });
+    h.field.style.width = NARROW;
+    resize();
+    expect(h.field.style.height).toBe(TWO_LINES);
 
-    h.rerender({ state: 'idle', deviceOnline: true });
+    h.rerender({ state: 'running', deviceOnline: false });
 
-    expect(h.field.placeholder).toBe(strings.composer.placeholder);
+    expect(h.field.placeholder).toBe(strings.compose.offline);
     expect(h.field.style.height).toBe(ONE_LINE);
   });
 });

@@ -4,21 +4,26 @@
  * every width. A wide screen draws the nav and, under it, the caption in a
  * column beside the section on show; a narrow one (the top bar's own
  * breakpoint, 760 px) draws the list of sections at /settings and each section
- * alone, with the way back over it. Inside a section, groups of two-line rows
- * sit on one soft surface each, parted from each other by spacing; nothing
- * parts two rows, and no footnote hangs under a group — what a state has to
- * say is the row's own second line.
+ * alone, with the way back beside its title. Inside a section, groups of
+ * two-line rows sit on one flat card each (`.group-card`, components/ui.css),
+ * parted from each other by spacing; nothing parts two rows, and no footnote
+ * hangs under a group — what a state has to say is the row's own second line.
  */
+
+/* A column for the nav and one for the section, with the space between them. */
+.page:has(> .settings) {
+  --page-w: 912px;
+}
 
 .settings {
   /* The nav column, the section's column and the space between them. The nav
      is 200 px at the app's own text size and widens with larger text, so its
      names stay inside it rather than run into the section. */
-  --settings-nav-w: max(200px, calc(var(--fs-14) * 12));
+  --settings-nav-w: max(200px, 12em);
   --settings-content-max: 680px;
   --settings-gap: var(--sp-8);
-  /* How far under the top bar the nav stays while the section scrolls. */
-  --settings-nav-top: calc(var(--header-h) + var(--sp-6));
+  /* How far from the window's edge the nav stays while the section scrolls: clear of the bar. */
+  --settings-nav-top: calc(var(--chat-top) + var(--sp-3));
   /* One item of the nav, and the space between two. */
   --settings-nav-item-h: 36px;
   --settings-nav-item-gap: 2px;
@@ -50,14 +55,15 @@
 }
 
 .settings-nav-item {
+  --r: 14px;
   display: flex;
   align-items: center;
   gap: 10px;
   height: var(--settings-nav-item-h);
   padding: 0 var(--sp-3);
-  border-radius: var(--r-sm);
-  color: var(--ink-secondary);
+  color: var(--text-verb);
   font-size: var(--fs-14);
+  font-weight: 500;
   white-space: nowrap;
   text-decoration: none;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -65,21 +71,22 @@
 
 .settings-nav-item:hover {
   background: var(--hover);
-  color: var(--ink);
+  color: var(--text-name);
 }
 
+/* As the selected session is in the sidebar, and the current tab in the bar. */
 .settings-nav-item.active {
-  background: var(--hover-selected);
-  color: var(--ink);
-  font-weight: 500;
+  background: var(--fill-selected);
+  color: var(--text-name);
+  font-weight: 600;
 }
 
 .settings-nav-item svg {
   flex: none;
+  color: var(--icon);
 }
 
-/* The footer caption: the versions, in the caption's type and the tertiary
-   ink. */
+/* The footer caption: the versions, in the caption's type. */
 .settings-foot {
   grid-area: side;
   align-self: start;
@@ -92,7 +99,7 @@
   padding: 0 var(--sp-3);
   font-size: var(--fs-12);
   line-height: 1.5;
-  color: var(--ink-tertiary);
+  color: var(--text-verb);
 }
 
 /* The versions break only between their parts, each kept whole. The dot
@@ -144,7 +151,7 @@
   display: contents;
 }
 
-.settings-back {
+.settings-back.disc-btn {
   display: none;
 }
 
@@ -158,31 +165,30 @@
   white-space: nowrap;
 }
 
-/* Who and where: on the canvas at the head of Account, and on a surface of its
-   own, leading to Account, at the head of the narrow list. */
+/* Who and where: on the canvas at the head of Account, flush with the words in
+   the groups under it, and on a card of its own, leading to Account, at the head
+   of the narrow list. */
 .settings-identity {
   display: flex;
   align-items: center;
   gap: var(--sp-4);
   min-width: 0;
-  color: var(--ink);
+  padding: 0 calc(8px + var(--sp-4));
+  color: var(--text-name);
 }
 
 .settings-identity.target {
-  padding: var(--sp-4) var(--sp-5);
+  --r: var(--r-group-row);
+  padding: var(--sp-3) var(--sp-4);
   text-decoration: none;
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease);
 }
 
-.settings-identity.target:hover {
-  background: var(--hover);
-}
-
 /* The top bar's circle at the size a header takes. */
 .settings-identity .avatar {
-  width: 44px;
-  height: 44px;
+  width: calc(1.5em + 20px);
+  height: calc(1.5em + 20px);
   font-size: var(--fs-16);
 }
 
@@ -197,7 +203,7 @@
   overflow: hidden;
   font-size: var(--fs-17);
   font-weight: 600;
-  line-height: 1.35;
+  line-height: calc(24em / 17);
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -210,8 +216,13 @@
   min-width: 0;
   margin-top: 1px;
   font-size: var(--fs-13);
-  line-height: 1.4;
-  color: var(--ink-secondary);
+  line-height: calc(20em / 13);
+  color: var(--text-verb);
+}
+
+/* The host gives way to it: Chinese would break anywhere. */
+.settings-identity-role {
+  flex: none;
 }
 
 /* A host too long for the line loses its middle, never its port. */
@@ -231,17 +242,19 @@
   white-space: pre;
 }
 
+/* Its sides are what a group's caption lines up with (components/ui.css). */
 .settings-row {
+  --r: var(--r-group-row);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-4);
   width: 100%;
   min-height: var(--row-h-setting);
-  padding: var(--sp-3) var(--sp-5);
+  padding: var(--sp-3) var(--sp-4);
   border: none;
   background: transparent;
-  color: var(--ink);
+  color: var(--text-name);
   text-align: left;
   text-decoration: none;
 }
@@ -252,15 +265,18 @@
   transition: background var(--dur-fast) var(--ease);
 }
 
-.settings-row.target:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .settings-row.target:hover,
+  .settings-identity.target:hover {
+    background: var(--hover);
+  }
 }
 
 /* A section's glyph, at the leading edge of its row in the narrow list. */
 .settings-row-icon {
   display: inline-flex;
   flex: none;
-  color: var(--ink-secondary);
+  color: var(--icon);
 }
 
 .settings-row-text {
@@ -274,17 +290,17 @@
 .settings-row-title {
   font-size: var(--fs-15);
   font-weight: 600;
-  line-height: 1.35;
+  line-height: calc(20em / 15);
 }
 
 .settings-row-title.danger {
-  color: var(--danger);
+  color: var(--state-fail-text);
 }
 
 .settings-row-sentence {
   font-size: var(--fs-13);
-  line-height: 1.45;
-  color: var(--ink-secondary);
+  line-height: calc(20em / 13);
+  color: var(--text-verb);
 }
 
 .settings-control {
@@ -295,7 +311,7 @@
 
 .settings-row-chevron {
   flex: none;
-  color: var(--ink-tertiary);
+  color: var(--chevron);
 }
 
 @media (max-width: 760px) {
@@ -339,7 +355,8 @@
   }
 
   /* A section stands alone: the way back to the list and its title take the
-     page heading's place, which stays for assistive technology. */
+     page heading's place and its size; the heading stays for assistive
+     technology. */
   .settings.at-section .settings-head {
     position: absolute;
     width: 1px;
@@ -352,48 +369,40 @@
 
   .settings-section-head {
     display: flex;
-    flex-direction: column;
     align-items: flex-start;
-    gap: var(--sp-1);
+    gap: var(--sp-4);
   }
 
-  .settings-back {
+  /* Level with the middle of the title's first line, whatever the text's size:
+     half that line, less half the disc. */
+  .settings-back.disc-btn {
     display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    height: 32px;
-    margin-left: -6px;
-    padding-right: var(--sp-2);
-    color: var(--ink-secondary);
-    font-size: var(--fs-14);
-    text-decoration: none;
-    transition: color var(--dur-fast) var(--ease);
-  }
-
-  .settings-back:hover {
-    color: var(--ink);
+    margin-top: calc(19em / 14 - 20px);
   }
 
   .settings-section-title {
     position: static;
+    flex: 1;
     width: auto;
+    min-width: 0;
     height: auto;
     margin: 0;
     overflow: visible;
     clip: auto;
     white-space: normal;
-    font-size: var(--fs-22);
+    color: var(--text-name);
+    font-size: var(--fs-28);
     font-weight: 600;
-    letter-spacing: -0.02em;
-    line-height: 1.25;
+    letter-spacing: -0.012em;
+    line-height: calc(38em / 28);
   }
 }
 
 /* A caption narrower than its row, as with large text on a phone, sets the
-   versions one under another with no dot: a centred line has no edge to hide
-   a dot past, so a row that wrapped would start or end a line on one. The query's em is the caption's own type, so the width grows
-   with the text; the row takes well under 23 em of it, which leaves room for a
-   longer version. */
+   versions one under another with no dot: a centred line has no edge to hide a
+   dot past, so a row that wrapped would start or end a line on one. The query's
+   em is the caption's own type, so the width grows with the text; the row takes
+   well under 23 em of it, which leaves room for a longer version. */
 @container settings-foot (max-width: 23em) {
   .settings-versions {
     flex-direction: column;
@@ -406,8 +415,28 @@
 }
 
 @media (max-width: 640px) {
-  .settings-row,
-  .settings-identity.target {
-    padding-inline: var(--sp-4);
+  /* A control wider than a switch shares the title's line, and the sentence has
+     the row's whole width under the two. With large text the control leaves the
+     title its longest word and breaks its own words, or its choices, over lines. */
+  .settings-row:has(.settings-control :is(.segmented, .pill, .btn)) {
+    display: grid;
+    grid-template-columns: minmax(min-content, 1fr) minmax(0, max-content);
+    row-gap: var(--sp-1);
+  }
+
+  .settings-row:has(.settings-control :is(.segmented, .pill, .btn)) > .settings-row-text {
+    display: contents;
+  }
+
+  .settings-row:has(.settings-control :is(.segmented, .pill, .btn)) .settings-row-sentence {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .settings-control > .btn.small,
+  .settings-control .pill {
+    height: auto;
+    min-height: 28px;
+    white-space: normal;
   }
 }

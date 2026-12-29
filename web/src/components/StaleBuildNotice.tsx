@@ -2,6 +2,7 @@ import { reloadPage } from '../lib/reload';
 import { strings } from '../strings';
 import { useSettings } from '../stores/settings';
 import { useStaleBuild } from '../stores/staleBuild';
+import './popover.css';
 import './staleBuildNotice.css';
 
 /**
@@ -16,9 +17,9 @@ export function StaleBuildNotice() {
   useSettings((s) => s.language);
   if (!stale) return null;
   return (
-    <div className="stale-notice" role="alert">
+    <div className="stale-notice popover-panel" role="alert">
       <span>{strings.appUpdate.stale}</span>
-      <button type="button" className="btn small primary" onClick={reloadPage}>
+      <button type="button" className="btn small ink-glass" onClick={reloadPage}>
         {strings.appUpdate.reload}
       </button>
     </div>

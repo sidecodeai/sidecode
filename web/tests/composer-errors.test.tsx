@@ -14,6 +14,7 @@ import { useDrafts } from '../src/stores/drafts';
 import { strings } from '../src/strings';
 import { claudeAgent } from '../mock/fixtures';
 import type { Session } from '../src/protocol/types';
+import { composerField } from './composerField';
 
 const session: Session = {
   session_id: 'ses-1',
@@ -54,6 +55,8 @@ function setup(error: unknown) {
       onSetOption={vi.fn()}
       onRemoveQueued={vi.fn()}
       onTakeover={vi.fn()}
+      stopping={false}
+      onStop={vi.fn()}
     />,
   );
   return { onSend };
@@ -61,9 +64,9 @@ function setup(error: unknown) {
 
 const send = async (text: string): Promise<void> => {
   const user = userEvent.setup();
-  await user.click(screen.getByLabelText(strings.composer.placeholder));
+  await user.click(composerField());
   await user.keyboard(text);
-  await user.click(screen.getByRole('button', { name: strings.composer.send }));
+  await user.click(screen.getByRole('button', { name: strings.compose.send }));
 };
 
 beforeEach(() => {
@@ -107,7 +110,7 @@ describe('the socket mints no sentences of its own', () => {
     socket.start();
 
     await expect(socket.request('session.stop', { session_id: 'ses-1' })).rejects.toMatchObject({
-      code: 'device_offline',
+      code: 'disconnected',
       message: '',
     });
   });

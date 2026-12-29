@@ -6,7 +6,7 @@
  * has no send path. `docs/DESIGN.md` § "Dictation keeps going when you leave".
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { claudeAgent } from '../mock/fixtures';
 import { Composer } from '../src/features/chat/Composer';
 import { DictationRowLabel } from '../src/features/voice/DictationRowLabel';
@@ -17,6 +17,7 @@ import { strings } from '../src/strings';
 import { useDictationJobs, type PolishPlan } from '../src/stores/dictationJobs';
 import { useDrafts } from '../src/stores/drafts';
 import type { Session } from '../src/protocol/types';
+import { composerField } from './composerField';
 
 const KEY = 'dev-1/ses-1';
 const plan: PolishPlan = { model: 'managed', strength: 'moderate', context: [] };
@@ -126,6 +127,12 @@ const reply = (status: number, body: unknown): Response =>
 
 const draft = (): string => useDrafts.getState().drafts[KEY]?.text ?? '';
 const job = () => useDictationJobs.getState().jobs[KEY];
+
+/** A dictation begun after "after lunch", as its composer hands it to the store. */
+const handOver = (mode: DictationMode) =>
+  useDictationJobs
+    .getState()
+    .handoff(KEY, { base: 'after lunch', applied: 'after lunch', plan: null, mode, editTs: null });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -390,17 +397,6 @@ describe('a batch dictation handed over', () => {
  * it always has.
  */
 describe('typing while a transcript is on its way', () => {
-  const handOver = (mode: DictationMode) =>
-    useDictationJobs
-      .getState()
-      .handoff(KEY, {
-        base: 'after lunch',
-        applied: 'after lunch',
-        plan: null,
-        mode,
-        editTs: null,
-      });
-
   it("gives a batch job's slot back to the person, and still appends the transcript", () => {
     useDrafts.getState().setText(KEY, 'after lunch');
     const sink = handOver('batch');
@@ -439,6 +435,58 @@ describe('typing while a transcript is on its way', () => {
   });
 });
 
+/** Cancel, once a dictation is the store's: nobody waits for its words any longer. */
+describe('giving up a transcript that is on its way', () => {
+  const giveUp = () => act(() => useDictationJobs.getState().abandon(KEY));
+
+  it('drops its run, and a transcript that comes all the same writes nothing', async () => {
+    const { result, sockets, unmount } = composerThatLeaves({ handsOver: true, plan });
+    act(() => result.current.start('live'));
+    await settle();
+    act(() => sockets[0]!.deliver({ type: 'stt.partial', text: 'run the suite' }));
+    unmount();
+    await settle();
+
+    giveUp();
+    expect(sockets[0]!.toldToDrop).toBe(true);
+    expect(job()).toBeUndefined();
+
+    act(() => sockets[0]!.deliver({ type: 'stt.final', text: 'run the suite on CI' }));
+    await settle(30_000);
+    expect(draft()).toBe('after lunch');
+    expect(polishCalls).toHaveLength(0);
+    expect(job()).toBeUndefined();
+  });
+
+  it('gives up words that came and wait for an input method as well', () => {
+    const { open, leave } = useDictationJobs.getState();
+    let compositionEnds = (): void => undefined;
+    open(KEY, (land) => {
+      compositionEnds = land;
+    });
+    useDrafts.getState().setText(KEY, 'after lunch');
+    const sink = handOver('batch');
+    act(() => sink('the transcript', true));
+    expect(job()?.phase).toBe('finishing');
+
+    giveUp();
+    act(() => compositionEnds());
+    leave(KEY);
+    expect(draft()).toBe('after lunch');
+    expect(job()).toBeUndefined();
+  });
+
+  it('touches nothing once they are in the draft', () => {
+    useDrafts.getState().setText(KEY, 'after lunch');
+    const sink = handOver('batch');
+    act(() => sink('held words', true, true, { message: strings.voice.failed }));
+
+    giveUp();
+    expect(draft()).toBe('after lunch held words');
+    expect(job()).toMatchObject({ phase: 'interrupted', notice: { message: strings.voice.failed } });
+  });
+});
+
 describe('sign-out while a handed-over dictation is finishing', () => {
   it('closes its sockets and lets a late transcript write nothing', async () => {
     const { result, sockets, unmount } = composerThatLeaves({ handsOver: true, plan });
@@ -473,21 +521,7 @@ describe('a polish answer that arrives after its composer is gone', () => {
 
   it('never overwrites text typed since, and lands through the store', async () => {
     useDrafts.getState().setText(KEY, 'hello um world');
-    const view = render(
-      <Composer
-        session={session}
-        agent={claudeAgent}
-        deviceOnline
-        queue={[]}
-        sttEnabled
-        question={null}
-        onSend={vi.fn()}
-        onAnswer={vi.fn()}
-        onSetOption={vi.fn()}
-        onRemoveQueued={vi.fn()}
-        onTakeover={vi.fn()}
-      />,
-    );
+    const view = render(composer());
     act(() => useDictationJobs.getState().polish(KEY, span, plan, 'live'));
     view.unmount();
 
@@ -564,28 +598,49 @@ describe('reopening the session', () => {
     act(() =>
       useDictationJobs.getState().polish(KEY, { base: 'hello', dictated: 'um world' }, plan, 'live'),
     );
-    render(
-      <Composer
-        session={session}
-        agent={claudeAgent}
-        deviceOnline
-        queue={[]}
-        sttEnabled
-        question={null}
-        onSend={vi.fn()}
-        onAnswer={vi.fn()}
-        onSetOption={vi.fn()}
-        onRemoveQueued={vi.fn()}
-        onTakeover={vi.fn()}
-      />,
-    );
+    render(composer());
     expect(screen.getByText(strings.voice.polishing)).toBeInTheDocument();
 
     await act(async () => polishCalls[0]!.answer('World.'));
     expect(screen.getByText(strings.voice.polished)).toBeInTheDocument();
-    expect(screen.getByLabelText(strings.composer.placeholder)).toHaveValue('hello World.');
+    expect(composerField()).toHaveValue('hello World.');
+  });
+
+  it('offers Cancel for words still on their way, which gives the button back', () => {
+    useDrafts.getState().setText(KEY, 'after lunch');
+    const sink = handOver('live');
+    render(composer());
+    const button = (name: string) => screen.queryByRole('button', { name });
+    expect(button(strings.voice.finishing)).not.toBeNull();
+    expect(button(strings.compose.dictate)).toBeNull();
+
+    fireEvent.click(button(strings.a11y.choice(strings.common.cancel, strings.compose.dictate))!);
+    expect(button(strings.voice.finishing)).toBeNull();
+    expect(button(strings.compose.send)).toBeEnabled();
+    expect(button(strings.compose.dictate)).toBeEnabled();
+
+    act(() => sink('the transcript', true));
+    expect(composerField()).toHaveValue('after lunch');
   });
 });
+
+const composer = () => (
+  <Composer
+    session={session}
+    agent={claudeAgent}
+    deviceOnline
+    queue={[]}
+    sttEnabled
+    question={null}
+    onSend={vi.fn()}
+    onAnswer={vi.fn()}
+    onSetOption={vi.fn()}
+    onRemoveQueued={vi.fn()}
+    onTakeover={vi.fn()}
+    stopping={false}
+    onStop={vi.fn()}
+  />
+);
 
 const session: Session = {
   session_id: 'ses-1',

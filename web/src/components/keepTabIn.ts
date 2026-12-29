@@ -1,5 +1,3 @@
-type End = 'first' | 'last';
-
 /** Only the browser knows: nothing that is disabled, or not drawn, takes the focus. */
 function takesFocus(el: HTMLElement): boolean {
   el.focus();
@@ -10,40 +8,47 @@ function takesFocus(el: HTMLElement): boolean {
 }
 
 /**
- * A box that scrolls is a stop as well, though its `tabIndex` is -1, where nothing in it is one:
- * the arrow keys scroll it from there, and a long text is read to its end no other way.
+ * Gives the focus to what takes none without a `tabindex`, which is lent to it until the focus has
+ * moved on. Were the dialog to keep one, a press on its text would give it the focus too, and the
+ * arrow keys would no longer scroll the text.
  */
-const scrolls = (el: HTMLElement): boolean =>
-  !el.hasAttribute('tabindex') && /auto|scroll/.test(getComputedStyle(el).overflow);
-
-/** Puts the focus where Tab stops first, or last, in the element, itself included, if anywhere. */
-function enter(el: HTMLElement, end: End): boolean {
-  const isStop = el.tabIndex >= 0;
-  const itself = (): boolean => (isStop || scrolls(el)) && takesFocus(el);
-  const inside = (): boolean => {
-    const children = [...el.children] as HTMLElement[];
-    return (end === 'first' ? children : children.reverse()).some((child) => enter(child, end));
+function lendFocus(el: HTMLElement): boolean {
+  const onBlur = (): void => {
+    // Only the window has lost the focus, and without a `tabindex` it would not come back here.
+    if (document.activeElement === el) return;
+    el.removeEventListener('blur', onBlur);
+    el.removeAttribute('tabindex');
   };
-  return end === 'first' && isStop ? itself() || inside() : inside() || itself();
+  el.tabIndex = -1;
+  el.addEventListener('blur', onBlur);
+  el.focus({ preventScroll: true });
+  return document.activeElement === el;
+}
+
+/** A text too long for its box, which the arrow keys scroll while the box has the focus. */
+const scrolls = (el: HTMLElement): boolean =>
+  !el.hasAttribute('tabindex') &&
+  el.scrollHeight > el.clientHeight &&
+  /auto|scroll/.test(getComputedStyle(el).overflowY);
+
+const within = (el: HTMLElement): HTMLElement[] => [...el.querySelectorAll<HTMLElement>('*')];
+
+/**
+ * Puts the focus on the first of these that is a stop, if there is one. A text that scrolls is one
+ * as well where nothing in it is, or the keyboard would never come to the end of it.
+ */
+function enter(els: HTMLElement[]): boolean {
+  return els.some((el) =>
+    el.tabIndex >= 0 ? takesFocus(el) : scrolls(el) && (enter(within(el)) || lendFocus(el)),
+  );
 }
 
 /** The list a control in the dialog has open is drawn on the body, and comes after the dialog. */
-function enterList(panel: HTMLElement): boolean {
-  return [...panel.querySelectorAll('[aria-expanded="true"]')].some((control) => {
+function openLists(panel: HTMLElement): HTMLElement[] {
+  return [...panel.querySelectorAll('[aria-expanded="true"]')].flatMap((control) => {
     const list = document.getElementById(control.getAttribute('aria-controls') ?? '');
-    return list !== null && !panel.contains(list) && enter(list, 'first');
+    return list && !panel.contains(list) ? [list, ...within(list)] : [];
   });
-}
-
-/**
- * While nothing in the dialog can be pressed, it has the focus itself. It can take it no longer
- * than that: a press on its text would give it the focus too, and the arrow keys would no longer
- * scroll the text.
- */
-function rest(panel: HTMLElement): void {
-  panel.tabIndex = -1;
-  panel.addEventListener('blur', () => panel.removeAttribute('tabindex'), { once: true });
-  panel.focus({ preventScroll: true });
 }
 
 /** A stop that takes no room and is told to nobody. */
@@ -59,21 +64,24 @@ function edge(onFocus: (from: Node | null) => void): HTMLElement {
 /**
  * Keeps Tab in a dialog, until what this returns is called. The browser would go on from the last
  * control to its own bar, and back from the first to the page behind. So an edge stands on either
- * side of the panel, and passes the focus it gets on to the panel's other end; between them the
- * order is the browser's. They stand outside the panel, whose first control is still its own.
+ * side of the panel, and passes the focus it gets on into the panel; between them the order is the
+ * browser's. They stand outside the panel, whose first control is still its own.
  */
 export function keepTabIn(panel: HTMLElement): () => void {
-  const go = (end: End): void => {
-    if (!enter(panel, end)) rest(panel);
+  const forward = (): HTMLElement[] => [...within(panel), ...openLists(panel)];
+  const backward = (): HTMLElement[] => within(panel).reverse();
+  // To what the browser has passed over between there and the edge, if anything: Safari does not
+  // stop at a text that scrolls, nor, by default, at any button. Or else round to the other end.
+  // What `from` is in comes before it in the document, and is not on the way back.
+  const go = (els: HTMLElement[], from: Node | null): void => {
+    const next = els.slice(els.indexOf(from as HTMLElement) + 1).filter((el) => !el.contains(from));
+    if (!enter(next) && !enter(els)) lendFocus(panel);
   };
   // From nowhere, when what had the focus is gone or was disabled under it.
   const isLeaving = (from: Node | null): boolean => from === null || panel.contains(from);
 
-  const before = edge((from) => go(isLeaving(from) ? 'last' : 'first'));
-  const after = edge((from) => {
-    if (!isLeaving(from)) go('last');
-    else if (!enterList(panel)) go('first');
-  });
+  const before = edge((from) => go(isLeaving(from) ? backward() : forward(), from));
+  const after = edge((from) => go(isLeaving(from) ? forward() : backward(), from));
 
   // From the browser's own bar Tab comes to the page's first stop, which is behind the dialog, as
   // is all that comes before it in the document. What a script takes out of the dialog is let go:
@@ -81,14 +89,14 @@ export function keepTabIn(panel: HTMLElement): () => void {
   const onFocusIn = ({ target, relatedTarget }: FocusEvent): void => {
     const place = before.compareDocumentPosition(target as Node);
     const isBehind = (place & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
-    if (isBehind && !panel.contains(relatedTarget as Node | null)) go('first');
+    if (isBehind && !panel.contains(relatedTarget as Node | null)) go(forward(), null);
   };
 
   panel.before(before);
   panel.after(after);
   document.addEventListener('focusin', onFocusIn);
   // With nothing in it to press yet, the focus would still be on what opened the dialog.
-  if (!panel.contains(document.activeElement)) go('first');
+  if (!panel.contains(document.activeElement)) go(forward(), null);
   return () => {
     document.removeEventListener('focusin', onFocusIn);
     before.remove();

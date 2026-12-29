@@ -1,0 +1,42 @@
+/*
+ * The search of a list of sessions (`SessionSearch.tsx`), at the foot of the
+ * chat sidebar and over the Sessions page. The capsule under it is the list's.
+ */
+.session-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding-left: 14px;
+  cursor: text;
+}
+
+.session-search > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--text-verb);
+  stroke-width: 1.8;
+}
+
+.session-search > input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-body);
+  font-size: var(--fs-14);
+  /* An even height, so that centring it leaves no half pixel to round down. */
+  line-height: calc(20em / 14);
+}
+
+.session-search > input::placeholder {
+  color: var(--text-placeholder);
+  opacity: 1;
+}
+
+.session-search > input::-webkit-search-cancel-button {
+  appearance: none;
+}

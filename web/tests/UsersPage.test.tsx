@@ -10,7 +10,7 @@ import { UsersPage } from '../src/features/users/UsersPage';
 import { useAuth } from '../src/stores/auth';
 import { useSettings } from '../src/stores/settings';
 import { useUsers } from '../src/stores/users';
-import { strings } from '../src/strings';
+import { stringTables, strings } from '../src/strings';
 
 interface Call {
   path: string;
@@ -21,8 +21,13 @@ interface Call {
 let calls: Call[] = [];
 let listed: Record<string, unknown>[] = [];
 let registrationOpen = false;
-/** Status for the next write; reads always succeed. */
+/** Status for the next write. */
 let writeStatus = 200;
+/** What the list waits for before it is sent, and the status it is sent with. */
+let sent: Promise<void> = Promise.resolve();
+let readStatus = 200;
+/** The code the gateway sends with each status it refuses a write with. */
+const REFUSED: Record<number, string> = { 400: 'bad_request', 409: 'conflict' };
 
 const ADMIN = {
   username: 'admin',
@@ -53,11 +58,14 @@ function stubFetch() {
       calls.push({ path: url.pathname, method, body });
 
       if (url.pathname === '/api/users' && method === 'GET') {
-        return ok({ users: listed, registration_open: registrationOpen });
+        await sent;
+        return readStatus === 200
+          ? ok({ users: listed, registration_open: registrationOpen })
+          : new Response('{}', { status: readStatus });
       }
       if (writeStatus !== 200) {
         return new Response(
-          JSON.stringify({ ok: false, error: { code: 'conflict', message: 'refused' } }),
+          JSON.stringify({ ok: false, error: { code: REFUSED[writeStatus], message: 'refused' } }),
           { status: writeStatus, headers: { 'content-type': 'application/json' } },
         );
       }
@@ -86,6 +94,8 @@ const renderPage = () =>
 const call = (path: string, method: string) =>
   calls.find((c) => c.path === path && c.method === method);
 
+const registration = () => screen.getByRole('switch', { name: strings.users.registration });
+
 /** Opens the row menu of one account. */
 async function openMenu(user: ReturnType<typeof userEvent.setup>, index: number) {
   const triggers = screen.getAllByRole('button', { name: strings.a11y.openMenu });
@@ -96,9 +106,11 @@ beforeEach(() => {
   listed = [structuredClone(ADMIN), structuredClone(ALICE)];
   registrationOpen = false;
   writeStatus = 200;
+  readStatus = 200;
+  sent = Promise.resolve();
   useSettings.setState({ language: 'en' });
   useAuth.setState({ status: 'signed-in', username: 'admin', role: 'admin' });
-  useUsers.setState({ users: [], registrationOpen: false, loaded: false, error: null });
+  useUsers.getState().reset();
   stubFetch();
 });
 
@@ -110,15 +122,42 @@ describe('the accounts screen', () => {
   it('lists every account with its role, state, devices and last sign-in', async () => {
     renderPage();
 
+    // Each a part of its own, so that no line of a narrow row starts or ends on the dot between two.
+    const factsOf = (name: string): (string | null)[] =>
+      [...(screen.getByText(name).closest('li')?.querySelectorAll('.facts > span') ?? [])].map(
+        (fact) => fact.textContent,
+      );
     await waitFor(() => expect(screen.getByText('alice')).toBeInTheDocument());
-    expect(screen.getByText(strings.users.meta('Admin', 'Active'))).toBeInTheDocument();
-    expect(screen.getByText(strings.users.meta('Member', 'Active'))).toBeInTheDocument();
+    expect(factsOf('admin')).toEqual(['Admin', 'Active', '2 devices', expect.stringMatching(/^last sign-in ./)]);
     // A24: an account that has never signed in says so rather than showing a date.
-    expect(
-      screen.getByText(
-        `${strings.users.deviceCount(1)} · ${strings.users.lastSignIn(strings.users.never)}`,
-      ),
-    ).toBeInTheDocument();
+    expect(factsOf('alice')).toEqual(['Member', 'Active', '1 device', 'never signed in']);
+  });
+
+  // Off would be a guess, and a press would act on it.
+  it('keeps the switch out of reach until the gateway has said how it stands', async () => {
+    registrationOpen = true;
+    let send = () => {};
+    sent = new Promise((resolve) => {
+      send = resolve;
+    });
+    renderPage();
+    expect(registration()).toBeDisabled();
+    expect(screen.getByText(strings.users.registrationCaption)).toBeInTheDocument();
+    expect(document.querySelector('.users > .loading')).not.toBeNull();
+
+    send();
+    await waitFor(() => expect(registration()).toBeEnabled());
+    expect(registration()).toHaveAttribute('aria-checked', 'true');
+    expect(document.querySelector('.loading')).toBeNull();
+  });
+
+  it('says that nothing could be read, and shows neither a switch to press nor an empty list', async () => {
+    readStatus = 502;
+    renderPage();
+    expect(await screen.findByText(strings.users.loadFailed)).toBeInTheDocument();
+    expect(registration()).toBeDisabled();
+    expect(document.querySelector('.account-list')).toBeNull();
+    expect(document.querySelector('.loading')).toBeNull();
   });
 
   it('gives the admin row no actions', async () => {
@@ -141,6 +180,16 @@ describe('the accounts screen', () => {
     expect(toggle).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('takes a press anywhere on the registration row for its switch, as a Settings row does', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(screen.getByText('alice')).toBeInTheDocument());
+
+    await user.click(screen.getByText(strings.users.registrationCaption));
+    await waitFor(() => expect(call('/api/registration', 'PATCH')?.body).toEqual({ open: true }));
+    expect(screen.getByRole('switch', { name: strings.users.registration })).toHaveAttribute('aria-checked', 'true');
+  });
+
   it('disables an account with a PATCH of its state', async () => {
     const user = userEvent.setup();
     renderPage();
@@ -160,11 +209,28 @@ describe('the accounts screen', () => {
 
     await openMenu(user, 0);
     await user.click(screen.getByRole('menuitem', { name: strings.users.resetPassword }));
+    expect(screen.getByLabelText(strings.account.newPassword)).toHaveAccessibleDescription(strings.account.passwordRule);
     await user.type(screen.getByLabelText(strings.account.newPassword), 'devdevdev');
     await user.click(screen.getByRole('button', { name: strings.common.save }));
 
     await waitFor(() => expect(call('/api/users/alice', 'PATCH')).toBeDefined());
     expect(call('/api/users/alice', 'PATCH')?.body).toEqual({ password: 'devdevdev' });
+  });
+
+  it('tells a new password that was refused the rule for passwords alone, once, under its field', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(screen.getByText('alice')).toBeInTheDocument());
+
+    writeStatus = 400;
+    await openMenu(user, 0);
+    await user.click(screen.getByRole('menuitem', { name: strings.users.resetPassword }));
+    await user.type(screen.getByLabelText(strings.account.newPassword), 'devdevdev');
+    await user.click(screen.getByRole('button', { name: strings.common.save }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(strings.account.passwordRule);
+    expect(screen.getByLabelText(strings.account.newPassword)).toHaveAccessibleDescription(strings.account.passwordRule);
+    expect(screen.getAllByText(strings.account.passwordRule)).toHaveLength(1);
   });
 
   it('names the devices that go with an account before deleting it', async () => {
@@ -186,6 +252,7 @@ describe('the accounts screen', () => {
     await waitFor(() => expect(screen.getByText('alice')).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: strings.users.add }));
+    expect(screen.getByLabelText(strings.account.password)).toHaveAccessibleDescription(strings.account.passwordRule);
     await user.type(screen.getByLabelText(strings.account.username), 'bob');
     await user.type(screen.getByLabelText(strings.account.password), 'devdevdev');
     await user.click(screen.getByRole('button', { name: 'Admin' }));
@@ -211,8 +278,33 @@ describe('the accounts screen', () => {
     await user.click(screen.getAllByRole('button', { name: strings.users.add }).at(-1)!);
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(strings.account.taken));
-    // The modal stays open, holding what was typed, so it can be corrected.
+    // The modal stays open, holding what was typed and marking it, so it can be corrected.
     expect(screen.getByLabelText(strings.account.username)).toHaveValue('alice');
+    expect(screen.getByLabelText(strings.account.username)).toHaveAccessibleDescription(strings.account.taken);
+  });
+
+  it('gives both rules at the end of the form when the gateway will not take an account as typed', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(screen.getByText('alice')).toBeInTheDocument());
+
+    writeStatus = 400;
+    await user.click(screen.getByRole('button', { name: strings.users.add }));
+    await user.type(screen.getByLabelText(strings.account.username), 'b');
+    await user.type(screen.getByLabelText(strings.account.password), 'devdevdev');
+    await user.click(screen.getAllByRole('button', { name: strings.users.add }).at(-1)!);
+
+    // It does not say which of the two was wrong, so neither field is marked.
+    expect((await screen.findByRole('alert')).textContent).toBe(strings.account.rules);
+    expect(screen.getByLabelText(strings.account.username)).not.toBeInvalid();
+    expect(screen.getByLabelText(strings.account.password)).not.toBeInvalid();
+  });
+
+  it('gives a password one rule, wherever it is given', () => {
+    for (const { account } of Object.values(stringTables)) {
+      expect(account.rules.endsWith(account.passwordRule)).toBe(true);
+      expect(account.passwordRule).toMatch(/ 8 .+ 128 /);
+    }
   });
 });
 

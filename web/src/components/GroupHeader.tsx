@@ -1,11 +1,10 @@
-import { ChevronRight } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { ChevronRight, Laptop } from 'lucide-react';
 import { cx } from '../lib/cx';
-import { OnlineDot } from './StatusDot';
 import { strings } from '../strings';
+import './groupHeader.css';
 
-interface DeviceProps {
-  name: string;
-  online: boolean;
+interface GroupProps {
   expanded: boolean;
   onToggle: () => void;
   /**
@@ -15,64 +14,56 @@ interface DeviceProps {
    * technology and drawn without the hover ink and the pointer.
    */
   locked?: boolean;
-  className?: string;
+}
+
+interface DeviceProps extends GroupProps {
+  name: string;
+  online: boolean;
 }
 
 /**
  * The header of one device's group. The Sessions page and the chat sidebar
  * share it so the two lists read the same way. The name is printed exactly as
- * the device reports it — never re-cased.
+ * the device reports it — never re-cased — and only a device that is offline
+ * says how it is.
  */
-export function DeviceGroupHeader({
-  name,
-  online,
-  expanded,
-  onToggle,
-  locked = false,
-  className,
-}: DeviceProps) {
+export function DeviceGroupHeader({ name, online, ...group }: DeviceProps) {
   return (
-    <button
-      type="button"
-      className={cx('group-head device-head', className)}
-      aria-expanded={expanded}
-      aria-disabled={locked || undefined}
-      onClick={locked ? undefined : onToggle}
-    >
-      <ChevronRight size={13} aria-hidden className={cx('group-chevron', expanded && 'open')} />
-      <span className="device-head-name">{name}</span>
-      <OnlineDot online={online} />
-    </button>
+    <GroupHead {...group} className="device-head">
+      {/* The space parts the two for a screen reader; between flex items it is not drawn. */}
+      <span className="device-head-name">{name}</span>{' '}
+      <Laptop className="device-head-icon" aria-hidden />
+      {online ? null : <span className="device-head-offline">{strings.list.offline}</span>}
+    </GroupHead>
   );
 }
 
-interface ArchiveProps {
-  count: number;
-  expanded: boolean;
-  onToggle: () => void;
-  /** Inert while a search or a status holds the Archive open, as the device header is. */
-  locked?: boolean;
-  className?: string;
+/** One device's Archive, folded shut under its active rows. */
+export function ArchiveGroupHeader({ count, ...group }: GroupProps & { count: number }) {
+  return (
+    <GroupHead {...group} className="archive-head">
+      {strings.sessions.archiveGroup(count)}
+    </GroupHead>
+  );
 }
 
-/** One device's Archive, folded shut under its active rows. */
-export function ArchiveGroupHeader({
-  count,
+function GroupHead({
   expanded,
   onToggle,
   locked = false,
   className,
-}: ArchiveProps) {
+  children,
+}: GroupProps & { className: string; children: ReactNode }) {
   return (
     <button
       type="button"
-      className={cx('group-head archive-head', className)}
+      className={cx('group-head', className)}
       aria-expanded={expanded}
       aria-disabled={locked || undefined}
       onClick={locked ? undefined : onToggle}
     >
-      <ChevronRight size={12} aria-hidden className={cx('group-chevron', expanded && 'open')} />
-      {strings.sessions.archiveGroup(count)}
+      {children}
+      <ChevronRight className={cx('group-chevron', expanded && 'open')} aria-hidden />
     </button>
   );
 }

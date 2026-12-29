@@ -17,7 +17,7 @@ export function base64Size(data: string): number {
 }
 
 /** A38: one `terminal.output` frame's payload, as the emulator wants it. */
-export function base64ToBytes(data: string): Uint8Array {
+export function base64ToBytes(data: string): Uint8Array<ArrayBuffer> {
   const binary = atob(data);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);

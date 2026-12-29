@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { UserMessageRow } from '../src/features/chat/blocks/UserMessageRow';
+import { useOutbox, type PendingSend } from '../src/stores/outbox';
 import {
   UNCONFIRMED_AFTER_MS,
   addOptimistic,
@@ -25,6 +26,18 @@ const withPending = (): TimelineState =>
     at: SENT_AT,
   });
 
+/** What the app keeps of that send while it waits for an answer, or for a Retry. */
+const keep = (last: Pick<PendingSend, 'at' | 'error'>): void =>
+  useOutbox.getState().add({
+    id: 'req-1',
+    sessionKey: 'dev-1/ses-1',
+    sessionId: 'ses-1',
+    text: 'run the tests',
+    attachments: [],
+    mode: 'auto',
+    ...last,
+  });
+
 /** Render the last row of a timeline the way the Timeline component does. */
 function renderLastRow(state: TimelineState) {
   const item = selectView(state, 'detailed').roots.at(-1);
@@ -38,6 +51,7 @@ function renderLastRow(state: TimelineState) {
 
 afterEach(() => {
   vi.useRealTimers();
+  useOutbox.getState().reset();
 });
 
 describe('the pending send bubble (A12)', () => {
@@ -56,6 +70,20 @@ describe('the pending send bubble (A12)', () => {
     vi.useFakeTimers();
     vi.setSystemTime(SENT_AT + UNCONFIRMED_AFTER_MS + 1);
     expect(renderLastRow(withPending()).chip()).toBe('Delivery unconfirmed');
+  });
+
+  it('calls it unconfirmed at once when no answer will come', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(SENT_AT + 200);
+    keep({ at: SENT_AT, error: '' });
+    expect(renderLastRow(withPending()).chip()).toBe('Delivery unconfirmed');
+  });
+
+  it('says "Sending…" again after a Retry, however long ago the first try was', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(SENT_AT + UNCONFIRMED_AFTER_MS * 5);
+    keep({ at: SENT_AT + UNCONFIRMED_AFTER_MS * 5 - 200, error: null });
+    expect(renderLastRow(withPending()).chip()).toBe('Sending…');
   });
 
   it('says a steered message is waiting for the agent, however long it takes (A14)', () => {

@@ -5,16 +5,20 @@
  * for an app the gateway cannot vouch for, the host, and when it was
  * connected and last used, in the interface language — or M16 for none.
  * Disconnect asks first (M22) and the row goes once the gateway has said so.
- * Any other failure to read the list is the app's usual one, with Retry.
+ * Any other failure to read the list is the app's usual one, with Retry. The app
+ * asks at sign-in, so that Settings knows its sections by the time it opens.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { SettingsPage } from '../src/features/settings/SettingsPage';
 import type { ConnectedApp } from '../src/lib/api';
+import { keepMarks } from '../src/lib/pathMarks';
 import { useAuth } from '../src/stores/auth';
-import { useConnectedApps } from '../src/stores/connectedApps';
+import { useConnectedApps, useConnectedAppsLoad } from '../src/stores/connectedApps';
 import { useSettings } from '../src/stores/settings';
 import { signOut } from '../src/stores/signOut';
 import { strings } from '../src/strings';
@@ -100,6 +104,18 @@ const rows = () => [...document.querySelectorAll('.connected-apps-list > li')] a
 const rowOf = (name: string) => rows().find((row) => row.textContent?.includes(name)) as HTMLElement;
 const listed = () => waitFor(() => expect(rows().length).toBeGreaterThan(0));
 
+/** The app as it opens at the section's own address, where both it and Settings would ask. */
+function OpenedAtSettings() {
+  useConnectedAppsLoad('alice');
+  return (
+    <MemoryRouter initialEntries={['/settings/connected-apps']}>
+      <Routes>
+        <Route path="/settings/*" element={<SettingsPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
 describe('the Connected apps section', () => {
   it('is not there on a gateway that answers 404, and its address leads back to Settings', async () => {
     list = () => json({ error: 'not_found' }, 404);
@@ -118,6 +134,38 @@ describe('the Connected apps section', () => {
     const entry = within(document.querySelector('.settings-list') as HTMLElement).getByRole('link', { name: a.title });
     expect(entry).toHaveAttribute('href', '/settings/connected-apps');
     expect(entry).toHaveAccessibleDescription(a.intro);
+  });
+
+  it('is there before the gateway has answered, and does not come in later to push the others down', () => {
+    list = () => new Promise<Response>(() => undefined);
+    renderSettings('/settings');
+
+    expect(navItems()).toEqual([s.general, s.voice, a.title, s.account]);
+    expect(listedSections()).toEqual([s.general, s.voice, a.title, s.account]);
+  });
+
+  it('is asked for at sign-in, so that Settings opens without it on a gateway that serves none', async () => {
+    list = () => json({ error: 'not_found' }, 404);
+    const { rerender } = renderHook(({ account }) => useConnectedAppsLoad(account), {
+      initialProps: { account: null as string | null },
+    });
+    expect(calls).toEqual([]);
+
+    rerender({ account: 'alice' });
+    await waitFor(() => expect(useConnectedApps.getState().status).toBe('absent'));
+    expect(calls).toHaveLength(1);
+
+    renderSettings('/settings');
+    expect(navItems()).toEqual([s.general, s.voice, s.account]);
+    expect(listedSections()).toEqual([s.general, s.voice, s.account]);
+    await waitFor(() => expect(useConnectedApps.getState().loading).toBe(false));
+  });
+
+  it('is asked for once where the app opens at Settings', async () => {
+    render(<OpenedAtSettings />);
+
+    await listed();
+    expect(calls.filter(({ path }) => path === '/api/connected-apps')).toHaveLength(1);
   });
 
   it('waits at its own address until the gateway has answered, rather than leading away', async () => {
@@ -140,19 +188,21 @@ describe('the Connected apps section', () => {
     expect(screen.getByText(a.intro)).toBeInTheDocument();
     expect(rows()).toHaveLength(2);
     expect(rowTitles(rowOf('Example Assistant'))).toEqual(['Example Assistant']);
-    expect(rowOf('Example Assistant').querySelector('.connected-apps-facts')?.textContent).toBe(
+    expect(rowOf('Example Assistant').querySelector('.facts')?.textContent).toBe(
       ['assistant.example', a.connected('December 1, 2026'), a.lastUsed('December 10, 2026')].join(''),
     );
     expect(within(rowOf('Example Assistant')).queryByText(a.unverified)).toBeNull();
     expect(rowOf('Example Helper').querySelector('.settings-row-title')?.textContent).toBe(
       `Example Helper${a.unverified}`,
     );
-    expect(rowOf('Example Helper').querySelector('.connected-apps-facts')?.textContent).toBe(
+    expect(rowOf('Example Helper').querySelector('.facts')?.textContent).toBe(
       ['helper.example', a.connected('December 10, 2026'), a.notUsed].join(''),
     );
     const disconnects = screen.getAllByRole('button', { name: a.disconnect });
     expect(disconnects).toHaveLength(2);
     expect(disconnects[0]).toHaveAccessibleDescription('Example Assistant');
+    // On a card that is glass, a button is not.
+    expect(disconnects[0]?.className).not.toMatch(/glass/);
   });
 
   it('says so when no app is connected', async () => {
@@ -238,7 +288,7 @@ describe('the Connected apps section', () => {
     expect(
       screen.getByText('你通过 MCP 连接到随码账号的应用。它们可以按连接时页面所述使用你的电脑和会话。'),
     ).toBeInTheDocument();
-    expect(rowOf('Example Assistant').querySelector('.connected-apps-facts')?.textContent).toBe(
+    expect(rowOf('Example Assistant').querySelector('.facts')?.textContent).toBe(
       ['assistant.example', '连接于 2026年12月1日', '上次使用于 2026年12月10日'].join(''),
     );
     expect(rowOf('Example Helper').textContent).toContain('未验证');
@@ -258,10 +308,10 @@ describe('the Connected apps section', () => {
 
 /** jsdom lays nothing out, so the large-text rules are read from the stylesheet. */
 describe('a row with large text', () => {
-  const css = readFileSync(
-    join(process.cwd(), 'src', 'features', 'connected-apps', 'connected-apps.css'),
-    'utf8',
-  ).replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = ['features/connected-apps/connected-apps.css', 'components/ui.css']
+    .map((path) => readFileSync(join(process.cwd(), 'src', path), 'utf8'))
+    .join('\n')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
   const rule = (selector: string): string => {
     const at = css.indexOf(`${selector} {`);
     expect(at, `${selector} has no rule`).toBeGreaterThan(-1);
@@ -284,16 +334,16 @@ describe('a row with large text', () => {
 
   // A wrapped date line once started on a "·" that hung left of the text.
   it('starts and ends no wrapped line on a dot: each dot is in the gap before its part, and clipped at a line’s edge', () => {
-    expect(rule('.connected-apps-facts')).toMatch(/flex-wrap: wrap/);
-    expect(rule('.connected-apps-facts')).toMatch(/overflow: hidden/);
-    const dot = rule('.connected-apps-facts > span + span::before');
+    expect(rule('.facts')).toMatch(/flex-wrap: wrap/);
+    expect(rule('.facts')).toMatch(/overflow: hidden/);
+    const dot = rule('.facts > span + span::before');
     expect(dot).toMatch(/content: '·'/);
     expect(dot).toMatch(/position: absolute/);
     // Half the gap back from the part, so it takes no room at the end of a line.
     expect(dot).toMatch(/left: calc\(var\(--sp-3\) \/ -2\)/);
-    expect(rule('.connected-apps-facts')).toMatch(/column-gap: var\(--sp-3\)/);
+    expect(rule('.facts')).toMatch(/column-gap: var\(--sp-3\)/);
     // A word wider than the line breaks inside rather than run under the clip.
-    expect(rule('.connected-apps-facts > span')).toMatch(/overflow-wrap: anywhere/);
+    expect(rule('.facts > span')).toMatch(/overflow-wrap: anywhere/);
   });
 });
 
@@ -338,7 +388,7 @@ describe('access tokens in Connected apps', () => {
     const row = rowOf('Research assistant');
     expect(row.querySelector('.settings-row-title')?.textContent).toBe(`Research assistant${a.accessToken}`);
     expect(within(row).queryByText(a.unverified)).toBeNull();
-    expect(row.querySelector('.connected-apps-facts')?.textContent).toBe(
+    expect(row.querySelector('.facts')?.textContent).toBe(
       [a.connected('December 1, 2026'), a.notUsed, a.expires('March 1, 2027')].join(''),
     );
     expect(row.querySelector('.connected-apps-host')).toBeNull();
@@ -375,7 +425,7 @@ describe('access tokens in Connected apps', () => {
       strings.connect.answer,
       strings.connect.stop,
       strings.connect.where('Muse'),
-      strings.connect.nothingSent,
+      keepMarks(strings.connect.nothingSent),
     ]);
     expect([...dialog.querySelectorAll('.modal-foot button')].map((b) => b.textContent)).toEqual([
       strings.connect.cancel,
@@ -397,6 +447,8 @@ describe('access tokens in Connected apps', () => {
     expect(within(dialog).getByLabelText(a.serverUrl)).toHaveTextContent('https://sidecode.example/mcp');
     const [copyToken, copyUrl] = within(dialog).getAllByRole('button', { name: strings.common.copy });
     expect(copyToken).toHaveFocus();
+    // Each has room for Copied from the start, so the token beside it does not break anew.
+    for (const copy of [copyToken, copyUrl]) expect(copy).toHaveAttribute('data-widest', strings.common.copied);
     // user-event stands in for the clipboard, and keeps what was written last.
     await user.click(copyToken!);
     expect(await navigator.clipboard.readText()).toBe(NEW_TOKEN);

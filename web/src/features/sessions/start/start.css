@@ -1,0 +1,470 @@
+/*
+ * The new-session page (`NewSessionPage.tsx`): the sidebar, and beside it one
+ * centred block that begins at the same height however much is written in it.
+ */
+
+/* The sidebar's own width is its column's, open or folded (`sidebar.css`). */
+.start-layout {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+  padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+  background: var(--canvas);
+}
+
+.start-main {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden auto;
+}
+
+.start-back.disc-btn {
+  display: none;
+  position: absolute;
+  top: calc(var(--bar-top) + env(safe-area-inset-top, 0px));
+  left: var(--sp-4);
+}
+
+.start-block {
+  box-sizing: border-box;
+  max-width: calc(var(--col-w) + 2 * var(--sp-4));
+  margin: 0 auto;
+  padding: max(29vh, calc(var(--chat-top) + env(safe-area-inset-top, 0px))) var(--sp-4)
+    calc(var(--sp-10) + env(safe-area-inset-bottom, 0px));
+}
+
+.start-block > h1 {
+  margin: 0;
+  color: var(--text-name);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 38px;
+  letter-spacing: -0.012em;
+  text-align: center;
+}
+
+/* The sentence may be as wide as a conversation's column; the rest is a little narrower. */
+.start-parts {
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+/* --- the sentence ------------------------------------------------------ */
+
+.start-lead {
+  margin: 6px 0 0;
+  color: var(--text-verb);
+  font-size: 14px;
+  line-height: 22px;
+  text-align: center;
+}
+
+/* One line in two halves, a name in each. The spaces are the sentence's own. */
+.start-sentence {
+  container: start-sentence / inline-size;
+  display: flex;
+  justify-content: center;
+  white-space: pre;
+}
+
+.start-half {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* On one line the path alone gives way; the computer's name is cut only when it
+   is longer than a line of its own. */
+.start-half:first-child {
+  flex: none;
+}
+
+/* Larger text on a phone: the words beside a name go on a line of their own before it is cut. */
+@container start-sentence (max-width: 20em) {
+  .start-half {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
+/* Not even the shortest form of the path fits beside it (`usePathFit.ts`). */
+.start-sentence[data-tight] {
+  flex-wrap: wrap;
+}
+
+.start-word-root,
+.start-word-root > .popover-root {
+  display: flex;
+  min-width: 0;
+}
+
+/* The wash around the word is pulled back into the gaps beside it, so the
+   sentence is spaced as if it were plain text. */
+.start-word.pill {
+  min-width: 0;
+  height: calc(22em / 14);
+  margin: 0 -2px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-object);
+  font-size: inherit;
+  font-weight: 600;
+}
+
+/* Inside the wash, or the ring would lie on the words beside it. */
+.start-word.pill:focus-visible {
+  outline-offset: -2px;
+}
+
+.start-word.pill:hover:not(:disabled) {
+  background: transparent;
+}
+
+.start-word.pill[aria-expanded='true'] {
+  background: var(--hover);
+}
+
+/* Held still during a start, and as easy to read as before. */
+.start-word.pill:disabled {
+  background: transparent;
+  color: var(--text-object);
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .start-word.pill:hover:not(:disabled) {
+    background: var(--hover);
+  }
+}
+
+.start-word-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- the folder's panel ------------------------------------------------- */
+
+/* As wide as a panel may be (`popover.css`), less its padding. */
+.start-folders {
+  container: start-folders / inline-size;
+  width: min(344px, calc(100vw - 48px));
+}
+
+.start-path-field {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: calc(20em / 14 + 18px);
+  margin-bottom: 5px;
+  border-color: transparent;
+  /* The panel's corner less its padding, as its rows have. */
+  border-radius: 11px;
+}
+
+.start-path-field:focus-within {
+  border-color: var(--line-strong);
+}
+
+.start-path-field > input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-body);
+  font-size: var(--fs-13);
+}
+
+.start-path-status {
+  flex: none;
+  color: var(--text-extra);
+  font-size: var(--fs-12);
+}
+
+.start-path-status.missing {
+  color: var(--state-fail-text);
+}
+
+.menu-item.start-folder {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--sp-3);
+}
+
+.start-folder > .menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.start-folder > .menu-desc {
+  flex: none;
+}
+
+/* With larger text a path has the row's whole width, and when it was used stands under it. */
+@container start-folders (max-width: 19em) {
+  .menu-item.start-folder {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    row-gap: 2px;
+  }
+
+  .start-folder > .menu-label {
+    flex-basis: 100%;
+  }
+
+  /* The panel opens to the side of the sentence with more room, which is half the window at
+     least: what the word, the field and the last row take of that is not the list's. */
+  .start-folders > .menu {
+    max-height: clamp(6em, 50dvh - 51em / 14 - 65px, 320px);
+  }
+}
+
+.menu-item.start-browse {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--sp-2);
+}
+
+.start-browse > svg {
+  flex: none;
+  color: var(--icon);
+  stroke-width: 1.8;
+}
+
+/* --- the agents --------------------------------------------------------- */
+
+.start-agents {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 30px 0 14px;
+}
+
+/* As tall as its mark and the room around that. What does not fit beside the name goes under it. */
+.start-agent {
+  --h: calc(17em / 13.5 + 23px);
+  --c: calc(var(--h) / 2);
+  display: flex;
+  flex-wrap: wrap;
+  place-content: center;
+  align-items: center;
+  gap: 0 var(--sp-2);
+  max-width: 100%;
+  min-height: var(--h);
+  padding: 8px 17px 8px 14px;
+  border-radius: var(--c);
+  color: #5b5b5e;
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.start-agent > svg {
+  font-size: 17px;
+}
+
+.start-agent:has(input:checked) {
+  background-color: rgba(208, 206, 218, 0.6);
+  color: var(--text-name);
+  font-weight: 600;
+}
+
+.start-agent:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.start-agent:has(input:disabled) {
+  cursor: default;
+}
+
+.start-agent.absent {
+  color: var(--text-extra);
+}
+
+.start-agent.absent > svg {
+  opacity: 0.45;
+}
+
+/* A pointer reads it off the pill; elsewhere the pill says it. */
+@media (hover: hover) {
+  .start-agent:hover:not(.absent, :has(input:checked)) {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+
+  .start-agent-why {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* --- under the box ------------------------------------------------------- */
+
+.start-under {
+  margin-top: 16px;
+  padding-left: 12px;
+}
+
+.start-under .hint-row {
+  height: auto;
+  padding-block: 7px;
+}
+
+.start-recent {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+/* All of it goes before a letter of the name does: a tenth of a pixel would cut that short. */
+.start-parent {
+  flex: 0 1000000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.start-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--sp-4);
+  min-height: 34px;
+}
+
+/* A branch has any name and is read whole, on more than one line if it must be. */
+.start-state > [role='status'] {
+  min-width: 0;
+}
+
+.start-state .hint-row {
+  align-items: flex-start;
+}
+
+.start-state .hint-icon {
+  margin-top: calc(10em / 13 - 8px);
+}
+
+.start-state .hint-words {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.start-missing.hint-row {
+  color: var(--state-fail-text);
+}
+
+.start-missing > .hint-icon {
+  color: inherit;
+}
+
+.start-worktree {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  /* Where it has a line of its own it begins under the rows above it. */
+  padding-left: 4px;
+  color: var(--text-verb);
+  font-size: 13px;
+}
+
+/* --- no computer --------------------------------------------------------- */
+
+.start-add {
+  --h: calc(17em / 13.5 + 23px);
+  --c: calc(var(--h) / 2);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--h);
+  margin: 30px auto 0;
+  padding: 0 18px 0 14px;
+  border: none;
+  border-radius: var(--c);
+  color: var(--text-name);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.start-add > svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.8;
+}
+
+@media (hover: hover) {
+  .start-add:hover {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+}
+
+/* --- narrower ------------------------------------------------------------ */
+
+@media (max-width: 1023px) {
+  /* The sidebar is not drawn here (`sidebar.css`), folded or not. */
+  .start-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .start-back.disc-btn {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 640px) {
+  .start-block {
+    padding-top: max(14vh, calc(var(--chat-top) + env(safe-area-inset-top, 0px)));
+  }
+
+  .start-block > h1 {
+    font-size: 24px;
+    line-height: 32px;
+  }
+
+  /* A line has no room for both names, so each has its own and is written out. */
+  .start-sentence {
+    flex-wrap: wrap;
+  }
+
+  .start-agents {
+    gap: 8px;
+    margin: 22px 0 14px;
+  }
+
+  .start-under {
+    padding-left: 6px;
+  }
+}
+
+/* A finger needs more than the height of a line: the names answer a little above
+   and below themselves, and two lines stand far enough apart for both to. */
+@media (pointer: coarse) {
+  .start-sentence {
+    row-gap: 8px;
+  }
+
+  .start-word.pill {
+    position: relative;
+  }
+
+  .start-word.pill::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+  }
+}

@@ -1,4 +1,5 @@
 import { Navigate } from 'react-router';
+import { Loading } from '../components/Loading';
 import { useDevices } from '../stores/devices';
 
 /**
@@ -18,7 +19,13 @@ export function Landing() {
 
   // The socket's snapshot is what fills the list, so deciding before it has
   // synced would send every account to Devices for a round trip.
-  if (!loaded) return <div className="boot" aria-busy="true" />;
+  if (!loaded) {
+    return (
+      <div className="boot">
+        <Loading />
+      </div>
+    );
+  }
 
   return <Navigate to={hasDevice ? '/sessions' : '/devices'} replace />;
 }

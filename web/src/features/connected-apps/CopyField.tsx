@@ -39,6 +39,7 @@ export function CopyField({ label, value, copyRef }: Props) {
         <Button
           ref={copyRef}
           small
+          widest={strings.common.copied}
           aria-describedby={labelId}
           onClick={async () => {
             await copyText(value);

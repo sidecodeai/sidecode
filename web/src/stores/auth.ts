@@ -3,7 +3,8 @@ import { create } from 'zustand';
 import { api, isUnauthorized, type ConfigResponse, type User, type UserRole } from '../lib/api';
 import { forgetConsents } from './aiConsent';
 
-type AuthStatus = 'unknown' | 'signed-in' | 'signed-out';
+/** `handover`: the browser is signed in as somebody else than this tab was (`handOverTo`). */
+type AuthStatus = 'unknown' | 'signed-in' | 'signed-out' | 'handover';
 
 interface AuthState {
   status: AuthStatus;
@@ -14,6 +15,11 @@ interface AuthState {
   version: string | null;
   protocol: number | null;
   check: () => Promise<void>;
+  /**
+   * The gateway names who the browser is signed in as. True when that is somebody else than this tab
+   * was, which another tab can bring about: the tab is nobody's until `App` has emptied it.
+   */
+  handOverTo: (username: string) => boolean;
   login: (username: string, password: string) => Promise<User>;
   register: (username: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
@@ -40,8 +46,9 @@ export const useAuth = create<AuthState>((set, get) => ({
 
   check: async () => {
     try {
-      const session = await api.session();
-      set({ status: 'signed-in', ...identity(session.user) });
+      const { user } = await api.session();
+      if (get().handOverTo(user.username)) return;
+      set({ status: 'signed-in', ...identity(user) });
       void get().loadConfig();
     } catch (err) {
       set({ status: 'signed-out', username: null, role: null });
@@ -50,6 +57,13 @@ export const useAuth = create<AuthState>((set, get) => ({
         set({ config: null });
       }
     }
+  },
+
+  handOverTo: (username) => {
+    const last = get().username;
+    if (last === null || last === username) return false;
+    set({ status: 'handover', username: null, role: null });
+    return true;
   },
 
   login: async (username, password) => {

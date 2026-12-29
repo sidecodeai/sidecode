@@ -1,0 +1,359 @@
+/*
+ * What the transcript draws (`Timeline.tsx`): its column of rows, the bubbles of
+ * the person and of the agents, notices, and the line at the end. The scroller
+ * around the column is the frame's (`frame.css`). What is inside a reply has
+ * `markdown.css`, code and output `codeCard.css`, an opened step `steps.css`,
+ * and the cards that wait for the person `cards.css`.
+ */
+
+/* As wide as the dock with the composer, so their edges line up. */
+.timeline-inner {
+  display: flex;
+  flex-direction: column;
+  width: min(var(--col-w), 100% - 2 * var(--sp-4));
+  margin: 0 auto;
+}
+
+/*
+ * What the opening and the reading position find a row by (`docs/DESIGN.md`
+ * § "Reading position"). It draws no box, so its row is an item of the column.
+ */
+.timeline-row {
+  display: contents;
+}
+
+.timeline-note {
+  margin: 0 0 var(--sp-3);
+  color: var(--text-extra);
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.timeline-empty {
+  margin: 26vh 0 0;
+  color: var(--text-verb);
+  font-size: 15px;
+  line-height: 25px;
+  text-align: center;
+}
+
+/*
+ * The transcript could not be read from its device, or part of it could not be
+ * mended. It stands where the missing rows would be and reads as a pause rather
+ * than an alarm: the device is usually asleep, and the app asks again by itself.
+ */
+.history-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-4) 0;
+  color: var(--text-verb);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+}
+
+/* --- what the person said --------------------------------------------- */
+
+.user-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin: 18px 0 10px;
+}
+
+/*
+ * Nearly white, with the light on its upper and lower rim as glass has it. It
+ * is painted, not blurred: there can be hundreds of them on a page.
+ */
+.user-bubble {
+  position: relative;
+  max-width: min(540px, 88%);
+  padding: 10px 18px;
+  border-radius: 22.5px;
+  background: linear-gradient(#fbfbfc, #fdfdfe);
+  box-shadow:
+    inset 0 0.5px 0.5px rgba(250, 250, 250, 0.8),
+    inset 0 2px 0.6px #fff,
+    inset 0 -1.5px 0.7px #fff,
+    inset 0 12px 8px rgba(10, 10, 28, 0.008),
+    0 1px 1.5px rgba(10, 10, 28, 0.018),
+    0 4px 12px rgba(10, 10, 28, 0.022);
+  color: var(--text-body);
+  font-size: 15px;
+  line-height: 25px;
+}
+
+.user-bubble > p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A12: sent from here, not yet echoed back by the device. */
+.user-bubble.pending {
+  opacity: 0.62;
+}
+
+.user-bubble > .user-attachments {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-verb);
+  font-size: 13px;
+}
+
+/* Where a message came from over it, and how far it got under it. */
+.user-origin,
+.delivery-chip,
+.agent-message-origin {
+  color: var(--text-extra);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.user-origin,
+.delivery-chip {
+  padding: 0 var(--sp-3);
+}
+
+.user-origin,
+.agent-message-origin {
+  margin-bottom: 5px;
+}
+
+.delivery-chip {
+  margin-top: 6px;
+}
+
+/* --- what an agent said ----------------------------------------------- */
+
+.reply {
+  --r: var(--r-bubble);
+  position: relative;
+  align-self: flex-start;
+  max-width: min(640px, 100%);
+  margin: 6px 0;
+  padding: 12px 18px;
+  background: var(--fill-bubble);
+}
+
+/* Code and tables take the room there is. */
+.reply:has(.code-card, .md-table) {
+  max-width: 100%;
+}
+
+/* One line makes a capsule, whose ends are round. */
+.reply.one {
+  border-radius: var(--r-bubble);
+  corner-shape: round;
+}
+
+/*
+ * A34: a message another agent put into the conversation. Nobody typed these
+ * words and they were not written to the person, so they are on the agents'
+ * side and fainter than a reply.
+ */
+.agent-message {
+  align-self: flex-start;
+  max-width: min(640px, 100%);
+  margin: 10px 0 6px;
+}
+
+.agent-message-origin {
+  display: block;
+  padding: 0 18px;
+}
+
+.agent-message > p {
+  --r: var(--r-bubble);
+  position: relative;
+  width: fit-content;
+  margin: 0;
+  padding: 12px 18px;
+  background: #f1f1f3;
+  color: var(--text-verb);
+  font-size: 15px;
+  line-height: 25px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- copying all of a bubble ------------------------------------------ */
+
+/*
+ * The button's rail, down the side of the bubble that looks to the middle of
+ * the column: the button stands at its top, across the corner, and slides down
+ * it while the corner is under the header. Nothing but the button is pressed.
+ */
+.copy-whole {
+  position: absolute;
+  top: -11px;
+  bottom: 4px;
+  z-index: 1;
+  width: 28px;
+  pointer-events: none;
+}
+
+.copy-whole.left {
+  left: -11px;
+}
+
+.copy-whole.right {
+  right: -11px;
+}
+
+.copy-whole > .copy-btn.icon-btn {
+  position: sticky;
+  top: var(--sp-2); /* within the scroller's padding, which is the header */
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--sheet-solid);
+  box-shadow:
+    var(--contrast-line),
+    var(--sheet-rims),
+    0 0 0 0.5px rgba(10, 10, 28, 0.08),
+    0 2px 6px rgba(10, 10, 28, 0.06);
+  color: var(--icon);
+  pointer-events: auto;
+}
+
+/* It waits for the pointer on its bubble, as the button of a change does. */
+@media (hover: hover) {
+  :is(.reply, .user-bubble, .agent-message > p):not(:hover)
+    > .copy-whole
+    > .copy-btn:not(:focus-visible) {
+    opacity: 0;
+  }
+
+  .copy-whole > .copy-btn.icon-btn:hover {
+    background: #fff;
+    color: var(--text-object);
+  }
+}
+
+/* A finger holds the words themselves to select and copy them. */
+@media (hover: none) {
+  .copy-whole {
+    display: none;
+  }
+}
+
+/* --- notices ---------------------------------------------------------- */
+
+/* In the measures of a step's line, but read to the end however long it is. */
+.notice {
+  display: flex;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 7px 4px;
+  color: var(--text-verb);
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: 0.006em;
+  overflow-wrap: anywhere;
+}
+
+/* The device breaks its lines where one thing ends and the next begins. */
+.notice > span {
+  min-width: 0;
+  white-space: pre-line;
+}
+
+.notice > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--icon);
+  stroke-width: 1.8;
+}
+
+.notice.warn {
+  color: var(--state-wait-text);
+}
+
+.notice.error {
+  color: var(--state-fail-text);
+}
+
+.notice.warn > svg,
+.notice.error > svg {
+  color: inherit;
+}
+
+.notice-code {
+  color: var(--text-extra);
+  font-size: 12px;
+}
+
+/* A stop at the usage limit is pressed like a step's line, but its sentence is read to the end too. */
+.limit-line.hint-row {
+  align-items: flex-start;
+  height: auto;
+  min-height: 34px;
+  padding-block: 7px;
+}
+
+.limit-line > .hint-icon {
+  margin-top: 2px;
+}
+
+.limit-line > .hint-words {
+  display: block;
+  white-space: normal;
+}
+
+.limit-line > .hint-chevron {
+  margin-top: 3px;
+}
+
+/* --- the line at the end ---------------------------------------------- */
+
+.status-line {
+  display: flex;
+  gap: var(--sp-2);
+  min-height: 34px;
+  margin-top: 4px;
+  padding: 6px 0 6px 1px;
+  color: #2c2c2e;
+  font-size: 13px;
+  line-height: 22px;
+  letter-spacing: 0.006em;
+}
+
+/* What went wrong is in the device's words, with its line breaks. */
+.status-words {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.status-now {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.status-step {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-time {
+  flex: none;
+  margin-left: 10px;
+  color: var(--text-extra);
+  font-variant-numeric: tabular-nums;
+}
+
+.status-line[data-ring='waiting'] {
+  color: var(--state-wait-text);
+}
+
+.status-line[data-ring='failed'] {
+  color: var(--state-fail-text);
+}

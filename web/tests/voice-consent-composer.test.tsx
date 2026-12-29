@@ -21,6 +21,7 @@ import { strings } from '../src/strings';
 import type * as ReactModule from 'react';
 import type * as LevelFeedModule from '../src/features/voice/levelFeed';
 import type { Session } from '../src/protocol/types';
+import { composerField } from './composerField';
 
 const voice = vi.hoisted(() => ({
   publish: null as null | ((text: string, isFinal: boolean) => void),
@@ -109,14 +110,16 @@ function setup() {
         onSetOption={vi.fn()}
         onRemoveQueued={vi.fn()}
         onTakeover={vi.fn()}
+        stopping={false}
+        onStop={vi.fn()}
       />
     </MemoryRouter>,
   );
-  return { field: () => screen.getByLabelText(strings.composer.placeholder) };
+  return { field: composerField };
 }
 
-const mic = () => screen.getByRole('button', { name: strings.composer.micStart });
-const listening = () => document.querySelector('.voice-controls') !== null;
+const mic = () => screen.getByRole('button', { name: strings.compose.dictate });
+const listening = () => document.querySelector('.voice-meter') !== null;
 const say = (text: string) => act(() => voice.publish?.(text, true));
 
 /** The gateway's hello named these services. */

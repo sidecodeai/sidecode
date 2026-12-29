@@ -1,100 +1,59 @@
-import { useMemo } from 'react';
-import { useNavigate } from 'react-router';
-import { ArchiveGroupHeader, DeviceGroupHeader } from '../../components/GroupHeader';
+import { memo, useRef } from 'react';
+import type { Session } from '../../protocol/types';
+import type { SessionKey } from '../../stores/sessions';
 import { strings } from '../../strings';
-import { useDevices } from '../../stores/devices';
-import { useFront } from '../../stores/front';
-import { selectSessionLayout, showsUnseenDot, useSessions } from '../../stores/sessions';
-import { useSettings } from '../../stores/settings';
-import type { Device, Session } from '../../protocol/types';
-import { deviceCanRename } from '../sessions/rename';
-import { SidebarItem } from './SidebarItem';
+import { SessionGroups } from '../sessions/SessionGroups';
+import { useEmptyWords } from '../sessions/useEmptyWords';
+import { useSessionGroups } from '../sessions/useSessionGroups';
+import { SidebarFilter } from './SidebarFilter';
 
 interface Props {
-  activeKey: string;
+  /** The conversation beside the list, null on the page of a new one. */
+  activeKey: SessionKey | null;
   /** The sidebar's own search, as typed. */
   query: string;
   /** A55: opens the Rename dialog, which the sidebar owns. */
   onRename: (session: Session) => void;
 }
 
-/** The sidebar's sessions, by device, with each device's Archive folded under it. */
-export function SidebarList({ activeKey, query, onRename }: Props) {
-  const sessionsRecord = useSessions((s) => s.sessions);
-  // The agent filter is shared with the Sessions page; the status filter is not.
-  // The conversation open beside this list changes status under the reader's
-  // eyes, and a filtered list would drop its row the moment it did.
-  const agentFilter = useSessions((s) => s.agentFilter);
-  const devices = useDevices((s) => s.devices);
-  const collapsedDevices = useSettings((s) => s.collapsedDevices);
-  const archiveExpanded = useSettings((s) => s.archiveExpanded);
-  const toggleDeviceCollapsed = useSettings((s) => s.toggleDeviceCollapsed);
-  const toggleArchiveExpanded = useSettings((s) => s.toggleArchiveExpanded);
-  const front = useFront((s) => s.key);
-  const navigate = useNavigate();
-
+/**
+ * The sidebar's sessions. Of the Sessions page's filters the one by agent is
+ * theirs too. The one by status is not: the conversation open beside this list
+ * changes status under the reader's eyes, and a filtered list would drop its
+ * row the moment it did. A memo, because the page around it draws again with
+ * every piece of a reply that streams in.
+ */
+export const SidebarList = memo(function SidebarList({ activeKey, query, onRename }: Props) {
   const needle = query.trim();
-  const groups = useMemo(
-    () =>
-      selectSessionLayout(sessionsRecord, devices, {
-        agentFilter,
-        query: needle,
-        collapsedDevices,
-        archiveExpanded,
-      }),
-    [sessionsRecord, devices, agentFilter, needle, collapsedDevices, archiveExpanded],
-  );
-
-  const item = (session: Session, device: Device) => {
-    const key = `${session.device_id}/${session.session_id}`;
-    return (
-      <SidebarItem
-        key={key}
-        session={session}
-        online={device.online}
-        active={key === activeKey}
-        // A47: the conversation in front of the person is being looked at, so
-        // its row never shows the dot the `session.seen` on its way clears.
-        unseen={showsUnseenDot(session, front)}
-        onOpen={() => navigate(`/sessions/${key}`)}
-        onRename={deviceCanRename(device, session) ? onRename : undefined}
-      />
-    );
-  };
-
+  const groups = useSessionGroups(needle);
+  const list = useRef<HTMLElement>(null);
   return (
-    <nav className="sidebar-list scroll-thin" aria-label={strings.nav.sessions}>
-      {groups.map((group) => (
-        <section key={group.device.device_id}>
-          <DeviceGroupHeader
-            name={group.device.name}
-            online={group.device.online}
-            expanded={!group.collapsed}
-            onToggle={() => toggleDeviceCollapsed(group.device.device_id)}
-            locked={group.revealing}
-          />
-          {group.collapsed ? null : (
-            <>
-              {group.active.length > 0 ? (
-                <ul>{group.active.map((session) => item(session, group.device))}</ul>
-              ) : null}
-              {group.archive.length > 0 ? (
-                <>
-                  <ArchiveGroupHeader
-                    count={group.archive.length}
-                    expanded={group.archiveExpanded}
-                    onToggle={() => toggleArchiveExpanded(group.device.device_id)}
-                    locked={group.revealing}
-                  />
-                  {group.archiveExpanded ? (
-                    <ul>{group.archive.map((session) => item(session, group.device))}</ul>
-                  ) : null}
-                </>
-              ) : null}
-            </>
-          )}
-        </section>
-      ))}
+    <nav className="sidebar-list scroll-thin" aria-label={strings.nav.sessions} ref={list}>
+      <SidebarFilter list={list} />
+      {groups.length === 0 ? (
+        <NoRows query={needle} />
+      ) : (
+        <SessionGroups groups={groups} activeKey={activeKey} onRename={onRename} />
+      )}
     </nav>
+  );
+});
+
+/** Why the list is empty. Of what left nothing, the way back is in sight; a first session is not. */
+function NoRows({ query }: { query: string }) {
+  const words = useEmptyWords(query);
+  if (!words) return null;
+  if (words.narrowed) {
+    return (
+      <p className="sidebar-empty" role="status">
+        {words.title}
+      </p>
+    );
+  }
+  return (
+    <p className="sidebar-empty">
+      <strong>{words.title}</strong>
+      {words.hint}
+    </p>
   );
 }

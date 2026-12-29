@@ -107,7 +107,7 @@ describe('AppSocket', () => {
     socket.stop();
   });
 
-  // A47 §6.2: the one request the gateway answers itself for the red dot.
+  // A47 §6.2: the one request the gateway answers itself for the dot of an unseen session.
   it.runIf(fixturesAvailable())('sends session.seen exactly as the fixture spells it', async () => {
     const fixture = readFixture<{ type: string; id: string; session_id: string }>(
       'app/session.seen.json',
@@ -357,20 +357,35 @@ describe('AppSocket', () => {
     expect(FakeSocket.instances.length).toBe(before);
   });
 
-  it('rejects requests made while disconnected', async () => {
+  // The code is the app's own: what never left was not refused by anyone.
+  it('rejects a request made without a connection, and never sends it', async () => {
     const { socket } = makeSocket();
-    await expect(
-      socket.request('session.stop', { session_id: 's1' }),
-    ).rejects.toBeInstanceOf(RequestError);
+    const refused = () =>
+      expect(socket.request('session.stop', { session_id: 's1' })).rejects.toMatchObject({
+        code: 'disconnected',
+        message: '',
+      });
+    await refused();
+    socket.start();
+    await refused();
+    latest().open();
+    latest().fail();
+    await refused();
+
+    vi.advanceTimersByTime(1_000);
+    latest().open();
+    expect(FakeSocket.instances.flatMap((one) => one.frames())).toEqual([]);
+    socket.stop();
   });
 
+  // It may have arrived, so it does not fail like one that never left.
   it('fails in-flight requests when the connection drops', async () => {
     const { socket } = makeSocket();
     socket.start();
     latest().open();
     const promise = socket.request('session.stop', { session_id: 's1' }, { id: 'r9' });
     latest().fail();
-    await expect(promise).rejects.toBeInstanceOf(RequestError);
+    await expect(promise).rejects.toMatchObject({ code: 'internal', message: '' });
     socket.stop();
   });
 });

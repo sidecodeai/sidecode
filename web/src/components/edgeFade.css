@@ -1,0 +1,89 @@
+/*
+ * A strip along the edge of a scrolling pane, `--fade-h` tall. Two blurs, the
+ * weaker one reaching further in, add up to one that grows towards the edge,
+ * and a wash of the canvas over them takes the last of the contrast. Each blur
+ * is worked out anew for every frame of a scroll, so there are no more of them
+ * than the eye needs.
+ */
+.edge-fade {
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  left: 0;
+  height: var(--fade-h, 84px);
+  pointer-events: none;
+}
+
+.edge-fade[data-edge='top'] {
+  --near: linear-gradient(to top, transparent 15%, #000 49%);
+  --far: linear-gradient(to top, transparent 42%, #000 73%);
+  --wash: linear-gradient(
+    to top,
+    transparent,
+    color-mix(in srgb, var(--canvas) 30%, transparent) 32%,
+    color-mix(in srgb, var(--canvas) 72%, transparent) 66%,
+    color-mix(in srgb, var(--canvas) 96%, transparent)
+  );
+  top: 0;
+}
+
+/* It starts further in: at this edge there is a control to read over what scrolls by. */
+.edge-fade[data-edge='bottom'] {
+  --near: linear-gradient(to bottom, transparent 5%, #000 35%);
+  --far: linear-gradient(to bottom, transparent 29%, #000 65%);
+  --wash: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--canvas) 60%, transparent) 50%,
+    color-mix(in srgb, var(--canvas) 94%, transparent)
+  );
+  bottom: 0;
+}
+
+.edge-fade > i {
+  position: absolute;
+  inset: 0;
+}
+
+.edge-fade-near {
+  -webkit-backdrop-filter: blur(0.85px);
+  backdrop-filter: blur(0.85px);
+  -webkit-mask: var(--near);
+  mask: var(--near);
+}
+
+.edge-fade-far {
+  -webkit-backdrop-filter: blur(3.4px);
+  backdrop-filter: blur(3.4px);
+  -webkit-mask: var(--far);
+  mask: var(--far);
+}
+
+.edge-fade::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--wash);
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .edge-fade > i {
+    display: none;
+  }
+}
+
+/* A system that chooses every colour itself draws no wash either. The strip is solid
+   then, and ends where the controls over it do. */
+@media (forced-colors: active) {
+  .edge-fade::after {
+    background: Canvas;
+  }
+
+  .edge-fade[data-edge='top']::after {
+    bottom: 16px;
+  }
+
+  .edge-fade[data-edge='bottom']::after {
+    top: 16px;
+  }
+}

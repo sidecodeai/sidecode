@@ -1,0 +1,214 @@
+/*
+ * The composer (`Composer.tsx`) on the shared glass (`components/composerBox.css`):
+ * its field, and the buttons at the end of its row. Where it stands and how wide it
+ * is are the dock's to say (`frame.css`).
+ */
+
+.composer-wrap {
+  flex: none;
+}
+
+/* What the command panel stands on. The panel is no child of the glass: inside
+   it there would be no page left for the panel's own glass to blur. Its width in
+   its own text's size is what the row goes by (`upNext.css`). */
+.composer-bar {
+  container: composer-bar / inline-size;
+  position: relative;
+}
+
+/* Nothing to say over the field takes no room. */
+.composer > .composer-box-above:empty {
+  display: none;
+}
+
+/*
+ * A window too short for all of it, as a phone on its side is: what stands over the
+ * field scrolls as one, and the field and the buttons keep their room under the
+ * page's header.
+ */
+@media (max-height: 600px) {
+  .composer > .composer-box-above {
+    max-height: calc(60dvh - 140px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .composer > .composer-box-above > .composer-files {
+    max-height: none;
+  }
+}
+
+/* As tall as the row, which larger words make taller: what the row's lists are
+   placed by stands in these two (`composerWord.css`). */
+.composer > .composer-box-options,
+.composer > .composer-box-trail {
+  align-self: stretch;
+}
+
+/* No line of text around the plus, which would set it lower as the text grows. */
+.composer > .composer-box-lead {
+  display: flex;
+}
+
+/* No plus: the words keep the distance from the corner that the buttons have. */
+.composer > .composer-box-lead:empty {
+  width: 11px;
+}
+
+.composer:has(.composer-input:focus) {
+  outline: 1px solid var(--hairline);
+  outline-offset: 0;
+}
+
+/* All of the glass that no button has is the field's to be pressed, not its one line alone. */
+.composer-field {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  cursor: text;
+}
+
+.composer[data-expanded] .composer-field {
+  min-height: 0;
+  margin: -9px -14px -3px;
+  padding: 9px 14px 3px;
+}
+
+.composer-field:has(:disabled) {
+  cursor: default;
+}
+
+/*
+ * The field may shrink below a textarea's own twenty columns; its height is set
+ * from what it shows (`fieldFit.ts`), in lines of 22 px at the app's own text size.
+ */
+.composer-input {
+  --line: calc(22em / 15);
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: var(--line);
+  max-height: min(8 * var(--line), 40dvh);
+  padding: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text-body);
+  font-size: 15px;
+  line-height: var(--line);
+}
+
+.composer-input::placeholder {
+  color: var(--text-placeholder);
+  opacity: 1;
+}
+
+/* Safari pales a disabled field a second time over its own colour. */
+.composer-input:disabled {
+  opacity: 1;
+  color: var(--text-verb);
+  -webkit-text-fill-color: currentColor;
+}
+
+.composer-box-lead > .icon-btn:disabled,
+.composer-box-trail > .icon-btn:disabled {
+  color: var(--chevron);
+  cursor: default;
+}
+
+/* The menu of what else can be done: as large as the microphone it stands beside. */
+.composer-more.pill {
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+}
+
+.composer-more.pill > svg {
+  stroke-width: 1.7;
+}
+
+.composer-more.pill:hover:not(:disabled),
+.composer-more.pill[aria-expanded='true'] {
+  background: var(--hover);
+}
+
+/* Cancel stands where the microphone was, as a word: it is the one press here
+   that throws something away. */
+.composer-cancel {
+  min-height: 36px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-verb);
+  font-size: 13px;
+  letter-spacing: 0.006em;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .composer-cancel:hover {
+    background: var(--hover);
+  }
+}
+
+/* Cancel is drawn beside the round button, past the menu that otherwise is. */
+.composer-cancel {
+  order: 1;
+}
+
+.composer-cancel ~ .round-btn {
+  order: 2;
+}
+
+/* The terminal has the session: what the round button's place offers is to take it. */
+.composer-takeover {
+  --c: 20px;
+  flex: none;
+  min-height: var(--bar-h);
+  padding: 0 17px;
+  border: none;
+  border-radius: var(--c);
+  color: var(--text-body);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .composer-takeover:hover {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+}
+
+/*
+ * A dictation's waveform beside the words it is writing. It has the row's whole
+ * free width where the field has none of it: on a row of its own under the
+ * field, or over a field that shows nothing until the end.
+ */
+.composer.dictating > .composer-box-options {
+  width: 240px;
+}
+
+.composer.dictating[data-expanded] > .composer-box-options,
+.composer.sound-alone > .composer-box-options {
+  grid-column: 2 / 4;
+  width: auto;
+}
+
+/* A press goes through it to the field it lies over: reaching for that takes the words back. */
+.composer.sound-alone > .composer-box-options {
+  pointer-events: none;
+}
+
+/* Under 16 px an iPhone zooms the page into the field it is typing in. */
+@media (max-width: 640px) {
+  .composer-input {
+    --line: calc(22em / 16);
+    font-size: 16px;
+  }
+}

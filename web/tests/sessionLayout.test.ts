@@ -290,8 +290,8 @@ describe('selectSessionLayout', () => {
 });
 
 /**
- * The filter by status reads the dot each session shows on its own device, so
- * `dev-b` — the offline device — shows every one of its sessions grey.
+ * The filter by status reads each session's tone on its own device, so on
+ * `dev-b` — the offline device — every session has ended.
  */
 describe('selectSessionLayout with a status filter', () => {
   const SESSIONS = index([
@@ -314,7 +314,7 @@ describe('selectSessionLayout with a status filter', () => {
       .map((s) => s.session_id)
       .sort();
 
-  it('narrows every list to the sessions whose dot is in the chosen status', () => {
+  it('narrows every list to the sessions whose ring is the chosen status', () => {
     expect(shown({ statusFilter: 'all' })).toEqual([
       'asking',
       'away',
@@ -328,9 +328,16 @@ describe('selectSessionLayout with a status filter', () => {
       'working',
     ]);
     expect(shown({ statusFilter: 'running' })).toEqual(['starting', 'working']);
-    expect(shown({ statusFilter: 'waiting' })).toEqual(['asking', 'done', 'questioning', 'terminal']);
-    // The one on the offline device is grey, so it is Ended, whatever it last said.
-    expect(shown({ statusFilter: 'ended' })).toEqual(['away', 'exited', 'failed', 'stopped']);
+    expect(shown({ statusFilter: 'waiting' })).toEqual(['asking', 'questioning']);
+    // The one on the offline device has no ring, so it is Ended, whatever it last said.
+    expect(shown({ statusFilter: 'ended' })).toEqual([
+      'away',
+      'done',
+      'exited',
+      'failed',
+      'stopped',
+      'terminal',
+    ]);
   });
 
   it('shows every session under exactly one narrowing status', () => {

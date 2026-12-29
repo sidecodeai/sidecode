@@ -4,123 +4,104 @@
  * what to change, and sends it as the approval's `message`; without one the
  * turn is interrupted, as Escape does in the terminal.
  */
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { Obj } from '../../../components/HintRow';
 import { cx } from '../../../lib/cx';
-import { deciderLabel, strings } from '../../../strings';
-import type { ApprovalEvent } from '../../../protocol/types';
+import type { ApprovalEvent, ApprovalOption } from '../../../protocol/types';
+import { strings } from '../../../strings';
+import { DecisionButtons } from '../cards/DecisionButtons';
+import { approvalEnding, byStyle } from '../cards/ending';
+import { PlanFeedback } from '../cards/PlanFeedback';
+import { isLongPlan, planTitle, startsWithTitle } from '../cards/planText';
+import { AskHead, RequestCard } from '../cards/RequestCard';
+import { useAsker } from '../cards/useAsker';
+import { useBusyOption } from '../cards/useBusyOption';
 import { MarkdownText } from '../MarkdownText';
-import { usePendingControl } from '../pendingControls';
 
 interface Props {
   event: ApprovalEvent;
+  sessionKey: string;
   onDecide: (requestId: string, optionId: string, message?: string) => Promise<void>;
 }
 
-const ORDER: Record<string, number> = { primary: 0, secondary: 1, danger: 2 };
-const FOLD_LINES = 14;
+const KEEP_PLANNING = 'plan_keep';
 
-export function PlanCard({ event, onDecide }: Props) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
+/** The options the plan card knows have words in the reader's language. */
+const planLabel = (option: ApprovalOption): string =>
+  strings.chat.planOptions[option.id] ?? option.label;
+
+export function PlanCard({ event, sessionKey, onDecide }: Props) {
+  const { who } = useAsker(sessionKey);
+  const { busy, run } = useBusyOption();
   const [giving, setGiving] = useState(false);
   const [feedback, setFeedback] = useState('');
-  const control = usePendingControl();
+  const titleId = useId();
   const pending = event.status === 'pending';
+  const { ending, choice } = approvalEnding(event);
   const plan = typeof event.input?.plan === 'string' ? event.input.plan : '';
-  const long = plan.split('\n').length > FOLD_LINES;
-  const options = [...event.options].sort(
-    (a, b) => (ORDER[a.style] ?? 1) - (ORDER[b.style] ?? 1),
-  );
-  const label = (id: string, fallback: string): string => strings.chat.planOptions[id] ?? fallback;
-  const elsewhere = event.decision?.option_id === 'elsewhere';
-  const chosen = event.decision
-    ? label(
-        event.decision.option_id,
-        event.options.find((o) => o.id === event.decision?.option_id)?.label ?? event.decision.option_id,
-      )
-    : null;
+  const title = planTitle(event);
 
-  async function decide(optionId: string, message?: string): Promise<void> {
-    setBusy(optionId);
-    try {
-      await onDecide(event.request_id, optionId, message);
-    } finally {
-      setBusy(null);
-    }
-  }
+  const decide = (optionId: string, message?: string): void =>
+    void run(optionId, () => onDecide(event.request_id, optionId, message));
 
   return (
-    <section className={cx('approval', 'plan', !pending && 'resolved')} aria-live="polite">
-      <header className="approval-head">
-        <span className="approval-tool">{strings.chat.planReady}</span>
-        <span className="approval-title">{event.title.replace(/^Plan ready: ?/, '')}</span>
-      </header>
+    <RequestCard
+      className="approval plan"
+      ending={pending ? null : ending}
+      about={
+        <>
+          {title === '' ? null : ' · '}
+          <Obj title={title}>{title}</Obj>
+          {choice ? <span className="ask-aside">{` · ${planLabel(choice)}`}</span> : null}
+        </>
+      }
+      labelledBy={titleId}
+    >
+      <AskHead
+        id={titleId}
+        lead={strings.approvals.plan(who)}
+        title={startsWithTitle(plan, title) ? undefined : title}
+      />
+      <PlanBody plan={plan} />
+      {event.plan_truncated ? <p className="ask-note">{strings.chat.planTruncated}</p> : null}
+      {pending && giving ? (
+        <PlanFeedback
+          text={feedback}
+          busy={busy !== null}
+          onChange={setFeedback}
+          onSend={() => decide(KEEP_PLANNING, feedback.trim() || undefined)}
+          onCancel={() => setGiving(false)}
+        />
+      ) : pending ? (
+        <DecisionButtons
+          options={byStyle(event.options).map((o) => ({ ...o, label: planLabel(o) }))}
+          busy={busy}
+          onPress={(option) => (option.id === KEEP_PLANNING ? setGiving(true) : decide(option.id))}
+        />
+      ) : null}
+    </RequestCard>
+  );
+}
 
+/** The plan as the agent wrote it, a long one folded until it is asked for whole. */
+function PlanBody({ plan }: { plan: string }) {
+  const [open, setOpen] = useState(false);
+  const long = isLongPlan(plan);
+  return (
+    <>
       <div className={cx('plan-body', long && !open && 'folded')}>
         <MarkdownText text={plan} />
       </div>
       {long ? (
-        <button type="button" className="btn small plan-toggle" onClick={() => setOpen(!open)}>
+        <button
+          type="button"
+          className="ask-more plan-toggle"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
           {open ? strings.chat.planCollapse : strings.chat.planShowFull}
         </button>
       ) : null}
-      {event.plan_truncated ? <p className="approval-result hint">{strings.chat.planTruncated}</p> : null}
-
-      {pending && giving ? (
-        <div className="plan-feedback" ref={control}>
-          <textarea
-            className="field"
-            rows={3}
-            autoFocus
-            aria-label={strings.chat.planFeedbackLabel}
-            placeholder={strings.chat.planFeedbackPlaceholder}
-            value={feedback}
-            onChange={(e) => setFeedback(e.target.value)}
-          />
-          <div className="approval-actions">
-            <button
-              type="button"
-              className="btn small danger"
-              disabled={busy !== null}
-              onClick={() => void decide('plan_keep', feedback.trim() || undefined)}
-            >
-              {strings.chat.planFeedbackSend}
-            </button>
-            <button
-              type="button"
-              className="btn small"
-              disabled={busy !== null}
-              onClick={() => setGiving(false)}
-            >
-              {strings.chat.planFeedbackCancel}
-            </button>
-          </div>
-        </div>
-      ) : pending ? (
-        <div className="approval-actions" ref={control}>
-          {options.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              className={cx('btn', 'small', option.style === 'primary' && 'primary', option.style === 'danger' && 'danger')}
-              disabled={busy !== null}
-              onClick={() => (option.id === 'plan_keep' ? setGiving(true) : void decide(option.id))}
-            >
-              {label(option.id, option.label)}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <p className="approval-result hint">
-          {event.status === 'expired'
-            ? strings.chat.approvalExpired
-            : elsewhere
-              ? strings.chat.approvalElsewhere
-              : chosen
-                ? strings.chat.approvalResolved(deciderLabel(event.decision?.by ?? 'policy'), chosen)
-                : strings.chat.questionResolved}
-        </p>
-      )}
-    </section>
+    </>
   );
 }

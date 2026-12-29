@@ -21,10 +21,12 @@ interface Options {
   /** Take the message out of the line; rejects with the device's refusal. */
   onTake: ((queuedId: string) => Promise<void>) | undefined;
   onSend: Send;
-  /** The composer's line under the field: what went wrong, or nothing. */
+  /** The composer's lines over the field: what went wrong, or nothing. */
   onErrors: (messages: string[]) => void;
   /** What else lets go of the field when it takes a message: a dictation, a polish note. */
   onBegin: () => void;
+  /** The message is back in the line, and the draft that waited aside is back in the field. */
+  onEnd: () => void;
 }
 
 /**
@@ -40,6 +42,7 @@ export function useQueuedEdit({
   onSend,
   onErrors,
   onBegin,
+  onEnd,
 }: Options) {
   const taking = useRef(false);
   const caretToEnd = useRef(false);
@@ -81,11 +84,12 @@ export function useQueuedEdit({
 
   /**
    * The words go back as `mode: "queue"` under the entry's `ts`, which puts
-   * them where they were even behind a steering agent — or, from the ⋯ menu,
+   * them where they were even behind a steering agent — or, from the menu,
    * as an interrupt, which has no place in the line to keep. The field holds
    * them until the gateway answers: accepted or uncertain, the edit ends and
    * the draft that waited aside comes back; refused, the words stay where they
-   * are and the edit goes on.
+   * are and the edit goes on. The reason waits there with them, as the person may
+   * have left the page by then.
    */
   const putBack = useCallback(
     (text: string, files: AttachmentDraft[], mode: 'queue' | 'interrupt') => {
@@ -97,13 +101,17 @@ export function useQueuedEdit({
       const sent =
         mode === 'queue' ? onSend(text, files, mode, edit.ts) : onSend(text, files, mode);
       sent
-        .then(() => useDrafts.getState().endEdit(draftKey))
+        .then(() => {
+          useDrafts.getState().endEdit(draftKey);
+          onEnd();
+        })
         .catch((err: unknown) => {
+          const reason = errorText(err, strings.composer.sendFailed);
           useDrafts.getState().setEditSending(draftKey, false);
-          onErrors([errorText(err, strings.composer.sendFailed)]);
+          useDrafts.getState().refuse(draftKey, { text: '', attachments: [], reason });
         });
     },
-    [draftKey, onSend, onErrors],
+    [draftKey, onSend, onErrors, onEnd],
   );
 
   /** Cancel is a put-back of the words as they were queued, and nothing else. */

@@ -40,7 +40,7 @@ function OffNote({ onEnable }: { onEnable: () => void }) {
   return (
     <div className="board-off">
       <p className="board-off-lead">{s.offLead}</p>
-      <button type="button" className="btn small primary" onClick={onEnable}>
+      <button type="button" className="btn small ink-glass" onClick={onEnable}>
         {s.enable}
       </button>
     </div>

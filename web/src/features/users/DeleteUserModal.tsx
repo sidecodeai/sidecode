@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button } from '../../components/Button';
+import { FormError } from '../../components/Field';
 import { Modal } from '../../components/Modal';
 import { api } from '../../lib/api';
 import { userErrorText } from '../../lib/accountErrors';
@@ -55,11 +56,7 @@ export function DeleteUserModal({ user, onClose, onDone }: Props) {
     >
       <div className="form-stack">
         <p className="hint">{body}</p>
-        {error ? (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        ) : null}
+        <FormError text={error} />
       </div>
     </Modal>
   );

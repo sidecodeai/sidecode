@@ -29,6 +29,13 @@ export class RequestError extends Error {
   }
 }
 
+/**
+ * What a request fails with when there is no connection to send it over. The
+ * code is the app's own and no gateway's (`ErrorCode` does not list it): the
+ * request never left, so nobody refused it and nothing came of it.
+ */
+export const noConnection = (): RequestError => new RequestError({ code: 'disconnected', message: '' });
+
 export interface SocketLike {
   send(data: string): void;
   close(code?: number, reason?: string): void;
@@ -143,7 +150,7 @@ export class AppSocket {
     const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
     return new Promise<RequestResult<T>>((resolve, reject) => {
       if (!this.socket || this.status !== 'open') {
-        reject(new RequestError({ code: 'device_offline', message: '' }));
+        reject(noConnection());
         return;
       }
       const timer = this.opts.setTimeout(() => {

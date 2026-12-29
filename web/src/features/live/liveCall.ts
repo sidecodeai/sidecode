@@ -1,9 +1,11 @@
 /**
  * The one call this page can hold, and everything it holds: the `/ws/live` socket, the microphone,
  * the audio context and the voice. It is owned by the page, not by a screen, so no route change
- * touches it. A call ends when the person hangs up, when the gateway ends it, when the account
- * changes or signs out, or when the page is closed or reloaded; nothing else lets go of it.
+ * touches it. A call ends when the person hangs up, when the gateway ends it, when the permission
+ * for it is withdrawn, when the account changes or signs out, or when the page is closed or
+ * reloaded; nothing else lets go of it.
  */
+import { storedConsent, watchConsents } from '../../stores/aiConsent';
 import { useAuth } from '../../stores/auth';
 import { MicCapture, MicError, openMicrophone } from './capture';
 import type { CallAction } from './callState';
@@ -58,12 +60,20 @@ let starting = false;
 let startedAt = 0;
 /** Bumped when the page lets go or the person gives up, so a start still waiting knows. */
 let attempt = 0;
+/** The browser kept the permission when the call was started. One it could not keep cannot go. */
+let permitted = false;
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 /** Where the person is, as the gateway is told: a session's chat, or nowhere in particular. */
 let focus: Focus = { device_id: null, session_id: null };
 
 const view = () => useLive.getState().view;
 const apply = (action: CallAction): void => useLive.getState().dispatch(action);
+
+/** A65: whether the account's permission for the assistant is kept here, in whichever words it was given. */
+function permissionKept(): boolean {
+  const { username } = useAuth.getState();
+  return username !== null && storedConsent(username, 'assistant') !== null;
+}
 
 function micCode(error: unknown): string {
   if (error instanceof MicError) return error.reason === 'denied' ? 'mic' : 'micUnavailable';
@@ -205,26 +215,32 @@ function onMessage(call: Call, message: ServerMessage): void {
   if (message.type === 'notice') expireNoticeSoon();
 }
 
+/** A65: the permission a call needs went, here or in another tab, and the call goes with it. */
+function withdrawCall(): void {
+  if (permitted && !permissionKept()) endCall();
+}
+
 /**
  * A browser can refuse the audio context, the microphone or the socket, the first and last by
  * throwing: the person is told, and nothing is left held.
  */
 async function open(Context: typeof AudioContext, mine: number): Promise<void> {
   let context: AudioContext | null = null;
-  let stream: MediaStream;
+  let stream: MediaStream | null = null;
   try {
     // Made inside the click, so the browser lets it play.
     context = new Context({ latencyHint: 'interactive' });
     await context.resume();
-    stream = await openMicrophone();
+    // Nobody is asked for the microphone of a call that is given up already.
+    if (attempt === mine) stream = await openMicrophone();
   } catch (error) {
     void context?.close().catch(() => undefined);
     if (attempt === mine) apply({ type: 'failed', code: micCode(error) });
     return;
   }
-  if (attempt !== mine) {
-    // The person gave up, or the page left, while the browser was still asking for the microphone.
-    stream.getTracks().forEach((track) => track.stop());
+  if (stream === null || attempt !== mine) {
+    // The person gave up, or the page left, while the browser was still at it.
+    stream?.getTracks().forEach((track) => track.stop());
     void context.close().catch(() => undefined);
     return;
   }
@@ -274,6 +290,7 @@ export async function startCall(): Promise<void> {
   if (current || starting) return;
   starting = true;
   startedAt = Date.now();
+  permitted = permissionKept();
   attempt += 1;
   const mine = attempt;
   apply({ type: 'connecting' });
@@ -290,10 +307,16 @@ export async function startCall(): Promise<void> {
   }
 }
 
+/** The person hangs up. The second click of a double click on Start lands here too, and passes. */
 export function hangUp(): void {
+  if (view().phase === 'connecting' && Date.now() - startedAt < HANG_UP_GUARD_MS) return;
+  endCall();
+}
+
+/** End the call, however far it has got. */
+function endCall(): void {
   const { phase } = view();
   if (phase === 'connecting') {
-    if (Date.now() - startedAt < HANG_UP_GUARD_MS) return;
     // Nothing has been said yet: give up at once. A microphone still being asked for is let
     // go of when it is granted, because the attempt it belongs to is over.
     attempt += 1;
@@ -342,7 +365,8 @@ function leave(reason: string): void {
   attempt += 1;
   starting = false;
   const call = current;
-  if (call) sayHangup(call);
+  // A call that is ending has said it: signing out withdraws the permission first.
+  if (call && view().phase !== 'ending') sayHangup(call);
   release();
   if (call) finishRecording(call, reason);
   if (view().phase === 'connecting') apply({ type: 'cancelled' });
@@ -356,18 +380,20 @@ function accountChanged(): void {
 }
 
 /**
- * The two things that end a call from outside it: the signed-in account changing (or going), and
- * the page being closed or reloaded. Installed by the host, once; the call itself never depends on
- * who is watching.
+ * What reaches a call from outside it. Three things end it: its permission withdrawn, the signed-in
+ * account changing (or going), and the page being closed or reloaded. Installed by the host, once;
+ * the call itself never depends on who is watching.
  */
 export function watchLifecycle(): () => void {
   const unsubscribe = useAuth.subscribe((state, previous) => {
     if (state.username !== previous.username) accountChanged();
   });
+  const unwatch = watchConsents(withdrawCall);
   const onPageHide = (): void => leave('page_closed');
   window.addEventListener('pagehide', onPageHide);
   return () => {
     unsubscribe();
+    unwatch();
     window.removeEventListener('pagehide', onPageHide);
   };
 }

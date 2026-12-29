@@ -19,7 +19,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { placementBeside, type TooltipSide } from './popoverPlacement';
+import { placementBeside, visibleWindow, type TooltipSide } from './popoverPlacement';
 import './tooltip.css';
 
 /** How long the pointer rests before the label shows: long enough not to flash as it passes. */
@@ -61,7 +61,7 @@ export function useTooltip(
     const at = placementBeside(
       anchor.getBoundingClientRect(),
       el.getBoundingClientRect(),
-      { width: window.innerWidth, height: window.innerHeight },
+      visibleWindow(),
       side,
     );
     el.style.left = `${at.left}px`;

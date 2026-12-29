@@ -14,13 +14,3 @@ export function isCut(event: ToolCallEvent): boolean {
     event.diff?.patch_truncated === true
   );
 }
-
-/**
- * Whether a part was left out altogether, so the opened row has nothing of it
- * to draw: an output or a patch a brief page did not carry.
- */
-export function lacksContent(event: ToolCallEvent): boolean {
-  const output = event.output === undefined && event.output_truncated === true;
-  const patch = event.diff?.patch === undefined && event.diff?.patch_truncated === true;
-  return output || patch;
-}

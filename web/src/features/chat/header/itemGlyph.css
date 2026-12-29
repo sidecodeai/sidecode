@@ -1,0 +1,26 @@
+/* The mark before an item of the to-dos and of the task board, as tall as the item's first line. */
+.item-glyph {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 1.5em;
+  color: var(--chevron);
+}
+
+.item-glyph[data-status='doing']::before,
+.item-glyph[data-status='todo']::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.item-glyph[data-status='doing']::before {
+  background: var(--state-work);
+}
+
+.item-glyph[data-status='todo']::before {
+  border: 1.5px solid var(--chevron);
+}

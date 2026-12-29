@@ -19,6 +19,7 @@ import { useDrafts } from '../src/stores/drafts';
 import { sessionKey } from '../src/stores/sessions';
 import { useSettings } from '../src/stores/settings';
 import { strings } from '../src/strings';
+import { composerField } from './composerField';
 import { agreedToVoice } from './voiceConsent';
 
 const session: Session = {
@@ -129,6 +130,8 @@ const composer = () => (
     onSetOption={vi.fn()}
     onRemoveQueued={vi.fn()}
     onTakeover={vi.fn()}
+    stopping={false}
+    onStop={vi.fn()}
   />
 );
 
@@ -146,7 +149,7 @@ const job = () => useDictationJobs.getState().jobs[KEY];
 async function holding() {
   useDrafts.getState().setText(KEY, 'typed before');
   const view = render(composer());
-  fireEvent.click(screen.getByRole('button', { name: strings.composer.micStart }));
+  fireEvent.click(screen.getByRole('button', { name: strings.compose.dictate }));
   await run(10);
   await run(30_000);
   expect(gateway).toHaveLength(2);
@@ -169,7 +172,7 @@ describe('a batch final that never comes', () => {
 
   it('says it once, through the job, after the field was taken over', async () => {
     await holding();
-    fireEvent.pointerDown(screen.getByLabelText(strings.composer.placeholder));
+    fireEvent.pointerDown(composerField());
     await run(10);
     expect(job()?.phase).toBe('finishing');
 
@@ -214,7 +217,7 @@ describe('a batch final that never comes', () => {
 
   it('stays through typing over the words, until it is dismissed', async () => {
     await holding();
-    const field = screen.getByLabelText(strings.composer.placeholder);
+    const field = composerField();
     fireEvent.pointerDown(field);
     await run(10);
     fireEvent.change(field, { target: { value: 'typed before and more' } });
@@ -235,7 +238,7 @@ describe('a batch final that never comes', () => {
 
   it('is still said after a switch when an input method held the words back', async () => {
     const first = await holding();
-    const field = screen.getByLabelText(strings.composer.placeholder);
+    const field = composerField();
     fireEvent.pointerDown(field);
     await run(10);
     fireEvent.compositionStart(field);

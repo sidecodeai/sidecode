@@ -13,6 +13,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { TerminalPage } from '../src/features/devices/TerminalPage';
+import { api } from '../src/lib/api';
 import { strings } from '../src/strings';
 import { RequestError } from '../src/lib/ws';
 import { useConnection } from '../src/stores/connection';
@@ -331,7 +332,10 @@ describe('a lost socket', () => {
       Promise.reject(new RequestError({ code: 'device_offline', message: '' }));
     renderPage();
 
-    expect(await screen.findByText(strings.errors.deviceOffline)).toBeInTheDocument();
+    const why = await screen.findByText(strings.errors.deviceOffline);
+    // One of the facts of a line, whose dots never begin the next one (`.facts`).
+    expect(why.parentElement).toHaveClass('facts');
+    expect(why.previousElementSibling).toHaveTextContent(strings.terminal.disconnected);
     openShell();
     await userEvent.click(screen.getByRole('button', { name: strings.terminal.reconnect }));
 
@@ -415,6 +419,20 @@ describe('a device that cannot give a shell', () => {
     renderPage();
 
     expect(await screen.findByText(strings.devices.deviceOffline)).toBeInTheDocument();
+    expect(harness.calls).toEqual([]);
+  });
+
+  it('says the device is gone once the list has come without it, and not because the request failed', async () => {
+    const asked = vi.spyOn(api, 'devices').mockRejectedValue(new Error('bad gateway'));
+    useDevices.setState({ devices: [], loaded: false });
+    renderPage('dev-gone');
+    await waitFor(() => expect(useDevices.getState().error).toBe('bad gateway'));
+    asked.mockRestore();
+    expect(screen.queryByText(strings.terminal.gone)).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(strings.terminal.connecting);
+
+    act(() => useDevices.getState().replaceAll(devices));
+    expect(screen.getByText(strings.terminal.gone)).toBeInTheDocument();
     expect(harness.calls).toEqual([]);
   });
 });

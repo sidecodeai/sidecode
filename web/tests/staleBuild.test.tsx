@@ -10,18 +10,20 @@ import userEvent from '@testing-library/user-event';
 import { Component, lazy, type ReactNode } from 'react';
 import { ChunkBoundary } from '../src/components/ChunkBoundary';
 import { StaleBuildNotice } from '../src/components/StaleBuildNotice';
+import { fetchMarkdownAhead } from '../src/features/chat/markdownRenderer';
 import { MarkdownText } from '../src/features/chat/MarkdownText';
 import { reloadPage } from '../src/lib/reload';
 import { en, stringTables } from '../src/strings';
 import { useSettings } from '../src/stores/settings';
-import { isChunkLoadError, useStaleBuild, watchForStaleBuild } from '../src/stores/staleBuild';
+import { fetchAhead, isChunkLoadError, useStaleBuild, watchForStaleBuild } from '../src/stores/staleBuild';
 
+vi.unmock('../src/features/chat/markdownRenderer');
 vi.mock('../src/lib/reload', () => ({ reloadPage: vi.fn() }));
 
 // The transcript's Markdown renderer, failing the way its chunk does in a tab
 // older than the server: with the browser's words for a 404 on an import.
 vi.mock('../src/features/chat/Markdown', () => ({
-  default: () => {
+  get default(): never {
     throw new TypeError('Failed to fetch dynamically imported module: /assets/Markdown-old456.js');
   },
 }));
@@ -122,6 +124,26 @@ describe('vite:preloadError', () => {
   });
 });
 
+describe('a part fetched before anything draws it', () => {
+  /** An import that fails the way Vite has it fail: its event first, then the rejection. */
+  const failing = async (): Promise<never> => {
+    const error = new TypeError(GONE);
+    window.dispatchEvent(preloadError(error));
+    throw error;
+  };
+
+  it('says nothing when it does not arrive, and throws nothing', async () => {
+    const stop = watchForStaleBuild();
+    await expect(fetchAhead(failing)).resolves.toBeUndefined();
+    expect(useStaleBuild.getState().stale).toBe(false);
+
+    // Asked for again by what draws it, the same failure counts.
+    await expect(failing()).rejects.toThrow(GONE);
+    expect(useStaleBuild.getState().stale).toBe(true);
+    stop();
+  });
+});
+
 describe('the notice', () => {
   it('is not there while the tab is current', () => {
     render(<StaleBuildNotice />);
@@ -205,7 +227,8 @@ describe('a lazy part whose chunk is gone', () => {
 });
 
 describe('the transcript’s Markdown', () => {
-  it('stays readable as plain text when its chunk is gone', async () => {
+  it('stays readable as plain text when its chunk is gone, which is said once a reply needs it', async () => {
+    await fetchMarkdownAhead();
     render(
       <>
         <MarkdownText text="a **bold** answer" />
@@ -213,7 +236,11 @@ describe('the transcript’s Markdown', () => {
       </>,
     );
 
+    // Asked for again. The text is there for a screen reader, out of sight for a moment.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('a **bold** answer')).toHaveClass('waiting');
+
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(screen.getByText('a **bold** answer')).toBeInTheDocument();
+    expect(screen.getByText('a **bold** answer')).not.toHaveClass('waiting');
   });
 });

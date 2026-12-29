@@ -3,10 +3,9 @@ import { cx } from '../../lib/cx';
 import { pairKey, type LabelPair } from './modelLabels';
 
 /**
- * A box as wide as the widest thing it can ever hold. `docs/DESIGN.md`
- * § "The composer": the chip and the card's name row stay the width of the
- * widest model-and-effort combination the agent offers, so choosing a level or
- * a model never shifts what sits beside them.
+ * A box as wide as the widest thing it can ever hold. The card's name row stays
+ * the width of the widest model-and-effort combination the agent offers, so
+ * choosing a level or a model never shifts what sits beside it.
  *
  * The visible content and every alternative share one grid cell, so the grid
  * takes the widest of them. The alternatives are laid out but not painted —

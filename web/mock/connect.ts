@@ -297,11 +297,11 @@ export function callbackPage(query: URLSearchParams): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mock app</title>
 <style>
-body { margin: 0; padding: 32px 16px; font: 15px/1.5 -apple-system, system-ui, sans-serif; background: #f5f5f4; color: #111; }
+body { margin: 0; padding: 32px 16px; font: 15px/1.5 -apple-system, system-ui, sans-serif; background: #f5f5f5; color: #161618; }
 main { max-width: 560px; margin: 0 auto; }
 table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; }
 th, td { padding: 8px 12px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-th { width: 30%; color: #6b6b6b; font-weight: 500; }
+th { width: 30%; color: #67676b; font-weight: 500; }
 </style>
 </head>
 <body>

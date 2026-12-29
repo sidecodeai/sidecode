@@ -54,6 +54,8 @@ function setup() {
       onSetOption={vi.fn()}
       onRemoveQueued={vi.fn()}
       onTakeover={vi.fn()}
+      stopping={false}
+      onStop={vi.fn()}
     />,
   );
 }
@@ -70,7 +72,7 @@ beforeEach(() => {
 describe('two attach operations at once', () => {
   it('never puts more than the cap in the draft, and says so once', async () => {
     setup();
-    const input = screen.getByLabelText(strings.composer.attach, {
+    const input = screen.getByLabelText(strings.compose.attach, {
       selector: 'input',
     }) as HTMLInputElement;
 
@@ -86,7 +88,7 @@ describe('two attach operations at once', () => {
 
   it('adds what the second batch has to say to what the first said', async () => {
     setup();
-    const input = screen.getByLabelText(strings.composer.attach, {
+    const input = screen.getByLabelText(strings.compose.attach, {
       selector: 'input',
     }) as HTMLInputElement;
     const huge = new File([new Uint8Array(7 * 1024 * 1024)], 'core.dump', {

@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
+import { FormError } from '../../components/Field';
 import { Modal } from '../../components/Modal';
+import { WholeSentence } from '../../components/WholeSentence';
 import { api, type PairingResponse } from '../../lib/api';
 import { copyText } from '../../lib/clipboard';
 import { clock } from '../../lib/format';
 import { strings } from '../../strings';
+import { useAuth } from '../../stores/auth';
 import { useConnection } from '../../stores/connection';
 import { useNow } from '../../lib/useNow';
+import { CommandLine } from './CommandLine';
 import { PairingSteps } from './PairingProgress';
 import { usePairingProgress } from './usePairingProgress';
 
@@ -32,6 +36,8 @@ function AddDevice({ onClose }: { onClose: () => void }) {
   const [copied, setCopied] = useState<'code' | 'scan' | null>(null);
   const [attempt, setAttempt] = useState(0);
 
+  // The address the gateway gives itself, as in its own command; this page's until it is known.
+  const origin = useAuth((s) => s.config?.public_origin) || window.location.origin;
   const clearPairing = useConnection((s) => s.clearPairing);
   const clockSkewMs = useConnection((s) => s.clockSkewMs);
   const now = useNow(500);
@@ -44,6 +50,8 @@ function AddDevice({ onClose }: { onClose: () => void }) {
       .createPairing()
       .then((response) => {
         if (!cancelled) setPairing(response);
+        // The dialog was closed while the code was on its way.
+        else void api.cancelPairing(response.code).catch(() => undefined);
       })
       .catch(() => {
         if (!cancelled) setError(strings.pairing.createFailed);
@@ -75,7 +83,7 @@ function AddDevice({ onClose }: { onClose: () => void }) {
   const serverNow = now + clockSkewMs;
   const remaining = pairing ? Math.max(0, pairing.expires_at - serverNow) : 0;
   const expired = pairing !== null && remaining === 0 && !connected;
-  const scanCommand = strings.pairing.scanCommand(window.location.origin);
+  const scanCommand = strings.pairing.scanCommand(origin);
 
   return (
     <Modal
@@ -96,14 +104,27 @@ function AddDevice({ onClose }: { onClose: () => void }) {
       {/* A65: where the messages go once the device is paired, and who sends them to an AI service. */}
       <p className="hint pairing-intro">{strings.pairing.aiNote}</p>
 
-      {error ? <p className="login-error">{error}</p> : null}
+      <FormError text={error} />
 
       <div className="pair-command">
-        <div className="pair-command-top">
-          <code>{command || ' '}</code>
+        <CommandLine command={command || ' '} />
+        <div className="pair-command-foot">
+          <div className="pair-command-code">
+            <span className="mono pair-code">{pairing?.code ?? '—'}</span>
+            <span className="hint">
+              {strings.pairing.singleUse} ·{' '}
+              {expired ? strings.pairing.expired : strings.pairing.expiresIn(clock(remaining))}
+            </span>
+            {expired ? (
+              <button type="button" className="link-btn" onClick={() => setAttempt((n) => n + 1)}>
+                {strings.pairing.newCode}
+              </button>
+            ) : null}
+          </div>
           <Button
             ref={copyCommand}
             small
+            widest={strings.common.copied}
             disabled={!command}
             onClick={async () => {
               await copyText(command);
@@ -114,19 +135,6 @@ function AddDevice({ onClose }: { onClose: () => void }) {
             {copied === 'code' ? strings.common.copied : strings.common.copy}
           </Button>
         </div>
-        <div className="pair-command-foot">
-          <span className="mono pair-code">{pairing?.code ?? '—'}</span>
-          <span className="pair-sep" aria-hidden />
-          <span className="hint">
-            {strings.pairing.singleUse} ·{' '}
-            {expired ? strings.pairing.expired : strings.pairing.expiresIn(clock(remaining))}
-          </span>
-          {expired ? (
-            <button type="button" className="link-btn" onClick={() => setAttempt((n) => n + 1)}>
-              {strings.pairing.newCode}
-            </button>
-          ) : null}
-        </div>
       </div>
 
       <PairingSteps code={pairing?.code ?? null} openedAt={openedAt} />
@@ -134,9 +142,10 @@ function AddDevice({ onClose }: { onClose: () => void }) {
       <section className="pair-scan">
         <h3 className="pair-scan-title">{strings.pairing.scanTitle}</h3>
         <div className="pair-scan-command">
-          <code>{scanCommand}</code>
+          <CommandLine command={scanCommand} />
           <Button
             small
+            widest={strings.common.copied}
             onClick={async () => {
               await copyText(scanCommand);
               setCopied('scan');
@@ -159,15 +168,14 @@ function AddDevice({ onClose }: { onClose: () => void }) {
       {manual ? (
         <ol className="pair-manual-steps">
           {strings.pairing.manualSteps.map((line) => (
-            <li key={line}>{line}</li>
+            <li key={line}>
+              <WholeSentence text={line} />
+            </li>
           ))}
           <li>
-            <code>
-              {strings.pairing.manualPairCommand(
-                window.location.origin,
-                pairing?.code ?? 'RC-XXXX-XXXX',
-              )}
-            </code>
+            <CommandLine
+              command={strings.pairing.manualPairCommand(origin, pairing?.code ?? 'RC-XXXX-XXXX')}
+            />
           </li>
         </ol>
       ) : null}

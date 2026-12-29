@@ -26,12 +26,20 @@ export interface PolishSpan {
   dictated: string;
 }
 
-/** The draft as the recogniser left it. */
-export const dictatedDraft = (span: PolishSpan): string => mergeDraft(span.base, span.dictated);
+/** These words as they stand behind the base, with the space before them if there is one. */
+const behindBase = (span: PolishSpan, words: string): string =>
+  mergeDraft(span.base, words).slice(span.base.length);
 
-/** The same draft with the dictated span replaced by what the model returned. */
-export const polishedDraft = (span: PolishSpan, polished: string): string =>
-  mergeDraft(span.base, polished);
+/**
+ * The draft with other words at its end, or null where it does not end with
+ * those of the span. Only its end is looked at: a message that was refused may
+ * have come back in front of the base since.
+ */
+function exchanged(current: string, span: PolishSpan, words: string, by: string): string | null {
+  const end = behindBase(span, words);
+  if (!current.endsWith(end)) return null;
+  return current.slice(0, current.length - end.length) + behindBase(span, by);
+}
 
 /**
  * Whether these words can be sent at all: an empty dictation has nothing to
@@ -90,8 +98,7 @@ export function polishRequest(
 export function applyPolished(current: string, span: PolishSpan, polished: string): string | null {
   const text = polished.trim();
   if (text.length === 0) return null;
-  if (current !== dictatedDraft(span)) return null;
-  const next = polishedDraft(span, text);
+  const next = exchanged(current, span, span.dictated, text);
   return next === current ? null : next;
 }
 
@@ -99,7 +106,5 @@ export function applyPolished(current: string, span: PolishSpan, polished: strin
  * Undo: the words as they were dictated, or null when the field no longer holds
  * what the model wrote, in which case there is nothing to put back.
  */
-export function undoPolished(current: string, span: PolishSpan, polished: string): string | null {
-  if (current !== polishedDraft(span, polished)) return null;
-  return dictatedDraft(span);
-}
+export const undoPolished = (current: string, span: PolishSpan, polished: string): string | null =>
+  exchanged(current, span, polished, span.dictated);

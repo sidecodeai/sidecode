@@ -1,0 +1,305 @@
+/*
+ * The material and the corner of the app, as classes combined with an element's
+ * own: `.glass`, `.glass-flat`, `.sheet`, `.ink-glass` and `.danger-glass` for
+ * what it is made of, `.squircle` for its corner.
+ */
+
+:root {
+  --glass-body: transparent;
+  --glass-flat-body: rgba(255, 255, 255, 0.4);
+  --sheet: rgba(250, 250, 251, 0.86);
+  --sheet-solid: #fafafb;
+  /* The light along a sheet's upper and lower edge. */
+  --sheet-rims: inset 0 1.5px 0.5px #fff, inset 0 -1.2px 0.7px rgba(255, 255, 255, 0.9);
+  /* Every one of these is a shade lighter than the page and no more. A reader
+     who asked for more contrast has a line around each; anyone else has none. */
+  --contrast-line: 0 0 #0000;
+}
+
+/*
+ * What an element's own class decides, at no weight, so that class wins in
+ * whichever order the stylesheets arrive. `--c` is the radius of its corner.
+ */
+:where(.glass, .glass-flat) {
+  --c: 18px;
+  position: relative;
+}
+
+/*
+ * Glass, for everything that floats. The body is the page behind it in a fog,
+ * four levels lighter than the canvas, with a band of shade under the upper rim
+ * that opens out downwards and inwards. A tint, for a hover, goes over
+ * `--glass-body` as a background image: that colour is all there is behind the
+ * words when nothing can be blurred.
+ *
+ * The fog leaves little of the page. A black button that slides by is a shade of
+ * three or four levels, because the faintest words on glass have five to lose
+ * before they are under 4.5:1. It is worked into the filter: on a colour of the
+ * element's own the faint shades drawn over it would come out deeper. The two
+ * numbers also hold where a browser rounds to whole levels between one function
+ * and the next, as Firefox does.
+ */
+.glass {
+  isolation: isolate;
+  background-color: var(--glass-body);
+  -webkit-backdrop-filter: blur(9px) contrast(0.015) brightness(1.927);
+  backdrop-filter: blur(9px) contrast(0.015) brightness(1.927);
+  box-shadow:
+    inset 0 15.2px 9.1px rgba(10, 10, 28, 0.024),
+    inset 12px 0 9px -4px rgba(10, 10, 28, 0.018),
+    inset -12px 0 9px -4px rgba(10, 10, 28, 0.018),
+    inset 0.8px 0 0.8px rgba(10, 10, 28, 0.012),
+    inset -0.8px 0 0.8px rgba(10, 10, 28, 0.012),
+    0 2.5px 4px rgba(10, 10, 28, 0.008);
+}
+
+/* The same on the small discs of a list, where a blur would have nothing to show. */
+.glass-flat {
+  isolation: isolate;
+  background-color: var(--glass-flat-body);
+  box-shadow:
+    inset 0 11px 6.6px rgba(10, 10, 28, 0.022),
+    inset 8.6px 0 6.5px -2.9px rgba(10, 10, 28, 0.017),
+    inset -8.6px 0 6.5px -2.9px rgba(10, 10, 28, 0.017),
+    0 1.5px 3px rgba(10, 10, 28, 0.012);
+}
+
+/*
+ * The rims: white, 1.5 px above and below and none at the sides. Over the
+ * corner's radius they thin out to nothing, so the ends melt into the page.
+ * They lie over the body and under what the element holds.
+ */
+.glass::before,
+.glass-flat::before {
+  --rims: linear-gradient(
+    #000,
+    #000 calc(var(--c) * 0.12),
+    rgba(0, 0, 0, 0.72) calc(var(--c) * 0.3),
+    rgba(0, 0, 0, 0.14) calc(var(--c) * 0.62),
+    transparent calc(var(--c) * 0.82),
+    transparent calc(100% - var(--c) * 0.82),
+    rgba(0, 0, 0, 0.14) calc(100% - var(--c) * 0.62),
+    rgba(0, 0, 0, 0.72) calc(100% - var(--c) * 0.3),
+    #000 calc(100% - var(--c) * 0.12)
+  );
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  corner-shape: inherit;
+  pointer-events: none;
+  -webkit-mask: var(--rims);
+  mask: var(--rims);
+}
+
+.glass::before {
+  box-shadow:
+    var(--contrast-line),
+    inset 0 0.7px 0.5px rgba(247, 247, 247, 0.75),
+    inset 0 2.5px 0.5px #fff,
+    inset 0 4.6px 4px rgba(255, 255, 255, 0.53),
+    inset 0 3.65px 5.9px rgba(255, 255, 255, 0.6),
+    inset 0 -0.5px 0.5px rgba(247, 247, 247, 0.75),
+    inset 0 -1.5px 0.75px #fff,
+    inset 0 -2.85px 0.2px rgba(255, 255, 255, 0.35),
+    inset 0 -3.05px 2.9px rgba(255, 255, 255, 0.76);
+}
+
+.glass-flat::before {
+  box-shadow:
+    var(--contrast-line),
+    inset 0 0.5px 0.5px rgba(247, 247, 247, 0.7),
+    inset 0 1.9px 0.5px #fff,
+    inset 0 3.4px 3px rgba(255, 255, 255, 0.5),
+    inset 0 2.8px 4.4px rgba(255, 255, 255, 0.55),
+    inset 0 -0.4px 0.5px rgba(247, 247, 247, 0.7),
+    inset 0 -1.3px 0.6px #fff,
+    inset 0 -2.4px 2.2px rgba(255, 255, 255, 0.7);
+}
+
+/*
+ * A thicker sheet of the glass, for what opens over text, where words behind
+ * words could not be read: a panel (popover.css), and the one card of a page
+ * that is a form and nothing else.
+ */
+.sheet,
+.popover-panel {
+  background: var(--sheet);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow:
+    var(--contrast-line),
+    var(--sheet-rims),
+    0 0 0 0.5px rgba(10, 10, 28, 0.08),
+    0 2px 6px rgba(10, 10, 28, 0.04),
+    0 12px 32px rgba(10, 10, 28, 0.12);
+}
+
+/* Dark glass, for the one thing to press next, and red where it cannot be taken back. */
+.ink-glass {
+  background: linear-gradient(#303035, #19191c 46%, #101012);
+}
+
+.danger-glass {
+  background: linear-gradient(#cf4a3e, #bb3a2d 46%, #a93225);
+}
+
+.ink-glass,
+.danger-glass {
+  color: #fff;
+  box-shadow:
+    inset 0 0.5px 0.5px rgba(0, 0, 0, 0.35),
+    inset 0 1.5px 0.8px rgba(255, 255, 255, 0.34),
+    inset 0 4px 5px rgba(255, 255, 255, 0.09),
+    inset 0 -1.2px 0.8px rgba(255, 255, 255, 0.13),
+    0 2px 4px rgba(10, 10, 28, 0.05);
+}
+
+/*
+ * A continuous corner. `--r` is the radius one would name for it. Where the
+ * browser draws a superellipse the curve starts half as far again, which reads
+ * as the same corner; anywhere else that longer radius would only be too round.
+ */
+.squircle {
+  border-radius: var(--r);
+}
+
+@supports (corner-shape: superellipse(1.7)) {
+  .squircle {
+    border-radius: calc(var(--r) * 1.528);
+    corner-shape: superellipse(1.7);
+  }
+}
+
+/* The line takes no room, and lies inside the ring of what has the focus. The
+   rims end before the corners do, and it goes all the way round. */
+@media (prefers-contrast: more) {
+  :root {
+    --contrast-line: inset 0 0 0 1px #6d6d70;
+  }
+
+  .glass::before,
+  .glass-flat::before {
+    -webkit-mask: none;
+    mask: none;
+  }
+}
+
+/* Nothing to blur with, a reader who asked for less to look through, or a system
+   that chooses every colour itself: the body turns solid, in the colour glass has
+   over an empty page, or in the system's. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-body: #f9f9fa;
+    --sheet: #f9f9fa;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root {
+    --glass-body: #f9f9fa;
+    --glass-flat-body: #f9f9fa;
+    --sheet: #f9f9fa;
+  }
+
+  .glass,
+  .sheet,
+  .popover-panel {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/*
+ * A system that chooses every colour itself (a contrast theme of Windows) draws no
+ * shadow and no gradient, and leaves one colour under everything: none of these
+ * would be seen, nor what is chosen, nor a mark that is only a fill. This is the one
+ * place that puts them back. What has a body has a line of the system's inside its
+ * edge, where it moves nothing. The line has no weight, so where a control has the
+ * focus its ring is drawn, and not the line.
+ */
+@media (forced-colors: active) {
+  /* A drawing keeps the colour it was given, which on a black page is not seen. */
+  :root {
+    --icon: CanvasText;
+  }
+
+  :where(.glass, .glass-flat, .sheet, .modal, .segmented, .tooltip, .avatar, .user-bubble) {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  :where(.btn, .ink-glass, .danger-glass, .round-btn, .switch, .chat-menu-switch) {
+    outline: 1px solid ButtonBorder;
+    outline-offset: -1px;
+  }
+
+  /* One that takes the focus only to be read out has no ring, by rules that weigh more. */
+  .popover-panel {
+    outline: 1px solid CanvasText !important;
+    outline-offset: -1px !important;
+  }
+
+  /* Chosen among a few, or on: the system's colour for that. */
+  .tab.active,
+  .settings-nav-item.active,
+  .segmented > button:is([aria-pressed='true'], [aria-selected='true']),
+  .switch,
+  .chat-menu-switch {
+    --ink: Highlight;
+    --fill-selected: Highlight;
+    --text-name: HighlightText;
+    --icon: HighlightText;
+    --knob: HighlightText;
+    --line-strong: Canvas;
+    forced-color-adjust: none;
+  }
+
+  .switch[aria-checked='false'] {
+    --off: Canvas;
+    --knob: CanvasText;
+  }
+
+  /* Where what is chosen holds colours of its own, a line says which one it is. */
+  :where(
+    .session-item.active > .session-item-open,
+    .command-row.active,
+    .start-agent:has(input:checked),
+    .live-call[aria-current='true'],
+    .speed-toggle.on
+  ) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  /* A mark that is only a fill: a dot keeps its colour, and what is drawn in the ink
+     has that of the words. */
+  .dot,
+  .live-dot,
+  .live-orb,
+  .sidebar-toggle-dot,
+  .agent-disc-ring,
+  .spinner,
+  .stop-mark,
+  .item-glyph::before,
+  .menu-item.selected::after,
+  .md ul > li::before {
+    --ink: CanvasText;
+    --state-work: CanvasText;
+    color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  /* A track and how far it is filled, light and dark as ever. */
+  .effort-track,
+  .quota-bar,
+  .pair-progress {
+    forced-color-adjust: none;
+  }
+
+  /* A ring's track is light on a black page too, and the words are as light. */
+  .todo-ring {
+    --icon: Highlight;
+  }
+}

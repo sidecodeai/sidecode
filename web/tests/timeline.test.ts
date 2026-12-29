@@ -109,6 +109,16 @@ describe('timeline reducer', () => {
     expect(state.lastSeq).toBe(6);
   });
 
+  it('ignores kinds it has never heard of, and moves on past them', () => {
+    const state = applyEvents(emptyTimeline(), [
+      { seq: 1, ts: 1, kind: 'postcard', block_id: 'x', text: 'Greetings' },
+      // Every object has a member of this name.
+      { seq: 2, ts: 2, kind: 'constructor' },
+    ] as unknown as SessionEvent[]);
+    expect(state.order).toEqual([]);
+    expect(state.lastSeq).toBe(2);
+  });
+
   it('renders interrupted turns but not clean ones', () => {
     let state = emptyTimeline();
     state = applyEvent(state, {
@@ -548,8 +558,10 @@ describe('optimistic sends (A12)', () => {
 });
 
 /**
- * The two detail levels, `docs/DESIGN.md` § "The timeline". Simple draws only
- * what is written to the person; Detailed is the transcript entire.
+ * The two detail levels, `docs/DESIGN.md` § "The timeline". Both draw what an
+ * agent did; Simple keeps what happened inside a tool call behind that call and
+ * leaves out what agents say to each other, and Detailed is the transcript
+ * entire. How steps share a row is `timelineRows.test.ts`.
  */
 describe('detail levels', () => {
   const event = (partial: Record<string, unknown>): SessionEvent => partial as unknown as SessionEvent;
@@ -601,18 +613,40 @@ describe('detail levels', () => {
     expect(view.children.task1?.map((item) => item.key)).toEqual(['sub1', 'ap1']);
   });
 
-  it('drops the workings at Simple, in place, not collapsed', () => {
+  it('keeps the steps at Simple, and brings a card waiting on an answer out of the call that holds it', () => {
     const view = selectView(conversation(), 'simple');
-    expect(view.roots.map((item) => item.key)).toEqual(['u1', 'ap1', 'a1', 'notice#7']);
-    expect(view.children).toEqual({});
+    // The approval keeps its place in the transcript; the sub-agent's own text
+    // stays with the tool call that holds it.
+    expect(view.roots.map((item) => item.key)).toEqual(['u1', 'th1', 'task1', 'ap1', 'a1', 'notice#7']);
+    expect(view.children.task1?.map((item) => item.key)).toEqual(['sub1']);
   });
 
-  it('promotes a card waiting on an answer out of a hidden tool call', () => {
-    const roots = selectView(conversation(), 'simple').roots;
-    // The approval keeps its place in the transcript; the sub-agent's own text
-    // goes with the tool row that held it.
-    expect(roots.map((item) => item.key)).toContain('ap1');
-    expect(roots.map((item) => item.key)).not.toContain('sub1');
+  it('leaves out what another agent said at Simple only (A34)', () => {
+    const state = applyEvents(conversation(), [
+      event({ seq: 8, ts: 8, kind: 'user_message', block_id: 'ag1', source: 'agent', text: 'reporting back' }),
+    ]);
+    expect(selectView(state, 'simple').roots.map((item) => item.key)).not.toContain('ag1');
+    expect(selectView(state, 'detailed').roots.at(-1)?.key).toBe('ag1');
+  });
+
+  it('gives a block of its own to one whose parent holds nothing', () => {
+    const answered = event({
+      seq: 8,
+      ts: 8,
+      kind: 'tool_call',
+      block_id: 'cmd1',
+      tool: '/usage',
+      title: '/usage',
+      status: 'succeeded',
+      started_at: 8,
+    });
+    const child = (seq: number, parent: string): SessionEvent =>
+      event({ seq, ts: seq, kind: 'assistant_text', block_id: `c${seq}`, parent_block_id: parent, text: 'x', done: true });
+    const state = applyEvents(conversation(), [answered, child(9, 'cmd1'), child(10, 'gone')]);
+    for (const detail of ['simple', 'detailed'] as const) {
+      const keys = selectView(state, detail).roots.map((item) => item.key);
+      expect(keys.slice(-3)).toEqual(['cmd1', 'c9', 'c10']);
+    }
   });
 
   it('keeps a slash command’s own output at both levels (A27)', () => {

@@ -9,10 +9,18 @@
  * (`stores/settings.ts`). The width slides only for a fold the person asked
  * for: the stored choice an account's settings bring on load lands at once.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
 import { useSettings } from '../../stores/settings';
 
-/** The width from which the sidebar is drawn (`chat.css`). */
+/** The width from which the sidebar is drawn (`sidebar.css`). */
 const WIDE = '(min-width: 1024px)';
 
 /** Whether this system writes the command key as ⌘ rather than Ctrl. */
@@ -32,9 +40,22 @@ export function isSidebarShortcut(e: KeyboardEvent): boolean {
 /** Whether the window draws the sidebar; jsdom, which measures nothing, counts as wide. */
 const sidebarDrawn = (): boolean => window.matchMedia?.(WIDE).matches ?? true;
 
-/** A dialog or a menu over the page, whose keys are its own. */
+const onWidthCrossed = (notify: () => void): (() => void) => {
+  const wide = window.matchMedia?.(WIDE);
+  wide?.addEventListener('change', notify);
+  return () => wide?.removeEventListener('change', notify);
+};
+
+/** Whether the window is wide enough for the sidebar, kept current. */
+export const useSidebarDrawn = (): boolean => useSyncExternalStore(onWidthCrossed, sidebarDrawn);
+
+/**
+ * A dialog or a menu over the page, whose keys are its own. The voice assistant's
+ * panel is on the menus' sheet and is neither: the page goes on beside it for as
+ * long as a call lasts.
+ */
 const overlayOpen = (): boolean =>
-  document.querySelector('[aria-modal="true"], .popover-panel') !== null;
+  document.querySelector('[aria-modal="true"], .popover-panel:not(.live-panel)') !== null;
 
 export function useSidebarFold(): {
   collapsed: boolean;
@@ -50,11 +71,12 @@ export function useSidebarFold(): {
   const aside = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   // What had focus inside the sidebar when the fold was asked for.
-  const focused = useRef<Element | null>(null);
+  const focused = useRef<HTMLElement | null>(null);
 
   const setCollapsed = useCallback((next: boolean) => {
     const active = document.activeElement;
-    focused.current = active !== null && aside.current?.contains(active) === true ? active : null;
+    const inside = active instanceof HTMLElement && aside.current?.contains(active) === true;
+    focused.current = inside ? active : null;
     setMoving(true);
     useSettings.getState().setSidebarCollapsed(next);
   }, []);
@@ -64,11 +86,14 @@ export function useSidebarFold(): {
   // on any of it goes to the toggle, which both states draw, in the fold's own
   // commit and before the browser paints, rather than falling to the page —
   // whether the fold came from the shortcut or from a click that left focus
-  // where it was, as Safari's does. Focus on what both states keep stays.
+  // where it was, as Safari's does. Focus on what both states keep stays with
+  // it, though the browser drops it from a control the fold puts elsewhere in
+  // the column.
   useLayoutEffect(() => {
     const had = focused.current;
     focused.current = null;
-    if (had !== null && !had.isConnected) toggle.current?.focus({ preventScroll: true });
+    if (had === null || had === document.activeElement) return;
+    (had.isConnected ? had : toggle.current)?.focus({ preventScroll: true });
   }, [collapsed]);
 
   useEffect(() => {

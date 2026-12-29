@@ -1,11 +1,12 @@
 /**
  * The mock device's scripted remote turn, so what `npm run dev:mock` does can be
  * read without a socket: in any session, not only the demo's, the turn stops
- * at its approval and then at its question and goes on when each is answered;
- * each turn has ids of its own, so a second turn in a session neither reuses nor
- * reopens the first one's blocks or cards; only its end takes the next queued
- * message; and Stop, or a send that interrupts, takes back everything the
- * interrupted turn still had on its way, leaving other sessions' scripts alone.
+ * at its approval and then at its question, goes on when each is answered and
+ * ends when what it asks for is refused; each turn has ids of its own, so a
+ * second turn in a session neither reuses nor reopens the first one's blocks or
+ * cards; only its end takes the next queued message; and Stop, or a send that
+ * interrupts, takes back everything the interrupted turn still had on its way,
+ * leaving other sessions' scripts alone.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { turnPlayer } from '../mock/turns';
@@ -36,9 +37,10 @@ function recorded() {
     const shown = of(sessionId).filter((event) => event.kind === kind).at(-1);
     return shown ? (requestOf(shown) ?? '') : '';
   };
-  const approve = (sessionId: string) => turns.approved(sessionId, card(sessionId, 'approval'));
+  const approve = (sessionId: string) => turns.decided(sessionId, card(sessionId, 'approval'), true);
+  const refuse = (sessionId: string) => turns.decided(sessionId, card(sessionId, 'approval'), false);
   const answer = (sessionId: string) => turns.answered(sessionId, card(sessionId, 'question'));
-  return { events, ended, turns, of, kinds, lastState, card, approve, answer };
+  return { events, ended, turns, of, kinds, lastState, card, approve, refuse, answer };
 }
 
 beforeEach(() => {
@@ -52,7 +54,7 @@ afterEach(() => {
 describe('a scripted remote turn', () => {
   it('stops at its approval, then its question, and ends only once both are answered', () => {
     const { ended, turns, lastState, kinds, approve, answer } = recorded();
-    turns.startTurn('ses-new', 'Hello from QA', 'req-1');
+    turns.startTurn('ses-new', { text: 'Hello from QA', blockId: 'req-1' });
     vi.runAllTimers();
     expect(lastState('ses-new')).toBe('needs_approval');
     expect(kinds('ses-new')).toContain('approval');
@@ -71,21 +73,38 @@ describe('a scripted remote turn', () => {
     expect(ended).toEqual(['ses-new']);
   });
 
+  it('ends without the command when it is refused', () => {
+    const { ended, turns, of, kinds, lastState, refuse } = recorded();
+    turns.startTurn('ses-new', { text: 'Hello from QA' });
+    vi.runAllTimers();
+    const shown = kinds('ses-new').length;
+
+    expect(refuse('ses-new')).toBe(true);
+    vi.runAllTimers();
+    expect(kinds('ses-new').slice(shown)).toEqual(['status', 'assistant_text', 'turn_completed', 'status']);
+    expect(lastState('ses-new')).toBe('idle');
+    const [began, completed] = ['turn_started', 'turn_completed'].map((kind) =>
+      turnOf(of('ses-new').find((event) => event.kind === kind)!),
+    );
+    expect(completed).toBe(began);
+    expect(ended).toEqual(['ses-new']);
+  });
+
   it('goes on only from the card it waits at', () => {
     const { ended, turns, events, card } = recorded();
-    turns.startTurn('ses-new', 'Hello from QA');
-    turns.approved('ses-new', 'req-not-shown-yet');
+    turns.startTurn('ses-new', { text: 'Hello from QA' });
+    turns.decided('ses-new', 'req-not-shown-yet', true);
     vi.runAllTimers();
     const approval = card('ses-new', 'approval');
     const shown = events.length;
 
     turns.answered('ses-new', approval);
-    turns.approved('ses-new', 'req-some-other-card');
+    turns.decided('ses-new', 'req-some-other-card', false);
     vi.runAllTimers();
     expect(events).toHaveLength(shown);
 
-    turns.approved('ses-new', approval);
-    turns.approved('ses-new', approval);
+    turns.decided('ses-new', approval, true);
+    turns.decided('ses-new', approval, true);
     vi.runAllTimers();
     expect(events.filter(({ event }) => event.kind === 'question')).toHaveLength(1);
     expect(ended).toEqual([]);
@@ -93,7 +112,7 @@ describe('a scripted remote turn', () => {
 
   it('plays every session of its own, the demo session and a new one alike', () => {
     const { ended, turns, lastState, approve, answer } = recorded();
-    for (const sessionId of ['ses-flaky', 'ses-new']) turns.startTurn(sessionId, 'Go');
+    for (const sessionId of ['ses-flaky', 'ses-new']) turns.startTurn(sessionId, { text: 'Go' });
     vi.runAllTimers();
     for (const sessionId of ['ses-flaky', 'ses-new']) approve(sessionId);
     vi.runAllTimers();
@@ -108,7 +127,7 @@ describe('a scripted remote turn', () => {
 describe('two turns in a row in one session', () => {
   it('gives the second turn its own ids, so the first turn’s blocks and cards stay as they were', () => {
     const { ended, turns, of, lastState, card, approve, answer } = recorded();
-    turns.startTurn('ses-new', 'Hello from QA', 'req-1');
+    turns.startTurn('ses-new', { text: 'Hello from QA', blockId: 'req-1' });
     vi.runAllTimers();
     approve('ses-new');
     vi.runAllTimers();
@@ -118,7 +137,7 @@ describe('two turns in a row in one session', () => {
     const firstApproval = card('ses-new', 'approval');
     const firstQuestion = card('ses-new', 'question');
 
-    turns.startTurn('ses-new', 'Second from QA', 'req-2');
+    turns.startTurn('ses-new', { text: 'Second from QA', blockId: 'req-2' });
     vi.runAllTimers();
     const second = of('ses-new').slice(first.length);
     expect(second.find((event) => event.kind === 'user_message')).toMatchObject({ block_id: 'req-2' });
@@ -133,7 +152,7 @@ describe('two turns in a row in one session', () => {
     expect(lastState('ses-new')).toBe('needs_approval');
 
     // The first turn's cards, already answered, move nothing.
-    turns.approved('ses-new', firstApproval);
+    turns.decided('ses-new', firstApproval, true);
     turns.answered('ses-new', firstQuestion);
     vi.runAllTimers();
     expect(of('ses-new').slice(first.length)).toHaveLength(second.length);
@@ -153,7 +172,7 @@ describe('two turns in a row in one session', () => {
 describe('Stop', () => {
   it('takes back the rest of the interrupted turn, its approval included', () => {
     const { ended, turns, events, approve, answer } = recorded();
-    turns.startTurn('ses-new', 'Hello from QA');
+    turns.startTurn('ses-new', { text: 'Hello from QA' });
     vi.advanceTimersByTime(1_000);
     const shown = events.length;
     expect(shown).toBeGreaterThan(0);
@@ -172,7 +191,7 @@ describe('Stop', () => {
 
   it('forgets where a turn waited, so a late answer plays nothing', () => {
     const { turns, events, approve } = recorded();
-    turns.startTurn('ses-new', 'Hello from QA');
+    turns.startTurn('ses-new', { text: 'Hello from QA' });
     vi.runAllTimers();
     turns.cancel('ses-new');
     const shown = events.length;
@@ -183,8 +202,8 @@ describe('Stop', () => {
 
   it('leaves the other sessions’ scripts running', () => {
     const { turns, lastState } = recorded();
-    turns.startTurn('ses-new', 'Hello from QA');
-    turns.startTurn('ses-other', 'Hello too');
+    turns.startTurn('ses-new', { text: 'Hello from QA' });
+    turns.startTurn('ses-other', { text: 'Hello too' });
     vi.advanceTimersByTime(1_000);
     turns.cancel('ses-new');
     vi.runAllTimers();
@@ -194,13 +213,13 @@ describe('Stop', () => {
 
   it('clears the way for an interrupting send: only the new turn plays and goes on', () => {
     const { events, ended, turns, lastState, approve, answer } = recorded();
-    turns.startTurn('ses-new', 'Hello from QA', 'req-1');
+    turns.startTurn('ses-new', { text: 'Hello from QA', blockId: 'req-1' });
     vi.advanceTimersByTime(1_000);
     const before = events.length;
 
     // session.send with mode "interrupt": cancel, then the new turn.
     turns.cancel('ses-new');
-    turns.startTurn('ses-new', 'Do this instead', 'req-2');
+    turns.startTurn('ses-new', { text: 'Do this instead', blockId: 'req-2' });
     vi.runAllTimers();
     const after = events.slice(before).map(({ event }) => event.kind);
     expect(after.filter((kind) => kind === 'turn_started')).toHaveLength(1);

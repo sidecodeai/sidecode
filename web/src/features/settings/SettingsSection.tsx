@@ -1,12 +1,12 @@
 /**
  * One section of Settings as its address draws it. On a narrow screen the way
  * back to the list and the section's title come first; on a wide screen the nav
- * beside it says which section this is, so the back link is not drawn and the
+ * beside it says which section this is, so the way back is not drawn and the
  * title is kept for assistive technology alone (`settings.css`).
  */
 import type { ComponentType } from 'react';
-import { ChevronLeft } from 'lucide-react';
-import { Link } from 'react-router';
+import { ArrowLeft } from 'lucide-react';
+import { DiscLink } from '../../components/DiscLink';
 import { strings } from '../../strings';
 import { ConnectedAppsSection } from '../connected-apps/ConnectedAppsSection';
 import { AccountSection } from './AccountSection';
@@ -37,10 +37,9 @@ export function SettingsSection({ id }: { id: SectionId }) {
   return (
     <>
       <div className="settings-section-head">
-        <Link to="/settings" className="settings-back">
-          <ChevronLeft size={18} aria-hidden />
-          {strings.settings.title}
-        </Link>
+        <DiscLink to="/settings" label={strings.nav.backToSettings} className="settings-back">
+          <ArrowLeft aria-hidden />
+        </DiscLink>
         <h2 className="settings-section-title">{sectionLabel(id)}</h2>
       </div>
       <Content />

@@ -1,0 +1,68 @@
+/*
+ * What the highlighter tells apart in a piece of code (`Markdown.tsx`), in the
+ * page's own quiet hues: the blue of a link, a green and an amber like those of
+ * its states, and a plum for the words of the language. Nothing is red, which
+ * on this page says that something went wrong. Every one of them is dark enough
+ * to read on the card (4.5:1), and what is not named here keeps the card's ink.
+ * A change has no such words: its lines are drawn by `blocks/DiffView.tsx`.
+ */
+
+.hljs-comment,
+.hljs-quote,
+.hljs-formula {
+  color: var(--text-verb);
+}
+
+.hljs-keyword,
+.hljs-doctag,
+.hljs-name,
+.hljs-selector-tag,
+.hljs-template-tag,
+.hljs-variable.language_ {
+  color: #7c4a96;
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-attr,
+.hljs-attribute,
+.hljs-selector-id,
+.hljs-selector-class,
+.hljs-selector-attr,
+.hljs-selector-pseudo,
+.hljs-meta,
+.hljs-bullet,
+.hljs-link {
+  color: var(--link);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-code {
+  color: #2f7650;
+}
+
+.hljs-number,
+.hljs-literal,
+.hljs-type,
+.hljs-title.class_,
+.hljs-built_in,
+.hljs-symbol,
+.hljs-variable,
+.hljs-template-variable {
+  color: #8a5a12;
+}
+
+/* Code inside a string is code again. */
+.hljs-subst {
+  color: #2a2a2e;
+}
+
+.hljs-strong,
+.hljs-section {
+  font-weight: 600;
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}

@@ -7,6 +7,8 @@
  * dialog, which stays open. Not now is the button that has the focus.
  */
 import { useState } from 'react';
+import { Button } from '../../components/Button';
+import { FormError } from '../../components/Field';
 import { Modal } from '../../components/Modal';
 import { strings } from '../../strings';
 import './consent.css';
@@ -26,21 +28,9 @@ interface Props {
   onClose: () => void;
   /** Not now, Escape or a press outside: said before the dialog closes. */
   onDecline?: () => void;
-  /** What a rejected `onAgree` is said as. */
-  failure?: string;
 }
 
-export function ConsentDialog({
-  open,
-  title,
-  lead,
-  points,
-  paragraphs,
-  onAgree,
-  onClose,
-  onDecline,
-  failure = strings.errors.setFailed,
-}: Props) {
+export function ConsentDialog({ open, title, lead, points, paragraphs, onAgree, onClose, onDecline }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const c = strings.consent;
@@ -58,7 +48,7 @@ export function ConsentDialog({
       await onAgree();
       onClose();
     } catch {
-      setError(failure);
+      setError(strings.errors.setFailed);
     } finally {
       setBusy(false);
     }
@@ -72,12 +62,10 @@ export function ConsentDialog({
       width={480}
       footer={
         <>
-          <button type="button" className="btn" onClick={decline}>
-            {c.notNow}
-          </button>
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void agree()}>
+          <Button onClick={decline}>{c.notNow}</Button>
+          <Button variant="primary" disabled={busy} onClick={() => void agree()}>
             {c.agree}
-          </button>
+          </Button>
         </>
       }
     >
@@ -93,11 +81,7 @@ export function ConsentDialog({
             {paragraph}
           </p>
         ))}
-        {error === null ? null : (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
+        <FormError text={error} />
       </div>
     </Modal>
   );

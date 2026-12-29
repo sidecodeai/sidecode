@@ -25,6 +25,30 @@ export interface Viewport {
   height: number;
 }
 
+/**
+ * The window as far as a panel in it can be seen. A scroll bar that takes room at
+ * its side is left out, which `innerWidth` counts in. The height is the larger of
+ * two, for a panel is placed in the whole window: once a phone's address bar has
+ * slid away the root's `clientHeight` is still the lower one from before, and while
+ * an iPhone shows the page enlarged, as it does to type in a field of small letters,
+ * `innerHeight` is that of the part on screen.
+ */
+export const visibleWindow = (): Viewport => ({
+  width: document.documentElement.clientWidth,
+  height: Math.max(document.documentElement.clientHeight, window.innerHeight),
+});
+
+/**
+ * Whether the window shows nothing of a panel's button: a scroll has taken it over
+ * the upper edge or under the lower one, or it is not drawn at all. The panel is not
+ * left open then. Alone it would lie over the bar at the top, cut by the edge.
+ */
+export function isOutOfWindow(button: HTMLElement | null): boolean {
+  if (!button) return false;
+  const { top, bottom } = button.getBoundingClientRect();
+  return bottom <= 0 || top >= visibleWindow().height;
+}
+
 /** A point in viewport coordinates: where a pointer was, or where a row ends. */
 export interface Point {
   x: number;

@@ -1,0 +1,102 @@
+/*
+ * One line of glass, 48 px tall, with its buttons 4 px inside: a 40 px button
+ * and a 24 px corner share their centre. Everything in it is placed by name, so
+ * a part that is missing leaves no gap.
+ */
+.composer-box {
+  --c: 24px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'above above above above'
+    'lead field options trail';
+  align-items: center;
+  min-height: var(--composer-h);
+  padding: 4px;
+  border-radius: var(--c);
+  color: var(--text-body);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.composer-box[data-expanded] {
+  grid-template-areas:
+    'above above above above'
+    'field field field field'
+    'lead . options trail';
+}
+
+.composer-box-above {
+  grid-area: above;
+  min-width: 0;
+  padding: 8px 14px 4px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.composer-box-lead {
+  grid-area: lead;
+}
+
+.composer-box-field {
+  grid-area: field;
+  min-width: 0;
+  padding-left: 3px;
+}
+
+.composer-box[data-expanded] > .composer-box-field {
+  padding: 9px 14px 3px;
+}
+
+.composer-box-options {
+  grid-area: options;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.composer-box-trail {
+  grid-area: trail;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The buttons either side of the field are icons alone, as large as the round
+   button they stand in line with. */
+.composer-box-lead > .icon-btn,
+.composer-box-trail > .icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--ink);
+}
+
+.composer-box-trail > .icon-btn {
+  width: 36px;
+  height: 36px;
+}
+
+.composer-box-lead > .icon-btn:hover,
+.composer-box-trail > .icon-btn:hover {
+  background: transparent;
+}
+
+@media (hover: hover) {
+  .composer-box-lead > .icon-btn:hover:not(:disabled),
+  .composer-box-trail > .icon-btn:hover:not(:disabled) {
+    background: var(--hover);
+  }
+}
+
+.composer-box-lead > .icon-btn > svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.7;
+}
+
+.composer-box-trail > .icon-btn > svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.7;
+}

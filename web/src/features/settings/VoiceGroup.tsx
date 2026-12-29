@@ -2,10 +2,10 @@
  * A29, A65 — the Voice section: the AI features that send what the person says
  * or dictates to a third-party AI service, each a switch with the sentence that
  * names the service, and each asking first: dictation, whether a model tidies it
- * up before it is sent, and the voice assistant. One surface with no caption,
+ * up before it is sent, and the voice assistant. One card with no caption,
  * since the section's title already says Voice. A gateway that offers no
  * transcription and a gateway with no polish model each say so in their own
- * row; the surface never collapses to a note.
+ * row; the card never collapses to a note.
  *
  * The polish switch reads on while the account's polish is on and this browser
  * holds its permission: turning it on asks, then writes it on; turning it off
@@ -31,6 +31,7 @@ import { SettingsRow } from './SettingsRow';
 
 export function VoiceGroup() {
   const polish = useConnection((s) => s.polish);
+  const greeted = useConnection((s) => s.helloAt !== null);
   const polishEnabled = useSettings((s) => s.polishEnabled);
   const setPolishEnabled = useSettings((s) => s.setPolishEnabled);
   const username = useAuth((s) => s.username);
@@ -55,7 +56,9 @@ export function VoiceGroup() {
         <SettingsRow
           title={strings.settings.polish}
           sentence={
-            polish.enabled ? strings.settings.polishNote(names.polish) : strings.settings.polishServerDisabled
+            greeted && !polish.enabled
+              ? strings.settings.polishServerDisabled
+              : strings.settings.polishNote(names.polish)
           }
           target
           control={
@@ -92,13 +95,14 @@ function PolishRows() {
   const setPolishModel = useSettings((s) => s.setPolishModel);
   const polishStrength = useSettings((s) => s.polishStrength);
   const setPolishStrength = useSettings((s) => s.setPolishStrength);
-  const [models, setModels] = useState<PolishModel[]>([]);
+  const [models, setModels] = useState<PolishModel[] | null>(null);
   const [failed, setFailed] = useState(false);
 
   // A29: the list belongs to the gateway's provider, so it is asked for when
   // these rows are drawn. A gateway that lists nothing leaves the menu where it
-  // is, with what was chosen before; a list with nothing chosen yet settles on
-  // its first model, so the switch is all a first-time reader has to touch.
+  // is, with what was chosen before and nothing to open; a list with nothing
+  // chosen yet settles on its first model, so the switch is all a first-time
+  // reader has to touch.
   useEffect(() => {
     let live = true;
     api
@@ -111,7 +115,9 @@ function PolishRows() {
         if (first && useSettings.getState().polishModel.length === 0) setPolishModel(first.id);
       })
       .catch(() => {
-        if (live) setFailed(true);
+        if (!live) return;
+        setModels([]);
+        setFailed(true);
       });
     return () => {
       live = false;
@@ -119,7 +125,7 @@ function PolishRows() {
   }, [setPolishModel]);
 
   // The model chosen, by its name in the list, or by its id while there is no list.
-  const chosen = models.find((model) => model.id === polishModel)?.label || polishModel;
+  const chosen = models?.find((model) => model.id === polishModel)?.label || polishModel;
 
   return (
     <>
@@ -133,7 +139,7 @@ function PolishRows() {
             ariaLabel={strings.settings.polishModel}
             value={polishModel}
             onSelect={setPolishModel}
-            options={models.map((model) => ({ id: model.id, label: model.label }))}
+            options={models?.map((model) => ({ id: model.id, label: model.label })) ?? null}
             label={chosen || strings.settings.polishChooseModel}
             valueText={chosen || undefined}
           />

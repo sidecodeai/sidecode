@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { Button } from '../../components/Button';
+import { Field, FormError } from '../../components/Field';
 import { Modal } from '../../components/Modal';
-import { ApiError, api } from '../../lib/api';
+import { passwordRefusal, type PasswordField } from '../../lib/accountErrors';
+import { api } from '../../lib/api';
+import { refusedAt, useRefusal } from '../../lib/refusal';
 import { strings } from '../../strings';
 
 interface Props {
@@ -20,18 +23,18 @@ export function ChangePasswordModal({ onClose }: Props) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { refusal, refuse, changed } = useRefusal<PasswordField>();
 
   const ready = current.length > 0 && next.length >= MIN_PASSWORD;
 
   async function submit() {
     setBusy(true);
-    setError(null);
+    refuse(null);
     try {
       await api.changePassword(current, next);
       onClose();
     } catch (err) {
-      setError(passwordErrorText(err));
+      refuse(passwordRefusal(err, strings.account.passwordRule));
       setBusy(false);
     }
   }
@@ -52,44 +55,33 @@ export function ChangePasswordModal({ onClose }: Props) {
       }
     >
       <div className="form-stack">
-        <label className="label" htmlFor="rc-current-password">
-          {strings.account.currentPassword}
-        </label>
-        <input
+        <Field
           id="rc-current-password"
-          className="field"
+          label={strings.account.currentPassword}
+          error={refusedAt(refusal, 'current')}
           type="password"
           autoComplete="current-password"
           value={current}
-          onChange={(e) => setCurrent(e.target.value)}
+          onChange={(e) => {
+            setCurrent(e.target.value);
+            changed('current');
+          }}
         />
-        <label className="label" htmlFor="rc-new-password">
-          {strings.account.newPassword}
-        </label>
-        <input
+        <Field
           id="rc-new-password"
-          className="field"
+          label={strings.account.newPassword}
+          note={strings.account.passwordRule}
+          error={refusedAt(refusal, 'next')}
           type="password"
           autoComplete="new-password"
           value={next}
-          onChange={(e) => setNext(e.target.value)}
+          onChange={(e) => {
+            setNext(e.target.value);
+            changed('next');
+          }}
         />
-        {error ? (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        ) : null}
+        <FormError text={refusedAt(refusal, null)} />
       </div>
     </Modal>
   );
-}
-
-function passwordErrorText(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 401) return strings.account.wrongCurrentPassword;
-    if (err.status === 403) return strings.account.notAllowed;
-    if (err.status === 400) return strings.account.rules;
-    return err.message || strings.errors.generic;
-  }
-  return strings.errors.generic;
 }

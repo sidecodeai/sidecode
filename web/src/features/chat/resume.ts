@@ -61,6 +61,21 @@ export function limitEndText(limit: LimitStop, now: number = Date.now()): string
 }
 
 /**
+ * "Out of quota, back at 3:50 PM", or "about" where the device worked the time
+ * out itself: the words of the list of sessions and of the conversation alike.
+ */
+export function quotaResumeText(at: number, estimated: boolean | undefined, now: number = Date.now()): string {
+  const when = timeText(at, now);
+  return estimated ? strings.list.resumesAbout(when) : strings.list.resumesAt(when);
+}
+
+/** The same end and the time the device last set to go on at, in one sentence. */
+export function limitStopText(limit: LimitStop, resume?: ResumeEvent, now: number = Date.now()): string {
+  if (resume?.at !== undefined) return quotaResumeText(resume.at, resume.estimated, now);
+  return limit.resets_at ? strings.list.quotaBack(timeText(limit.resets_at, now)) : strings.list.outOfQuota;
+}
+
+/**
  * One of the device's steps as a timeline row, or null for `fired`: the moment
  * of resuming is the prompt in the person's bubble, not a row of its own.
  */

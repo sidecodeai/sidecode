@@ -1,5 +1,6 @@
 import type { KeyboardEvent } from 'react';
 import { Button } from '../../components/Button';
+import { FormError } from '../../components/Field';
 import { strings } from '../../strings';
 
 interface Props {
@@ -45,19 +46,21 @@ export function NewFolderRow({ name, busy, error, onChange, onSubmit, onCancel }
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}
         />
-        <Button
-          variant="primary"
-          small
-          disabled={busy || name.trim() === ''}
-          onClick={onSubmit}
-        >
-          {strings.newSession.newFolderCreate}
-        </Button>
-        <Button small disabled={busy} onClick={onCancel}>
-          {strings.common.cancel}
-        </Button>
+        <div className="picker-new-acts">
+          <Button
+            variant="primary"
+            small
+            disabled={busy || name.trim() === ''}
+            onClick={onSubmit}
+          >
+            {strings.newSession.newFolderCreate}
+          </Button>
+          <Button small disabled={busy} onClick={onCancel}>
+            {strings.common.cancel}
+          </Button>
+        </div>
       </div>
-      {error ? <p className="picker-new-error">{error}</p> : null}
+      <FormError text={error} />
     </div>
   );
 }

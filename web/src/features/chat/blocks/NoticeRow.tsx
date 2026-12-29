@@ -1,4 +1,6 @@
-import { AlertTriangle, CircleAlert, Clock, Info } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { CircleAlert, CircleStop, Clock, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { cx } from '../../../lib/cx';
 import { strings } from '../../../strings';
 import { limitEndText, resumeRowText } from '../resume';
 import type {
@@ -8,44 +10,55 @@ import type {
   TurnCompletedEvent,
 } from '../../../protocol/types';
 
-export function NoticeRow({ event }: { event: NoticeEvent }) {
-  const Icon = event.level === 'error' ? CircleAlert : event.level === 'warn' ? AlertTriangle : Info;
+interface NoticeProps {
+  icon: LucideIcon;
+  tone?: 'warn' | 'error';
+  /** An error is read out as soon as it is there. */
+  alert?: boolean;
+  children: ReactNode;
+}
+
+/** A word from the device or about the turn, in a step's measures but never cut short. */
+function Notice({ icon: Icon, tone, alert = false, children }: NoticeProps) {
   return (
-    <p className={`notice ${event.level}`}>
-      <Icon size={13} aria-hidden />
-      {event.text}
+    <p className={cx('notice', tone)} role={alert ? 'alert' : undefined}>
+      <Icon size={16} aria-hidden />
+      <span>{children}</span>
     </p>
   );
 }
 
-export function ErrorRow({ event }: { event: ErrorEvent }) {
+const LEVELS: Record<NoticeEvent['level'], Pick<NoticeProps, 'icon' | 'tone'>> = {
+  info: { icon: Info },
+  warn: { icon: TriangleAlert, tone: 'warn' },
+  error: { icon: CircleAlert, tone: 'error' },
+};
+
+export function NoticeRow({ event }: { event: NoticeEvent }) {
+  return <Notice {...LEVELS[event.level]}>{event.text}</Notice>;
+}
+
+/** What went wrong, in the words it came in. */
+export function ErrorLine({ event, alert }: { event: ErrorEvent; alert?: boolean }) {
   return (
-    <p className="notice error" role="alert">
-      <CircleAlert size={13} aria-hidden />
+    <Notice icon={CircleAlert} tone="error" alert={alert}>
       {event.message}
-      {event.code ? <span className="notice-code mono">{event.code}</span> : null}
-    </p>
+      {event.code ? <span className="notice-code mono"> {event.code}</span> : null}
+    </Notice>
   );
 }
 
 export function TurnEndRow({ event }: { event: TurnCompletedEvent }) {
   // A35: a turn the vendor's usage limit ended is not a failure the reader can
   // act on, so it reads as a notice and says when the limit resets.
-  if (event.limit) {
-    return (
-      <p className="notice">
-        <Clock size={13} aria-hidden />
-        {limitEndText(event.limit)}
-      </p>
-    );
+  if (event.limit) return <Notice icon={Clock}>{limitEndText(event.limit)}</Notice>;
+  if (event.stop_reason === 'interrupted') {
+    return <Notice icon={CircleStop}>{strings.chat.turnInterrupted}</Notice>;
   }
-  const label =
-    event.stop_reason === 'interrupted' ? strings.chat.turnInterrupted : strings.chat.turnFailed;
   return (
-    <p className={`notice ${event.stop_reason === 'interrupted' ? 'info' : 'error'}`}>
-      <AlertTriangle size={13} aria-hidden />
-      {label}
-    </p>
+    <Notice icon={CircleAlert} tone="error">
+      {strings.chat.turnFailed}
+    </Notice>
   );
 }
 
@@ -56,11 +69,5 @@ export function TurnEndRow({ event }: { event: TurnCompletedEvent }) {
  */
 export function ResumeRow({ event }: { event: ResumeEvent }) {
   const text = resumeRowText(event);
-  if (text === null) return null;
-  return (
-    <p className="notice">
-      <Clock size={13} aria-hidden />
-      {text}
-    </p>
-  );
+  return text === null ? null : <Notice icon={Clock}>{text}</Notice>;
 }

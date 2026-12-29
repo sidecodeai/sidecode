@@ -1,25 +1,24 @@
 /*
- * The listening row (`docs/DESIGN.md` § "The composer", A57). Listening takes
- * the composer's control row over: the waveform fills its free width, the
- * elapsed timer sits right after it, and Done holds Send's slot at Send's size.
- * It takes the full width of the box so it stays legible beside the field on a
- * phone, and the field keeps its own row.
+ * The sound of a dictation in the composer's row (`VoiceMeter.tsx`, A57): the
+ * waveform takes the room it is given and the elapsed time stands right after it.
  */
-.voice-controls {
-  flex: 1 1 100%;
+.voice-meter {
+  container-type: inline-size;
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: var(--sp-2) 0 2px;
+  min-width: 0;
+  padding: 0 9px;
 }
 
 /* The waveform's box. The bars draw in its text colour, so a theme reaches them. */
-.voice-meter {
+.voice-bars {
   position: relative;
-  flex: 1 1 auto;
+  flex: 1;
   min-width: 0;
-  height: 34px;
-  color: var(--ink);
+  height: 30px;
+  color: var(--text-object);
 }
 
 .voice-wave {
@@ -32,15 +31,16 @@
 /*
  * The timer, and the word that takes its place once Done is tapped. The word
  * ends where the timer ends and reaches left over the waveform's end, which the
- * canvas fades out beneath it, so nothing in the row moves.
+ * canvas fades out beneath it, so nothing in the row moves. Where larger text
+ * leaves the waveform less room than the word needs, the word is cut short.
  */
 .voice-clock {
   position: relative;
   flex: none;
   display: flex;
   align-items: center;
+  color: var(--text-verb);
   font-size: var(--fs-13);
-  color: var(--ink-secondary);
 }
 
 .voice-timer,
@@ -51,49 +51,32 @@
 /* Room for 59:59 from the start, so nothing moves when the minutes reach two digits. */
 .voice-timer {
   min-width: 5ch;
+  text-align: right;
 }
 
 .voice-busy {
   position: absolute;
   top: 50%;
   right: 0;
+  /* The waveform's room, the 9 px before it, and 4 px that the plus leaves free. */
+  max-width: calc(100cqi + 13px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   transform: translateY(-50%);
   white-space: nowrap;
   opacity: 0;
 }
 
-.voice-controls[data-phase='resting'] .voice-timer {
+.voice-meter[data-phase='resting'] .voice-timer {
   opacity: 0;
 }
 
-.voice-controls[data-phase='resting'] .voice-busy {
+.voice-meter[data-phase='resting'] .voice-busy {
   opacity: 1;
 }
 
-/*
- * Done's slot keeps Done's width while the row lasts. The spinner Done becomes
- * sits at its trailing end, where Send will be, and the waveform beside the
- * slot never changes size.
- */
-.voice-slot {
-  display: grid;
-  flex: none;
-  align-items: center;
-  justify-items: end;
-}
-
-.voice-slot > * {
-  grid-area: 1 / 1;
-}
-
-/* Done's own measure: the small button, at Send's least width. */
-.voice-slot-sizer {
-  visibility: hidden;
-  min-width: 34px;
-}
-
 /* Listening starts: the waveform and the timer settle in. */
-.voice-meter,
+.voice-bars,
 .voice-clock {
   animation: voice-enter 180ms var(--ease) backwards;
 }
@@ -106,7 +89,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .voice-meter,
+  .voice-bars,
   .voice-clock {
     animation: none;
   }

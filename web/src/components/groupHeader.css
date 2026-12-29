@@ -1,0 +1,99 @@
+/*
+ * The header of a group in a session list (`GroupHeader.tsx`): a device's name
+ * and its laptop, or the Archive with its count, on a line that is a button
+ * from end to end. A device name too long for the line ends in its ellipsis
+ * rather than widen the list into a sideways scroll.
+ */
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 var(--sp-4);
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-group);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-align: left;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+/*
+ * A header the group is held open under — a search or a status is showing it —
+ * takes no click, so it gives no hint that it would: no pointer, no hover ink
+ * and no chevron under the pointer. Nothing else about it changes.
+ */
+.group-head[aria-disabled='true'] {
+  cursor: default;
+}
+
+.device-head-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.device-head-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ink-tertiary);
+  stroke-width: 1.8;
+}
+
+.device-head-offline {
+  flex: none;
+  margin-left: 1px;
+  color: var(--text-extra);
+  font-weight: 400;
+}
+
+/*
+ * The chevron comes last, so nothing moves when it is drawn, which is when it
+ * has something to say: that a group is folded, or that the line under the
+ * pointer or the keyboard would fold it. The Archive, folded or not, keeps its
+ * own in sight.
+ */
+.group-chevron {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--chevron);
+  stroke-width: 2.2;
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.group-chevron.open {
+  transform: rotate(90deg);
+}
+
+.group-head[aria-expanded='false'] .group-chevron,
+.group-head:focus-visible .group-chevron,
+.archive-head .group-chevron {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .group-head:not([aria-disabled='true']):hover {
+    color: var(--text-object);
+  }
+
+  .group-head:not([aria-disabled='true']):hover .group-chevron {
+    opacity: 1;
+  }
+}
+
+/* Nothing hovers here to bring it out. */
+@media (hover: none) {
+  .group-chevron {
+    opacity: 1;
+  }
+}

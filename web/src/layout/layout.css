@@ -3,6 +3,10 @@
   background: var(--canvas);
 }
 
+.boot > .loading {
+  height: 100%;
+}
+
 .shell {
   min-height: 100%;
   display: flex;
@@ -10,68 +14,97 @@
   background: var(--canvas);
 }
 
+/*
+ * The bar has no body of its own: a fade lies under its controls, and the page
+ * dissolves into it as it scrolls by, as a conversation does under its header.
+ * Its box takes no pointer, so what is between the controls can be read and
+ * pressed.
+ *
+ * The capsule stands over the middle of the page's column. The two ends keep
+ * their width and are as wide as each other while there is room; when there is
+ * not, it is the capsule that gives way.
+ */
 .topbar {
+  --side: var(--sp-5);
+  --side-end: var(--sp-4);
   position: sticky;
-  top: 0;
   z-index: var(--z-sticky);
-  background: rgba(255, 255, 255, 0.86);
-  backdrop-filter: saturate(180%) blur(12px);
-  border-bottom: 1px solid var(--line);
+  top: 0;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
+  align-items: center;
+  gap: var(--sp-3);
+  padding: calc(var(--bar-top) + env(safe-area-inset-top, 0px))
+    max(var(--side-end), env(safe-area-inset-right, 0px)) 0 max(var(--side), env(safe-area-inset-left, 0px));
+  pointer-events: none;
 }
 
-.topbar-inner {
-  max-width: var(--content-max);
-  margin: 0 auto;
-  height: var(--header-h);
-  padding: 0 var(--sp-6);
-  display: flex;
-  align-items: center;
-  gap: var(--sp-5);
+.topbar > .edge-fade {
+  --fade-h: calc(var(--chat-top) + env(safe-area-inset-top, 0px));
+  z-index: -1;
+}
+
+/* The browser brings a focused control into view clear of the bar over it. */
+:root:has(.topbar) {
+  scroll-padding-top: calc(var(--chat-top) + env(safe-area-inset-top, 0px));
 }
 
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 10px;
+  color: var(--text-name);
+  font-size: var(--fs-15);
   font-weight: 600;
   letter-spacing: -0.01em;
-  flex: none;
+  /* The name stands on the page itself: it clears a little of what passes under it. */
+  text-shadow:
+    0 0 3px var(--canvas),
+    0 0 7px var(--canvas),
+    0 0 12px var(--canvas);
 }
 
 /*
  * The tabs give way before anything else in the bar: with too little room — a
  * narrow window, large text — each label is cut short with an ellipsis rather
- * than running under the account button or widening the page.
+ * than running under the account button or widening the page. The capsule grows
+ * with its text from the height of the controls beside it.
  */
 .tabs {
+  --c: 20px;
   display: flex;
-  align-items: center;
   gap: 2px;
   min-width: 0;
+  min-height: var(--bar-h);
+  padding: 4px;
+  border-radius: var(--c);
+  pointer-events: auto;
 }
 
 .tab {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-width: 0;
-  height: 30px;
-  padding: 0 var(--sp-3);
-  border-radius: var(--r-pill);
-  color: var(--ink-secondary);
+  padding: 0 14px;
+  /* The capsule's corner less its padding, so the two share a centre. */
+  border-radius: 16px;
+  color: var(--text-verb);
   text-decoration: none;
   font-size: var(--fs-14);
+  font-weight: 500;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .tab:hover {
-  color: var(--ink);
-  background: var(--surface-hover);
+  background: var(--hover);
+  color: var(--text-name);
 }
 
 .tab.active {
-  background: var(--surface-muted);
-  color: var(--ink);
-  font-weight: 500;
+  background: var(--fill-selected);
+  color: var(--text-name);
+  font-weight: 600;
 }
 
 .tab-label {
@@ -82,48 +115,68 @@
 }
 
 .topbar-right {
-  flex: none;
-  margin-left: auto;
+  justify-self: end;
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
+  pointer-events: auto;
+}
+
+/* The voice assistant's disc, and nothing where the account is offered none. */
+.topbar-assistant {
+  --c: 20px;
+  display: flex;
+  padding: 4px;
+  border-radius: 20px;
+}
+
+.topbar-assistant:empty {
+  display: none;
+}
+
+.topbar-assistant > .live-entry {
+  width: 32px;
+  height: 32px;
 }
 
 .conn-chip {
   display: inline-flex;
   align-items: center;
+  padding: 0 var(--sp-1);
 }
 
-.origin {
-  font-size: var(--fs-12);
-  color: var(--ink-secondary);
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
+/*
+ * An account's initials in their circle. The room around them is as wide at any
+ * text size: 36 px in all at the app's own. The sidebar's bar is built around it
+ * (`--account` in `sidebar.css`).
+ */
 .avatar {
-  width: 28px;
-  height: 28px;
+  width: calc(1.5em + 18px);
+  height: calc(1.5em + 18px);
   border-radius: 50%;
-  background: var(--ink);
-  color: var(--ink-inverse);
+  background: var(--fill-selected);
+  color: #3a3a3d;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--fs-11);
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: 0.02em;
   flex: none;
 }
 
+/*
+ * A page is one column, as wide as a list reads well; a page with more than one
+ * column says how much it needs (`--page-w`).
+ */
 .page {
+  --page-w: 800px;
+  --page-side: var(--sp-6);
   flex: 1;
   width: 100%;
-  max-width: var(--content-max);
+  max-width: calc(var(--page-w) + 2 * var(--page-side));
   margin: 0 auto;
-  padding: var(--sp-8) var(--sp-6) var(--sp-10);
+  padding: var(--sp-10) var(--page-side);
 }
 
 /*
@@ -132,6 +185,9 @@
  * narrow screen — do the actions go under it, a button's label wrapping inside
  * it from its usual height, so nothing reaches past the page's edge. Where the
  * longest word fits, which is every page at the usual sizes, nothing moves.
+ *
+ * Beside the title the button is level with it: its own height grows less with
+ * the text than the title's line does, and it goes down by half the difference.
  */
 .page-head {
   display: flex;
@@ -150,66 +206,75 @@
   max-width: 100%;
   height: auto;
   min-height: 36px;
+  margin-top: calc(12em / 14 - 12px);
   padding-block: var(--sp-1);
   white-space: normal;
   text-align: center;
 }
 
 .page-head h1 {
-  font-size: var(--fs-30);
+  color: var(--text-name);
+  font-size: var(--fs-28);
   font-weight: 600;
-  letter-spacing: -0.02em;
+  line-height: calc(38em / 28);
+  letter-spacing: -0.012em;
 }
 
 .page-head .hint {
   margin-top: 2px;
+  color: var(--text-verb);
+  font-size: var(--fs-14);
+  line-height: calc(22em / 14);
 }
 
 @media (max-width: 760px) {
-  .topbar-inner {
-    padding: 0 var(--sp-4);
+  .topbar {
+    --side: var(--sp-4);
     gap: var(--sp-2);
   }
 
-  .origin {
-    display: none;
-  }
-
-  /* Keep the mark, drop the wordmark, and let the tabs take the rest. */
+  /* Keep the mark, drop the wordmark. */
   .brand span {
     display: none;
   }
 
-  .tabs {
-    flex: 1;
-    min-width: 0;
-    justify-content: flex-start;
-  }
-
-  .tab {
-    padding: 0 10px;
-    font-size: var(--fs-13);
-  }
-
-  .topbar-right {
-    gap: var(--sp-2);
-  }
-
   .page {
-    padding: var(--sp-5) var(--sp-4) var(--sp-8);
-  }
-
-  .page-head h1 {
-    font-size: var(--fs-22);
+    --page-side: var(--sp-4);
+    padding-block: var(--sp-8);
   }
 }
 
-@media (max-width: 420px) {
-  .topbar-inner {
-    padding: 0 var(--sp-3);
+/* On a phone the tabs take all the room between the mark and the account button.
+   They share it out around their words, so the padding is only the least a word
+   keeps at its sides before it is cut short. */
+@media (max-width: 480px) {
+  .topbar {
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
   }
 
   .tab {
-    padding: 0 8px;
+    flex: 1 1 auto;
+    padding: 0 2px;
+    font-size: var(--fs-13);
+  }
+}
+
+/* The three pages have longer names in English. Beside the voice assistant's disc
+   the narrowest phones hold them whole with the bar's ends nearer the edges, and
+   narrower still without the mark. */
+@media (max-width: 359px) {
+  :root[lang='en'] .topbar:has(.live-entry) {
+    --side: var(--sp-2);
+    --side-end: var(--sp-2);
+  }
+}
+
+@media (max-width: 343px) {
+  :root[lang='en'] .topbar:has(.live-entry) {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+
+  :root[lang='en'] .topbar:has(.live-entry) > .brand {
+    display: none;
   }
 }

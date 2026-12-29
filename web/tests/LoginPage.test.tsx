@@ -138,10 +138,34 @@ describe('signing in', () => {
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(strings.account.disabled));
 
+    // It is about the account, and neither field.
+    expect(screen.getByLabelText(strings.account.password)).not.toHaveAttribute('aria-invalid');
+
     authStatus = 401;
     await user.type(screen.getByLabelText(strings.account.password), 'devdevdev');
     await user.click(screen.getByRole('button', { name: strings.login.submit }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(strings.login.failed));
+  });
+
+  it('marks the username and the password together for a wrong pair, until either is changed', async () => {
+    const user = userEvent.setup();
+    authStatus = 401;
+    renderPage();
+    const username = screen.getByLabelText(strings.account.username);
+    const password = screen.getByLabelText(strings.account.password);
+
+    await user.type(username, 'alice');
+    await user.type(password, 'devdevdev');
+    await user.click(screen.getByRole('button', { name: strings.login.submit }));
+
+    await waitFor(() => expect(password).toHaveAccessibleDescription(strings.login.failed));
+    expect(password).toHaveAttribute('aria-invalid', 'true');
+    expect(username).toHaveAttribute('aria-invalid', 'true');
+
+    await user.type(username, 'x');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(username).not.toHaveAttribute('aria-invalid');
+    expect(password).not.toHaveAttribute('aria-invalid');
   });
 });
 
@@ -167,8 +191,15 @@ describe('creating an account', () => {
     registrationOpen = true;
     renderPage();
 
-    await user.click(await screen.findByRole('button', { name: strings.login.createAccountLink }));
+    const password = () => screen.getByLabelText(strings.account.password);
+    expect(await screen.findByRole('button', { name: strings.login.createAccountLink })).toBeInTheDocument();
+    expect(password()).not.toHaveAccessibleDescription();
+    // Its label names it: nothing inside repeats that.
+    expect(password()).not.toHaveAttribute('placeholder');
+
+    await user.click(screen.getByRole('button', { name: strings.login.createAccountLink }));
     expect(screen.getByRole('button', { name: strings.login.signInInstead })).toBeInTheDocument();
+    expect(password()).toHaveAccessibleDescription(strings.account.passwordRule);
 
     await user.type(screen.getByLabelText(strings.account.username), 'bob');
     await user.type(screen.getByLabelText(strings.account.password), 'devdevdev');
@@ -176,6 +207,20 @@ describe('creating an account', () => {
 
     await waitFor(() => expect(call('/api/register')).toBeDefined());
     expect(call('/api/register')?.body).toEqual({ username: 'bob', password: 'devdevdev' });
+  });
+
+  it('sends no password the gateway would refuse for its length', async () => {
+    const user = userEvent.setup();
+    registrationOpen = true;
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: strings.login.createAccountLink }));
+    const create = screen.getByRole('button', { name: strings.login.createAccount });
+
+    await user.type(screen.getByLabelText(strings.account.username), 'bob');
+    await user.type(screen.getByLabelText(strings.account.password), 'devdevd');
+    expect(create).toBeDisabled();
+    await user.type(screen.getByLabelText(strings.account.password), 'e');
+    expect(create).toBeEnabled();
   });
 
   it('words every refusal by its status, and drops the link when registration closed', async () => {
@@ -194,6 +239,7 @@ describe('creating an account', () => {
     authStatus = 409;
     await submit('devdevdev');
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(strings.account.taken));
+    expect(screen.getByLabelText(strings.account.username)).toHaveAccessibleDescription(strings.account.taken);
 
     authStatus = 400;
     await submit('devdevdev');
@@ -209,5 +255,21 @@ describe('creating an account', () => {
     expect(
       screen.queryByRole('button', { name: strings.login.createAccountLink }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('the card', () => {
+  it('says what a password has to be under the field a new one is typed in, and only there', async () => {
+    registrationOpen = true;
+    const user = userEvent.setup();
+    renderPage();
+    const link = await screen.findByRole('button', { name: strings.login.createAccountLink });
+    expect(screen.getByRole('heading', { level: 1, name: strings.login.title })).toBeInTheDocument();
+    expect(screen.getByLabelText(strings.account.password)).toHaveAccessibleDescription('');
+
+    await user.click(link);
+    expect(screen.getByLabelText(strings.account.password)).toHaveAccessibleDescription(
+      strings.account.passwordRule,
+    );
   });
 });

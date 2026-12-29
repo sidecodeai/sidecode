@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Button } from '../../components/Button';
+import { Field, FormError } from '../../components/Field';
 import { Modal } from '../../components/Modal';
-import { api } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { userErrorText } from '../../lib/accountErrors';
+import { refusedAt, useRefusal, type Refusal } from '../../lib/refusal';
 import { strings } from '../../strings';
 
 interface Props {
@@ -21,17 +23,17 @@ const MIN_PASSWORD = 8;
 export function ResetPasswordModal({ username, onClose, onDone }: Props) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { refusal, refuse, changed } = useRefusal<'password'>();
 
   async function submit() {
     setBusy(true);
-    setError(null);
+    refuse(null);
     try {
       await api.patchUser(username, { password });
       await onDone();
       onClose();
     } catch (err) {
-      setError(userErrorText(err, strings.account.notAllowed));
+      refuse(resetRefusal(err));
       setBusy(false);
     }
   }
@@ -57,23 +59,27 @@ export function ResetPasswordModal({ username, onClose, onDone }: Props) {
       }
     >
       <div className="form-stack">
-        <label className="label" htmlFor="rc-reset-password">
-          {strings.account.newPassword}
-        </label>
-        <input
+        <Field
           id="rc-reset-password"
-          className="field"
+          label={strings.account.newPassword}
+          note={strings.account.passwordRule}
+          error={refusedAt(refusal, 'password')}
           type="password"
           autoComplete="new-password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            changed('password');
+          }}
         />
-        {error ? (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        ) : null}
+        <FormError text={refusedAt(refusal, null)} />
       </div>
     </Modal>
   );
 }
+
+/** The password is all it sends, so what the gateway will not take is told that rule alone. */
+const resetRefusal = (err: unknown): Refusal<'password'> =>
+  err instanceof ApiError && err.code === 'bad_request'
+    ? { text: strings.account.passwordRule, field: 'password' }
+    : { text: userErrorText(err, strings.account.notAllowed), field: null };

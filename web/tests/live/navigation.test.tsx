@@ -5,7 +5,7 @@
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Link, MemoryRouter, Route, Routes, useParams } from 'react-router';
 import { ChatHeader } from '../../src/features/chat/ChatHeader';
 import { AppLayout } from '../../src/layout/AppLayout';
@@ -14,7 +14,8 @@ import { useLive } from '../../src/features/live/store';
 import { liveTables } from '../../src/features/live/strings';
 import { useAuth } from '../../src/stores/auth';
 import { useSettings } from '../../src/stores/settings';
-import { sessions } from '../../mock/fixtures';
+import { strings } from '../../src/strings';
+import { devices, sessions } from '../../mock/fixtures';
 import { FakeAudioContext, FakeWebSocket, READY } from './audioFakes';
 import { Host } from './Host';
 import {
@@ -48,11 +49,8 @@ function Chat() {
         key={`header/${deviceId}/${sessionId}`}
         session={session}
         agent={null}
-        deviceName="mac-studio"
-        deviceOnline
+        device={devices[0]!}
         todos={[]}
-        stopping={false}
-        onStop={vi.fn()}
       />
       <Link to="/settings">to settings</Link>
       <Link to="/sessions/dev-mac/ses-other">another session</Link>
@@ -331,7 +329,9 @@ describe('what ends a call', () => {
     await goToChat();
     endCall(ws, 'idle');
     expect(context().closed).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: en.open }));
+    // With no call on, a conversation's way in is its menu.
+    fireEvent.click(screen.getByRole('button', { name: strings.bar.more }));
+    fireEvent.click(screen.getByRole('menuitem', { name: strings.bar.assistant }));
     expect(screen.getByText(en.endedIdle)).toBeInTheDocument();
   });
 

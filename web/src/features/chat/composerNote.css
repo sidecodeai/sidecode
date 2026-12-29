@@ -1,0 +1,62 @@
+/*
+ * One line over the composer's field (`ComposerNote.tsx`): what it says, and at
+ * its end what can be done about it. `composerBox.css` sets the type for all.
+ */
+.composer-note {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  min-height: 24px;
+  color: var(--text-verb);
+}
+
+.composer-note[data-tone='bad'] {
+  color: var(--state-fail-text);
+}
+
+.composer-note-icon {
+  flex: none;
+  align-self: center;
+  display: grid;
+  margin-right: -4px;
+}
+
+.composer-note-words {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.composer-note-words > p {
+  margin: 0;
+}
+
+.composer-note-btn {
+  flex: none;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--text-object);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.composer-note-btn:disabled {
+  color: var(--chevron);
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .composer-note-btn:hover:not(:disabled) {
+    color: var(--text-name);
+  }
+}
+
+/* Room for a finger around the word, taken from nobody. */
+@media (pointer: coarse) {
+  .composer-note-btn {
+    margin: -8px -6px;
+    padding: 10px 6px;
+  }
+}

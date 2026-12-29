@@ -10,6 +10,7 @@ import { Composer } from '../src/features/chat/Composer';
 import { strings } from '../src/strings';
 import { claudeNoShim, codexAgent, commandsFor, piAgent } from '../mock/fixtures';
 import type { AgentInfo, Command, Session, SessionState } from '../src/protocol/types';
+import { composerField as field } from './composerField';
 
 const baseSession: Session = {
   session_id: 'ses-codex',
@@ -66,6 +67,8 @@ function setup(
       onSetOption={vi.fn()}
       onRemoveQueued={vi.fn()}
       onTakeover={vi.fn()}
+      stopping={false}
+      onStop={vi.fn()}
       onCommandsNeeded={onCommandsNeeded}
       onRunCommand={onRunCommand}
     />,
@@ -73,7 +76,6 @@ function setup(
   return { onSend, onRunCommand, onCommandsNeeded, user: userEvent.setup() };
 }
 
-const field = () => screen.getByLabelText(strings.composer.placeholder);
 const panel = () => screen.queryByRole('listbox', { name: strings.commands.menu });
 const rowNames = () =>
   screen.getAllByRole('option').map((row) => row.querySelector('.command-name')?.textContent);
@@ -229,7 +231,7 @@ describe('sending', () => {
     const { user, onRunCommand, onSend } = setup();
     await user.click(field());
     await user.keyboard('/review focus on the retry logic');
-    await user.click(screen.getByRole('button', { name: strings.composer.send }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     expect(onRunCommand).toHaveBeenCalledWith('review', 'focus on the retry logic');
     expect(onSend).not.toHaveBeenCalled();
     expect(field()).toHaveValue('');
@@ -239,7 +241,7 @@ describe('sending', () => {
     const { user, onRunCommand, onSend } = setup();
     await user.click(field());
     await user.keyboard('/nonesuch do the thing');
-    await user.click(screen.getByRole('button', { name: strings.composer.send }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     expect(onSend).toHaveBeenCalledWith('/nonesuch do the thing', [], 'auto');
     expect(onRunCommand).not.toHaveBeenCalled();
   });
@@ -249,7 +251,7 @@ describe('sending', () => {
     onRunCommand.mockRejectedValueOnce(new Error('wait for the turn to finish'));
     await user.click(field());
     await user.keyboard('/compact');
-    await user.click(screen.getByRole('button', { name: strings.composer.send }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     expect(await screen.findByRole('alert')).toHaveTextContent('wait for the turn to finish');
     expect(field()).toHaveValue('/compact');
   });
@@ -268,7 +270,7 @@ describe('while a turn is running', () => {
     const { user, onRunCommand, onSend } = setup({ state: 'running' });
     await user.click(field());
     await user.keyboard('/compact');
-    await user.click(screen.getByRole('button', { name: strings.composer.send }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     expect(onRunCommand).not.toHaveBeenCalled();
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent(strings.commands.whileRunning);

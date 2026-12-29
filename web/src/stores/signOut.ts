@@ -5,7 +5,8 @@
  * account's transcripts, unsent messages, slash-command lists and question
  * drafts — including a field whose own placeholder says the value is not stored
  * — in memory until the page was reloaded. On a shared or unattended browser
- * the next person had all of it.
+ * the next person had all of it. A tab whose browser turns out to be signed in as
+ * somebody else is emptied the same way, and then becomes theirs (`App`).
  *
  * This is the one place that knows the list. Every store that holds something
  * of an account's has a `reset()`; adding a store means adding it here.
@@ -23,7 +24,9 @@ import { useDrafts } from './drafts';
 import { useFront } from './front';
 import { useOutbox } from './outbox';
 import { usePreferences } from './preferences';
+import { useQuota } from './quota';
 import { useSessions } from './sessions';
+import { useStart } from './start';
 import { resetTerminals } from './terminal';
 import { useUsers } from './users';
 
@@ -33,12 +36,16 @@ export function signOut(): void {
   useChat.getState().reset();
   useDictationJobs.getState().reset();
   useDrafts.getState().reset();
+  // What was chosen for a session not started yet, and the start that is out.
+  useStart.getState().reset();
   useOutbox.getState().reset();
   useAnswers.getState().reset();
   useCommands.getState().reset();
   useSessions.getState().reset();
   useFront.getState().reset();
   useDevices.getState().reset();
+  // A73: how much of each device's accounts is left.
+  useQuota.getState().reset();
   useUsers.getState().reset();
   usePreferences.getState().reset();
   // A62: the task boards this tab heard of, which are the account's conversations in brief.

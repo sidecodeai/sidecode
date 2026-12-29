@@ -1,0 +1,49 @@
+/* A file's name in a line of text, kept on one line and cut short only where a
+   whole line is too narrow for it. */
+.file-chip {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  color: var(--link);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.file-chip[data-tone='quiet'] {
+  color: var(--text-object);
+}
+
+/* The kind is a picture of the extension the name ends in, so copying the line
+   leaves it out. It is as large as its letters make it: `--px` is one pixel at the
+   app's own text size. */
+.file-badge {
+  --px: calc(1em / 8);
+  position: relative;
+  bottom: calc(2 * var(--px));
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(18 * var(--px));
+  height: calc(18 * var(--px));
+  margin: 0 calc(5 * var(--px)) 0 calc(2 * var(--px));
+  border-radius: calc(5.5 * var(--px));
+  background: #d5def0;
+  color: #38629f;
+  font-size: 8px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.file-badge[data-long] {
+  --px: calc(1em / 6.5);
+  font-size: 6.5px;
+  letter-spacing: 0;
+}
+
+.file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

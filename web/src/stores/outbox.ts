@@ -3,7 +3,7 @@
  * so this only remembers enough for the user to press Retry with the same id.
  */
 import { create } from 'zustand';
-import type { OutgoingAttachment } from '../protocol/types';
+import type { OutgoingAttachment, QueuedMessage, SessionEvent } from '../protocol/types';
 import type { SendMode } from '../protocol/frames';
 
 export interface PendingSend {
@@ -15,7 +15,9 @@ export interface PendingSend {
   mode: SendMode;
   /** A43: where an edited queued message goes back into the line; a Retry keeps it. */
   queueTs?: number;
+  /** When it was sent last: a Retry is waited for as long as a first send. */
   at: number;
+  /** Set once nobody can say whether it arrived, which is what a Retry is offered for. */
   error: string | null;
 }
 
@@ -24,9 +26,21 @@ interface OutboxState {
   add: (send: PendingSend) => void;
   fail: (id: string, error: string) => void;
   clear: (id: string) => void;
+  /**
+   * What the device names it has, so nothing is left to retry, whatever became
+   * of the answer to the send. Only the id shows that: the same words can have
+   * come from somewhere else.
+   */
+  forgetArrived: (events: readonly SessionEvent[], queue?: readonly QueuedMessage[]) => void;
   forSession: (key: string) => PendingSend[];
   /** Sign-out: nothing of the previous account stays in the tab (`signOut`). */
   reset: () => void;
+}
+
+/** A12: a message is echoed, and held in the device's queue, under the id it was sent with. */
+function named(event: SessionEvent): string[] {
+  if (event.kind === 'user_message') return [event.block_id];
+  return event.kind === 'queue' ? event.pending.map(({ id }) => id) : [];
 }
 
 export const useOutbox = create<OutboxState>((set, get) => ({
@@ -45,6 +59,9 @@ export const useOutbox = create<OutboxState>((set, get) => ({
       delete next[id];
       return { pending: next };
     }),
+  forgetArrived: (events, queue = []) => {
+    for (const id of [...events.flatMap(named), ...queue.map((item) => item.id)]) get().clear(id);
+  },
   forSession: (key) => Object.values(get().pending).filter((p) => p.sessionKey === key),
   reset: () => set({ pending: {} }),
 }));

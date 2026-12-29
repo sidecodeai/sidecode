@@ -1,21 +1,24 @@
 /**
- * The device row menu. The list is one soft surface that clips its rounded
- * corners, so the panel has to leave that subtree entirely: it is rendered in
- * a portal on `document.body` and placed in viewport coordinates.
+ * The device list. A row's menu stays out of the list altogether, where the rows
+ * under its own would be drawn over it: it is rendered in a portal on
+ * `document.body` and placed in viewport coordinates.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { DevicesPage } from '../src/features/devices/DevicesPage';
+import { api } from '../src/lib/api';
 import { useDevices } from '../src/stores/devices';
 import { useSessions } from '../src/stores/sessions';
+import { useSettings } from '../src/stores/settings';
 import { agentLabel, platformLabel, strings } from '../src/strings';
 import { devices } from '../mock/fixtures';
 
 beforeEach(() => {
   useDevices.setState({ devices: [...devices], loaded: true, error: null });
   useSessions.setState({ sessions: {}, loaded: true });
+  useSettings.setState({ language: 'en' });
 });
 
 const renderPage = () =>
@@ -25,6 +28,48 @@ const renderPage = () =>
     </MemoryRouter>,
   );
 
+describe('before the list has come', () => {
+  beforeEach(() => useDevices.setState({ devices: [], loaded: false }));
+  afterEach(() => vi.restoreAllMocks());
+
+  const count = () => screen.getByRole('heading', { level: 1 }).nextElementSibling as HTMLElement;
+  const loading = () => document.querySelector('.loading');
+
+  it('neither counts the devices nor says that there are none', () => {
+    vi.spyOn(api, 'devices').mockReturnValue(new Promise(() => undefined));
+    renderPage();
+
+    expect(screen.queryByText(strings.devices.empty)).toBeNull();
+    expect(count().textContent?.trim()).toBe('');
+    expect(loading()).not.toBeNull();
+
+    act(() => useDevices.getState().replaceAll([]));
+    expect(screen.getByText(strings.devices.empty)).toBeInTheDocument();
+    expect(count()).toHaveTextContent(strings.devices.subtitleCount(0, 0));
+    expect(loading()).toBeNull();
+  });
+
+  it('takes a request that failed for no list, and says nothing of the devices', async () => {
+    const asked = vi.spyOn(api, 'devices').mockRejectedValue(new Error('bad gateway'));
+    renderPage();
+    await waitFor(() => expect(useDevices.getState().error).toBe('bad gateway'));
+
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(strings.devices.empty)).toBeNull();
+    expect(loading()).not.toBeNull();
+  });
+
+  it('calls no device idle before the sessions are known', () => {
+    useDevices.setState({ devices: [...devices], loaded: true });
+    useSessions.setState({ sessions: {}, loaded: false });
+    renderPage();
+    expect(screen.queryByText(new RegExp(strings.devices.noSessions))).toBeNull();
+
+    act(() => useSessions.getState().replaceAll([]));
+    expect(screen.getAllByText(new RegExp(strings.devices.noSessions))).toHaveLength(devices.length);
+  });
+});
+
 const openFirstMenu = async () => {
   const triggers = screen.getAllByRole('button', { name: strings.a11y.openMenu });
   await userEvent.click(triggers[0]!);
@@ -32,7 +77,7 @@ const openFirstMenu = async () => {
 };
 
 describe('device row menu', () => {
-  it('renders the panel on the body, outside the clipping list surface', async () => {
+  it('renders the panel on the body, outside the list', async () => {
     const { container } = renderPage();
 
     const panel = (await openFirstMenu()).closest('.popover-panel');
@@ -47,8 +92,7 @@ describe('device row menu', () => {
 
     const panel = (await openFirstMenu()).closest('.popover-panel') as HTMLElement;
 
-    // Written by the layout effect from the trigger's viewport rect. Anchoring
-    // to the trigger instead is what let a list surface clip the panel.
+    // Written by the layout effect from the trigger's viewport rect.
     expect(panel.style.left).not.toBe('');
     expect(panel.style.top === '' && panel.style.bottom === '').toBe(false);
   });
@@ -176,6 +220,27 @@ describe('what a device row says', () => {
     expect(container.querySelectorAll('.device-glyph')).toHaveLength(devices.length);
     for (const device of devices) {
       expect(rowOf(device.name).querySelector('.device-glyph')).not.toBeNull();
+    }
+  });
+
+  it.each([
+    ['en', 'last seen 3h ago'],
+    ['zh-Hans', '最后在线 3 小时前'],
+  ] as const)('says how long ago an offline device was last seen, in %s', (language, words) => {
+    useSettings.setState({ language });
+    useDevices.setState({ devices: [{ ...devices[0]!, online: false, last_seen: Date.now() - 3 * 3_600_000 }] });
+    const { container } = renderPage();
+
+    expect(container.querySelector('.device-reach')).toHaveTextContent(words);
+  });
+
+  it('steps an offline device back, its mark with it', () => {
+    renderPage();
+
+    for (const device of devices) {
+      const row = rowOf(device.name);
+      expect(row.classList.contains('offline')).toBe(!device.online);
+      expect(row.querySelector('.device-disc')?.hasAttribute('data-faded')).toBe(!device.online);
     }
   });
 

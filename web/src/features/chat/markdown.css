@@ -1,0 +1,325 @@
+/*
+ * An agent's words (`MarkdownText.tsx`): as Markdown, or as plain text while the
+ * renderer is not here. The bubble around them is the transcript's (`timeline.css`).
+ */
+
+.md {
+  min-width: 0;
+  color: var(--text-body);
+  font-size: 15px;
+  line-height: 25px;
+  overflow-wrap: anywhere;
+  text-wrap: wrap; /* they arrive while they are read: base.css */
+}
+
+.md-plain {
+  white-space: pre-wrap;
+}
+
+/*
+ * The renderer is on its way, which mostly takes a moment: the text keeps its room
+ * and stays out of sight, or its marks (`**`, the fences) would be seen turning
+ * into type. A screen reader has it from the start, and everybody sees it if the
+ * renderer takes longer than that.
+ */
+.md-plain.waiting {
+  animation: md-plain-in 0s 400ms backwards;
+}
+
+@keyframes md-plain-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.md b,
+.md strong {
+  font-weight: 600;
+}
+
+.md p,
+.md ul,
+.md ol,
+.md blockquote {
+  margin: 6px 0 0;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+/* --- headings --------------------------------------------------------- */
+
+.md h1,
+.md h2,
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  margin: 18px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 25px;
+  letter-spacing: 0;
+}
+
+.md h1 {
+  font-size: 18px;
+}
+
+.md h2 {
+  font-size: 16.5px;
+}
+
+.md > :first-child:is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 0;
+}
+
+/* --- lists ------------------------------------------------------------ */
+
+.md ul,
+.md ol {
+  padding: 0;
+  list-style: none;
+}
+
+.md li {
+  position: relative;
+  padding-left: 17px;
+}
+
+.md li + li,
+.md li > :is(ul, ol) {
+  margin-top: 4px;
+}
+
+.md ul > li::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  left: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* The second level is a ring, the third a dash; both as large as the dot. */
+.md ul ul > li::before {
+  box-sizing: border-box;
+  border: 1px solid currentColor;
+  background: none;
+}
+
+.md ul ul ul > li::before {
+  height: 1px;
+  top: 12px;
+  border: none;
+  border-radius: 0;
+  background: currentColor;
+}
+
+/*
+ * The numbers line up on their dots, whatever number the list began with, and the
+ * words stand clear of the longest of them, whose digits the renderer counts.
+ */
+.md ol {
+  --digits: 1;
+  --number: calc(17px + (var(--digits) - 1) * 0.65em);
+}
+
+.md ol > li {
+  padding-left: calc(var(--number) + 7px);
+}
+
+.md ol > li::before {
+  content: counter(list-item) '.';
+  position: absolute;
+  left: 0;
+  min-width: var(--number);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.md li.task-list-item {
+  padding-left: 0;
+}
+
+.md li.task-list-item::before {
+  content: none;
+}
+
+.md li.task-list-item > input {
+  width: 14px;
+  height: 14px;
+  margin: 0 7px 0 1px;
+  vertical-align: -2px;
+  accent-color: var(--text-object);
+}
+
+/* --- the rest --------------------------------------------------------- */
+
+.md blockquote {
+  margin-top: 10px;
+  padding-left: 14px;
+  border-left: 3px solid rgba(10, 10, 28, 0.12);
+  color: var(--text-preview);
+}
+
+.md blockquote > :first-child {
+  margin-top: 0;
+}
+
+.md hr {
+  height: 1px;
+  margin: 16px 0 10px;
+  border: none;
+  background: rgba(10, 10, 28, 0.1);
+}
+
+.md a {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--link) 35%, transparent);
+  text-underline-offset: 3px;
+}
+
+.md a:hover {
+  text-decoration-color: currentColor;
+}
+
+/* In a sentence: a shade under the letters and nothing else. */
+.md :not(pre) > code {
+  margin: 0 2px;
+  padding: 2.5px 5.5px 3px;
+  border-radius: 6px;
+  background: var(--fill-code);
+  color: #1f1d23;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: -0.01em;
+  vertical-align: 1px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.md :is(h1, h2) :not(pre) > code {
+  font-size: 0.88em;
+}
+
+/* Half of a wide mark is empty, and the shade begins there (`chineseMarkdown.ts`). */
+.md :not(pre) > code.after-mark {
+  margin-left: -4px;
+}
+
+.md .code-card,
+.md .md-table {
+  margin: 12px 0 0;
+}
+
+/*
+ * A card lies in the bubble with 8 px around it, which is what the two corners
+ * differ by, so they share a centre.
+ */
+.reply > .md > .code-card,
+.reply > .md > .md-table {
+  margin: 12px -10px 0;
+}
+
+.reply > .md > :is(.code-card, .md-table):first-child {
+  margin-top: -4px;
+}
+
+.reply > .md > :is(.code-card, .md-table):last-child {
+  margin-bottom: -4px;
+}
+
+.md > :is(.code-card, .md-table) + * {
+  margin-top: 12px;
+}
+
+/* --- tables ----------------------------------------------------------- */
+
+.md .md-table {
+  --r: var(--r-code);
+  overflow-x: auto;
+  background: #f7f7f9;
+}
+
+.md table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.md :is(th, td) {
+  max-width: 420px;
+  padding: 7px 14px;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+.md th {
+  color: var(--text-verb);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.md td {
+  box-shadow: inset 0 0.5px 0 var(--hairline);
+}
+
+/* --- a file, which a press shows -------------------------------------- */
+
+.path {
+  position: relative;
+}
+
+.path.after-mark {
+  margin-left: -5px;
+}
+
+/* First in its cell it stands under the heading of its column, which stays as wide as the name needs. */
+.md td > .path:first-child {
+  left: -2px;
+}
+
+.path-btn {
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+@media (hover: hover) {
+  .path-btn:hover .file-name {
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+  }
+}
+
+/* What a press did, said under the name for a moment. */
+.path-copied:not(:empty) {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 4px);
+  left: 0;
+  padding: 3px 9px;
+  border-radius: 9px;
+  background: #2c2c2e;
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+}

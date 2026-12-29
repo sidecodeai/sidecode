@@ -11,7 +11,7 @@ import { base64Size } from '../lib/base64';
 import { errorText } from '../lib/errors';
 import { requestId } from '../lib/ids';
 import { rpc, getSocket } from '../lib/gateway';
-import { RequestError } from '../lib/ws';
+import { noConnection, RequestError } from '../lib/ws';
 import { strings } from '../strings';
 import type { SendMode, SendResult } from '../protocol/frames';
 import type {
@@ -50,7 +50,7 @@ import {
   type TimelineState,
 } from './timeline';
 import { useCommands } from './commands';
-import { useSessions, sessionKey } from './sessions';
+import { useSessions, sessionKey, type SessionKey } from './sessions';
 import { useOutbox, type PendingSend } from './outbox';
 
 const HISTORY_PAGE = 200;
@@ -172,6 +172,23 @@ function repairIfOpen(get: () => ChatState, key: string): void {
   if (chat && hasGap(chat.timeline) && chat.error === null) void get().repair(key);
 }
 
+/**
+ * Whether the app's own connection is away. What was asked over it got no answer
+ * from anyone, so it is no failure of the conversation, which is opened again
+ * once the connection is back.
+ */
+function unconnected(): boolean {
+  const state = getSocket()?.state;
+  return state === 'connecting' || state === 'reconnecting';
+}
+
+/**
+ * The session a key names (`sessionKey`), for what the person asks of a conversation. The tab may
+ * hold nothing of it: it is opened over a connection only, and let go of when others were left since.
+ * So none of that waits for it to be held, and what cannot leave is refused like any other request.
+ */
+const sessionIdOf = (key: SessionKey): string => key.slice(key.indexOf('/') + 1);
+
 /** Bumped by every `close`, so the order conversations were left in is exact. */
 let closeTick = 0;
 let epoch = 0;
@@ -236,7 +253,14 @@ interface ChatState {
       queueTs?: number;
     },
   ) => Promise<void>;
+  /**
+   * Send a message nobody confirmed again, under the same id. Whatever becomes
+   * of that, only its arrival settles it: a refusal rejects, and leaves it to
+   * be tried once more.
+   */
   retrySend: (id: string) => Promise<void>;
+  /** The person gives up a message nobody confirmed, so it goes, words and all. */
+  dismissSend: (id: string) => void;
   /** A27: run one slash command; the row appears under the request's own id. */
   runCommand: (key: string, name: string, argument?: string) => Promise<void>;
   stop: (key: string) => Promise<void>;
@@ -293,6 +317,7 @@ export const useChat = create<ChatState>((set, get) => ({
         // last_seq is an event cursor, not a version of the summary's state.
         useSessions.getState().upsert(result.session);
         patch(set, key, (c) => foldSubscribe(c, result));
+        useOutbox.getState().forgetArrived(result.events, result.queue?.pending);
         both?.subscribed(result.session.last_seq);
         const next = get().sessions[key];
         if (next === undefined) return;
@@ -301,7 +326,7 @@ export const useChat = create<ChatState>((set, get) => ({
         else if (owed === 'repair') void get().repair(key);
       },
       onError: (err) => {
-        if (sent !== epoch) return;
+        if (sent !== epoch || unconnected()) return;
         patch(set, key, (c) => ({
           ...c,
           subscription: 'failed',
@@ -349,6 +374,7 @@ export const useChat = create<ChatState>((set, get) => ({
         Object.values(state.sessions).find((c) => c.sessionId === sessionId))
       : Object.values(state.sessions).find((c) => c.sessionId === sessionId);
     if (!entry) return;
+    useOutbox.getState().forgetArrived([event]);
     const key = entry.key;
     // At or below the cursor an event moves no cursor and leaves the session's
     // state alone. It can be a block the transcript is missing, which the reducer
@@ -414,17 +440,19 @@ export const useChat = create<ChatState>((set, get) => ({
           error: first && c.subscription !== 'failed' ? null : c.error,
         };
       });
+      useOutbox.getState().forgetArrived(result.events);
       // A hole noticed while the failure held the repair back is asked for now.
       repairIfOpen(get, key);
     } catch (err) {
       if (sent !== epoch) return;
+      const told = first && !unconnected();
       patch(set, key, (c) =>
         c.generation !== generation
           ? c
           : {
               ...c,
               historyLoading: false,
-              error: first ? errorText(err, strings.errors.historyFailed) : c.error,
+              error: told ? errorText(err, strings.errors.historyFailed) : c.error,
             },
       );
     }
@@ -452,6 +480,7 @@ export const useChat = create<ChatState>((set, get) => ({
         // A live event that arrived while the page was on its way is newer than
         // anything the page says about the session's state.
         patch(set, key, (c) => absorbMissed(c, result.events, c.timeline.lastSeq === requested));
+        useOutbox.getState().forgetArrived(result.events);
         const last = result.events.at(-1);
         if (!result.has_more || !last) {
           patch(set, key, (c) => ({
@@ -471,10 +500,11 @@ export const useChat = create<ChatState>((set, get) => ({
       }
     } catch (err) {
       if (sent !== epoch) return;
+      const told = !unconnected();
       patch(set, key, (c) => ({
         ...c,
         timeline: reopenGap(c.timeline, after),
-        error: errorText(err, strings.errors.historyFailed),
+        error: told ? errorText(err, strings.errors.historyFailed) : c.error,
       }));
       return;
     } finally {
@@ -496,27 +526,23 @@ export const useChat = create<ChatState>((set, get) => ({
   },
 
   expandBlock: async (key, blockId) => {
-    const chat = get().sessions[key];
-    if (!chat) return;
     const sent = epoch;
-    const result = await rpc('session.block', { session_id: chat.sessionId, block_id: blockId });
+    const result = await rpc('session.block', { session_id: sessionIdOf(key), block_id: blockId });
     if (sent !== epoch) return;
     patch(set, key, (c) => ({ ...c, timeline: replaceBlock(c.timeline, result.event) }));
   },
 
   send: async (key, input) => {
-    const chat = get().sessions[key];
-    if (!chat) return;
     // A12: the request id is the block id the device will echo, so the message
     // can be rendered now and replaced in place when the device confirms it.
     const id = requestId();
     const attachments = input.attachments ?? [];
     const at = Date.now();
     showPending(set, key, { id, text: input.text, attachments, at });
-    const pending: PendingSend = {
+    const message: PendingSend = {
       id,
       sessionKey: key,
-      sessionId: chat.sessionId,
+      sessionId: sessionIdOf(key),
       text: input.text,
       attachments,
       mode: input.mode,
@@ -524,22 +550,37 @@ export const useChat = create<ChatState>((set, get) => ({
       at,
       error: null,
     };
-    useOutbox.getState().add(pending);
-    await settle(set, key, id, deliver(pending));
+    useOutbox.getState().add(message);
+    try {
+      await deliver(set, message);
+    } catch (err) {
+      // It went nowhere, so its words go back to where they were written.
+      withdraw(set, message);
+      throw err;
+    }
   },
 
   retrySend: async (id) => {
-    const entry = useOutbox.getState().pending[id];
-    if (!entry) return;
-    useOutbox.getState().add({ ...entry, error: null });
+    const unconfirmed = useOutbox.getState().pending[id];
+    if (!unconfirmed) return;
+    // Nothing leaves without a connection, so nothing about the message changes.
+    if (unconnected()) throw noConnection();
+    const message = { ...unconfirmed, at: Date.now(), error: null };
+    useOutbox.getState().add(message);
     // The row is normally still there; a retry after a resync has to re-add it.
-    showPending(set, entry.sessionKey, {
-      id,
-      text: entry.text,
-      attachments: entry.attachments,
-      at: entry.at,
-    });
-    await settle(set, entry.sessionKey, id, deliver(entry));
+    showPending(set, message.sessionKey, message);
+    try {
+      await deliver(set, message);
+    } catch (err) {
+      // Refused this time, it may still have arrived the time before.
+      useOutbox.getState().fail(id, reasonOf(err));
+      throw err;
+    }
+  },
+
+  dismissSend: (id) => {
+    const message = useOutbox.getState().pending[id];
+    if (message) withdraw(set, message);
   },
 
   /**
@@ -551,15 +592,13 @@ export const useChat = create<ChatState>((set, get) => ({
    * composer, which reports it under the field.
    */
   runCommand: async (key, name, argument) => {
-    const chat = get().sessions[key];
-    if (!chat) return;
     const id = requestId();
     const text = argument ? `/${name} ${argument}` : `/${name}`;
     showPending(set, key, { id, text, attachments: [], at: Date.now() });
     try {
       await rpc(
         'session.command',
-        { session_id: chat.sessionId, name, ...(argument ? { argument } : {}) },
+        { session_id: sessionIdOf(key), name, ...(argument ? { argument } : {}) },
         { id },
       );
     } catch (err) {
@@ -572,16 +611,12 @@ export const useChat = create<ChatState>((set, get) => ({
   },
 
   stop: async (key) => {
-    const chat = get().sessions[key];
-    if (!chat) return;
-    await rpc('session.stop', { session_id: chat.sessionId });
+    await rpc('session.stop', { session_id: sessionIdOf(key) });
   },
 
   approve: async (key, request_id, option_id, message) => {
-    const chat = get().sessions[key];
-    if (!chat) return;
     await rpc('session.approve', {
-      session_id: chat.sessionId,
+      session_id: sessionIdOf(key),
       request_id,
       option_id,
       ...(message ? { message } : {}),
@@ -589,15 +624,11 @@ export const useChat = create<ChatState>((set, get) => ({
   },
 
   answer: async (key, request_id, answers) => {
-    const chat = get().sessions[key];
-    if (!chat) return;
-    await rpc('session.answer', { session_id: chat.sessionId, request_id, answers });
+    await rpc('session.answer', { session_id: sessionIdOf(key), request_id, answers });
   },
 
   removeQueued: async (key, queued_id) => {
-    const chat = get().sessions[key];
-    if (!chat) return;
-    await rpc('session.queue_remove', { session_id: chat.sessionId, queued_id });
+    await rpc('session.queue_remove', { session_id: sessionIdOf(key), queued_id });
     // A12: the queue entry carries the request id, so a send left unconfirmed
     // must not go on offering a Retry for a message that is gone.
     useOutbox.getState().clear(queued_id);
@@ -663,39 +694,34 @@ function metadataOf(attachment: OutgoingAttachment): Attachment {
   };
 }
 
+/** Take a message back: there is nothing to retry, and its row goes. */
+function withdraw(set: Setter, { id, sessionKey: key }: PendingSend): void {
+  useOutbox.getState().clear(id);
+  patch(set, key, (chat) => ({ ...chat, timeline: removeOptimistic(chat.timeline, id) }));
+}
+
 /**
- * Apply the outcome of a `session.send` to its pending row. A definite refusal
- * takes the row away, and so does `queued`: the composer's Up next list stands
- * for the message until the device dequeues it and emits the `user_message`
- * under the same id (A43).
+ * Apply what the device answered to a `session.send` to the message's row.
+ * `queued` takes it away: the composer's Up next list stands for the message
+ * until the device dequeues it and emits the `user_message` under the same id
+ * (A43).
  *
  * `sent` and `steered` leave the row where it is and only note the answer. A
  * steered message reaches the agent at its next step, so the device emits its
  * block after whatever was already streaming (A14); the row waits there, for
  * however long that takes, and no longer counts as an uncertain delivery.
  */
-async function settle(
-  set: Setter,
-  key: string,
-  id: string,
-  delivery: Promise<SendResult | null>,
-): Promise<void> {
-  let result: SendResult | null;
-  try {
-    result = await delivery;
-  } catch (err) {
-    patch(set, key, (chat) => ({ ...chat, timeline: removeOptimistic(chat.timeline, id) }));
-    throw err;
-  }
-  if (result?.accepted === 'queued') {
-    patch(set, key, (chat) => ({ ...chat, timeline: removeOptimistic(chat.timeline, id) }));
-  } else if (result?.accepted === 'sent' || result?.accepted === 'steered') {
-    const accepted = result.accepted;
-    patch(set, key, (chat) => ({ ...chat, timeline: markAccepted(chat.timeline, id, accepted) }));
-  }
+function noteAnswer(set: Setter, { id, sessionKey: key }: PendingSend, { accepted }: SendResult): void {
+  patch(set, key, (chat) => ({
+    ...chat,
+    timeline:
+      accepted === 'queued'
+        ? removeOptimistic(chat.timeline, id)
+        : markAccepted(chat.timeline, id, accepted),
+  }));
 }
 
-/** Error codes that mean the gateway definitely rejected the message. */
+/** Error codes that leave no doubt: the gateway rejected the message, or it never left. */
 const DEFINITE_FAILURES = new Set([
   'bad_request',
   'unauthorized',
@@ -706,18 +732,22 @@ const DEFINITE_FAILURES = new Set([
   'unsupported',
   'too_large',
   'device_offline',
+  'disconnected',
 ]);
+
+const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : 'send failed');
 
 /**
  * Send what the outbox holds under its own request id. A Retry sends the same
  * entry again, so everything the first attempt carried — the files, the mode,
  * and the A43 `queue_ts` that puts an edited message back in its place — goes
- * with it.
+ * with it. A definite refusal is thrown, and what it means for the message is
+ * for whoever sent it to say.
  */
-async function deliver(send: PendingSend): Promise<SendResult | null> {
-  const outbox = useOutbox.getState();
+async function deliver(set: Setter, send: PendingSend): Promise<void> {
+  let result: SendResult;
   try {
-    const result = await rpc(
+    result = await rpc(
       'session.send',
       {
         session_id: send.sessionId,
@@ -728,19 +758,14 @@ async function deliver(send: PendingSend): Promise<SendResult | null> {
       },
       { id: send.id },
     );
-    outbox.clear(send.id);
-    return result;
   } catch (err) {
     const code = err instanceof RequestError ? err.code : 'internal';
-    const message = err instanceof Error ? err.message : 'send failed';
-    if (DEFINITE_FAILURES.has(code)) {
-      outbox.clear(send.id);
-      throw err;
-    }
+    if (DEFINITE_FAILURES.has(code)) throw err;
     // Uncertain delivery: never auto-resend, let the user retry with the same id.
-    outbox.fail(send.id, message);
-    return null;
+    useOutbox.getState().fail(send.id, reasonOf(err));
+    return;
   }
+  noteAnswer(set, send, result);
+  useOutbox.getState().clear(send.id);
 }
 
-export const chatOf = (key: string) => (s: ChatState): ChatSession | undefined => s.sessions[key];

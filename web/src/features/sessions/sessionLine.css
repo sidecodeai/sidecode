@@ -1,0 +1,326 @@
+/* The rows of a group (`SessionGroups.tsx`). */
+.session-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+ * One session in a list (`SessionLine.tsx`): two lines beside its agent's disc.
+ * The row's height is a floor and its lines are set in em, so larger text makes
+ * the row taller instead of running into the next one.
+ */
+.session-item {
+  /* The greys and state colours that change where the row is selected. */
+  --item-note: var(--text-verb);
+  --item-time: var(--text-extra);
+  --item-wait: var(--state-wait-text);
+  --item-fail: var(--state-fail-text);
+  position: relative;
+}
+
+/* On the selected row's fill the fainter ones are too faint: each a step darker. */
+.session-item.active {
+  --item-note: var(--text-object);
+  --item-time: var(--text-object);
+  --item-wait: color-mix(in srgb, var(--state-wait-text) 82%, #000);
+  --item-fail: color-mix(in srgb, var(--state-fail-text) 82%, #000);
+}
+
+.session-item-open {
+  --r: var(--r-row);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: var(--row-h);
+  /* Only a row grown past its floor reaches the padding above and below. */
+  padding: var(--sp-2) 13px var(--sp-2) 11px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+@media (hover: hover) {
+  /* The whole row tints, with the pointer on its More as well. */
+  .session-item:hover > .session-item-open {
+    background: var(--hover);
+  }
+}
+
+.session-item.active > .session-item-open {
+  background: var(--fill-selected);
+}
+
+.session-item-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* --- the title, the project and the time -------------------------------- */
+
+.session-item-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+/*
+ * The title takes the room it needs and the project what is left. A project
+ * left with too little to be read by wraps out of sight below, whole. Both of
+ * the row's lines are 20 px at the app's own text size, divided out and not
+ * rounded to a factor: a hair less sets the words a pixel higher.
+ */
+.session-item-names {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  max-height: calc(20em / 14.5);
+  overflow: hidden;
+  font-size: 14.5px;
+  line-height: calc(20em / 14.5);
+  white-space: nowrap;
+}
+
+.session-item-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-name);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.session-item-project {
+  flex: 1 1 3.5em;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--item-note);
+  font-size: var(--fs-13);
+}
+
+/* As wide as More, which is drawn over it. */
+.session-item-time {
+  flex: none;
+  min-width: 23px;
+  color: var(--item-time);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+/* --- what it is doing ---------------------------------------------------- */
+
+.session-item-now {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: calc(20em / 13);
+  color: var(--text-preview);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(20em / 13);
+  white-space: nowrap;
+}
+
+/* It takes the whole line, so what follows it stands at the end. */
+.session-item-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* After the state in its colour, the rest is a note to it. */
+.session-item-words.led {
+  color: var(--item-note);
+}
+
+.session-item-lead {
+  margin-right: 6px;
+  font-weight: 600;
+}
+
+.session-item-lead[data-tone='waiting'] {
+  color: var(--item-wait);
+}
+
+.session-item-lead[data-tone='failed'] {
+  color: var(--item-fail);
+}
+
+.session-item-dictation {
+  flex: none;
+}
+
+/* No dictation runs on: it takes no gap either. */
+.session-item-dictation:empty {
+  display: none;
+}
+
+/*
+ * Where the session runs, in a list with room for it: under the time, and cut
+ * short at its head, since the folder a path ends in is what tells it from
+ * another. Right-to-left on the outside puts the ellipsis there; the `<bdi>`
+ * inside reads as it was written.
+ */
+.session-item-path {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--item-time);
+  direction: rtl;
+  font-size: var(--fs-12);
+}
+
+@media (max-width: 760px) {
+  .session-item-path {
+    display: none;
+  }
+}
+
+/* A47: at the end of the line, in the blue of something new to read. */
+.unseen-dot {
+  flex: none;
+  width: var(--unseen-dot);
+  height: var(--unseen-dot);
+  border-radius: 50%;
+  background: var(--unseen);
+}
+
+/* An offline device's sessions step back, their marks with them (`AgentDisc`). */
+.session-item.offline .session-item-title {
+  color: var(--text-object);
+}
+
+.session-item.offline .session-item-now {
+  color: var(--item-note);
+}
+
+/* --- More, and Close ------------------------------------------------------ */
+
+/*
+ * Over the time at the end of the title's line, which fades out under them:
+ * drawn while the pointer or the keyboard is on the row, or the row's menu is
+ * open. Nothing else moves, and what ends the line below stays in sight.
+ */
+.session-item > .icon-btn {
+  position: absolute;
+  /* On the middle of the title's line, which grows with the text: it ends half
+     a pixel above the row's own middle, and half a button goes above that. */
+  top: calc(50% - 0.5px - 10em / 13 - 14px);
+  font-size: var(--fs-13);
+  right: var(--sp-2);
+  border-radius: 50%;
+  /* Inside the button, since a ring round it would lie on the words below. */
+  outline-offset: -2px;
+  color: var(--text-object);
+  opacity: 0;
+  transform: translateX(6px);
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
+}
+
+/* Before More, which has Close in its menu and so is on every row that has one here. */
+.session-item > .session-close {
+  right: calc(var(--sp-2) + 28px);
+}
+
+.session-item > .icon-btn:hover {
+  background: var(--hover-selected);
+}
+
+.session-item.menu-open > .icon-btn {
+  opacity: 1;
+  transform: none;
+}
+
+.session-item.menu-open .session-item-time {
+  opacity: 0;
+}
+
+/* Apart from the rest, so that a browser without `:has` drops these rules alone. */
+.session-item:has(:focus-visible) > .icon-btn {
+  opacity: 1;
+  transform: none;
+}
+
+.session-item.has-more:has(:focus-visible) .session-item-time {
+  opacity: 0;
+}
+
+@media (hover: hover) {
+  .session-item:hover > .icon-btn {
+    opacity: 1;
+    transform: none;
+  }
+
+  .session-item.has-more:hover .session-item-time {
+    opacity: 0;
+  }
+
+  /* As wide as the two of them. */
+  .session-item.has-close .session-item-time {
+    min-width: 51px;
+  }
+}
+
+/*
+ * Nothing hovers here, so what a finger can press stays in sight beside the
+ * time: More, on every row of a list with room for it, and elsewhere on the
+ * selected row, so that no other has one that could be hit without being seen.
+ * Close is in its menu, since a column of crosses is loud and easily pressed by
+ * mistake.
+ */
+@media (hover: none) {
+  .session-item > .session-close {
+    display: none;
+  }
+
+  /* Its dots end where the row's words do, being there with them all the time. */
+  .session-item > .session-item-more {
+    right: 5px;
+    pointer-events: none;
+  }
+
+  .session-item:is(.full, .active, .menu-open) > .session-item-more {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+
+  /* As quiet as the time beside it, being on every row at once. */
+  .session-item.full > .session-item-more {
+    color: var(--text-extra);
+  }
+
+  /* 44 px to hit. */
+  .session-item > .session-item-more::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+
+  /* With or without a More, so that the times stand under one another. */
+  .session-item:is(.full, .active.has-more) .session-item-head {
+    padding-right: 27px;
+  }
+
+  .session-item.has-more:is(.full, .active) .session-item-time {
+    opacity: 1;
+  }
+}

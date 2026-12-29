@@ -21,3 +21,23 @@ export function applyOptions(session: Session, patch: SessionOptions): Session {
   if (patch.speed !== undefined) next.speed = patch.speed;
   return next;
 }
+
+const OPTIONS = ['model', 'permission_mode', 'effort', 'speed'] as const;
+
+function copyOption<K extends (typeof OPTIONS)[number]>(to: Session, from: Session, option: K): void {
+  to[option] = from[option];
+}
+
+/**
+ * The session as it stands now, less a patch the device refused. Only what the
+ * patch wrote goes back to what it was, and only where it is still there: the
+ * summary has moved on meanwhile, its line alone every two seconds while a turn
+ * runs (A73), and an option may have been set again, here or at the terminal.
+ */
+export function revertOptions(session: Session, patch: SessionOptions, previous: Session): Session {
+  const next = { ...session };
+  for (const option of OPTIONS) {
+    if (patch[option] !== undefined && session[option] === patch[option]) copyOption(next, previous, option);
+  }
+  return next;
+}

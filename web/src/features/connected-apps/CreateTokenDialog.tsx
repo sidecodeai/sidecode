@@ -10,8 +10,10 @@
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
+import { Field, FormError } from '../../components/Field';
 import { Modal } from '../../components/Modal';
 import { ApiError, api, type CreatedToken } from '../../lib/api';
+import { keepMarks } from '../../lib/pathMarks';
 import { strings } from '../../strings';
 import { useAuth } from '../../stores/auth';
 import { useConnectedApps } from '../../stores/connectedApps';
@@ -27,7 +29,6 @@ const UNNAMED = '…';
 export function CreateTokenDialog({ onClose }: { onClose: () => void }) {
   const s = strings.connectedApps;
   const formId = useId();
-  const nameId = useId();
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,29 +72,19 @@ export function CreateTokenDialog({ onClose }: { onClose: () => void }) {
       ) : (
         <form id={formId} className="connected-apps-token-form" onSubmit={(event) => void submit(event)}>
           <p>{s.createTokenNote}</p>
-          <div>
-            <label className="label" htmlFor={nameId}>
-              {s.tokenName}
-            </label>
-            <input
-              id={nameId}
-              className="field"
-              value={name}
-              maxLength={TOKEN_NAME_MAX}
-              autoComplete="off"
-              spellCheck={false}
-              readOnly={busy}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
+          <Field
+            label={s.tokenName}
+            value={name}
+            maxLength={TOKEN_NAME_MAX}
+            autoComplete="off"
+            spellCheck={false}
+            readOnly={busy}
+            onChange={(event) => setName(event.target.value)}
+          />
           <Abilities />
           <p>{strings.connect.where(trimmed || UNNAMED)}</p>
-          <p>{strings.connect.nothingSent}</p>
-          {error === null ? null : (
-            <p className="form-error" role="alert">
-              {error}
-            </p>
-          )}
+          <p>{keepMarks(strings.connect.nothingSent)}</p>
+          <FormError text={error} />
         </form>
       )}
     </Modal>

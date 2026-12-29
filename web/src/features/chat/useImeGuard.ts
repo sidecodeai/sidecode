@@ -26,8 +26,9 @@ export const SEND_DELAY_MS = 60;
  * field while the input method holds marked text would break what is being
  * composed, so a landing waits for the composition to end, committed or
  * cancelled, and lands in the next task, after the input that ends it.
+ * `onFree` runs then as well, behind the last of them.
  */
-export function useImeGuard() {
+export function useImeGuard(onFree?: () => void) {
   const composing = useRef(false);
   const endedThisTask = useRef(false);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -42,12 +43,16 @@ export function useImeGuard() {
   }, []);
 
   /** Land what waited, unless a new composition has begun since. */
-  const release = useCallback((force: boolean) => {
-    if (composing.current && !force) return;
-    const landings = held.current;
-    held.current = [];
-    for (const land of landings) land();
-  }, []);
+  const release = useCallback(
+    (force: boolean) => {
+      if (composing.current && !force) return;
+      const landings = held.current;
+      held.current = [];
+      for (const land of landings) land();
+      onFree?.();
+    },
+    [onFree],
+  );
 
   const onCompositionStart = useCallback(() => {
     composing.current = true;
@@ -70,6 +75,8 @@ export function useImeGuard() {
     if (composing.current) held.current.push(land);
     else land();
   }, []);
+
+  const isComposing = useCallback(() => composing.current, []);
 
   const ownsEnter = useCallback(
     (e: KeyboardEvent) =>
@@ -104,5 +111,12 @@ export function useImeGuard() {
     [cancelPending, release],
   );
 
-  return { onCompositionStart, onCompositionEnd, ownsEnter, sendUnlessComposing, whenComposed };
+  return {
+    onCompositionStart,
+    onCompositionEnd,
+    isComposing,
+    ownsEnter,
+    sendUnlessComposing,
+    whenComposed,
+  };
 }

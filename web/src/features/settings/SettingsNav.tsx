@@ -21,7 +21,7 @@ export function SettingsNav({ sections, current }: Props) {
         <Link
           key={id}
           to={sectionPath(id)}
-          className={cx('settings-nav-item', id === current && 'active')}
+          className={cx('settings-nav-item squircle', id === current && 'active')}
           aria-current={id === current ? 'page' : undefined}
         >
           <Icon size={16} strokeWidth={1.75} aria-hidden />

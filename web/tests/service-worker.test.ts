@@ -179,8 +179,8 @@ describe('the push the service worker renders', () => {
 
 /**
  * A47 §3.7: every push carries `rc.badge`, how many of the account's sessions
- * have a red dot, and the installed app's icon shows it while no page of the
- * app is open to keep it. `badge` changes the count and shows nothing.
+ * nobody has looked at yet, and the installed app's icon shows it while no page
+ * of the app is open to keep it. `badge` changes the count and shows nothing.
  */
 describe('the app icon badge a push sets', () => {
   function badged() {

@@ -1,8 +1,8 @@
 /*
  * A71 — Settings › Connected apps: the section's sentence on the canvas, then
- * one surface of rows in the Settings row's own type (settings.css). A name
- * and a host keep to the column however long they are, wrapping anywhere
- * rather than widening the page.
+ * one card of rows in the Settings row's own type (settings.css). A name and a
+ * host keep to the column however long they are, wrapping anywhere rather than
+ * widening the page.
  */
 
 .connected-apps {
@@ -12,12 +12,18 @@
   min-width: 0;
 }
 
+/* Two cards stand as far apart here as in any section. */
+.connected-apps > .settings-group + .settings-group {
+  margin-top: var(--sp-3);
+}
+
+/* Flush with the words in the rows under it, as a group's caption is. */
 .connected-apps-intro {
   margin: 0;
-  padding: 0 var(--sp-1);
-  color: var(--ink-secondary);
+  padding: 0 calc(8px + var(--sp-4));
+  color: var(--text-verb);
   font-size: var(--fs-13);
-  line-height: 1.5;
+  line-height: calc(20em / 13);
 }
 
 .connected-apps-list {
@@ -45,6 +51,7 @@
 .connected-apps-title .badge {
   height: auto;
   min-height: 20px;
+  white-space: normal;
 }
 
 .connected-apps-disconnect.btn.small {
@@ -53,33 +60,7 @@
   white-space: normal;
 }
 
-/* The host and the dates, parted by dots that belong to the part after them
-   and sit in the gap before it, as the Settings versions line does
-   (settings.css): a part that starts a line has its dot past the line's
-   leading edge, where the clip takes it, so no line starts or ends on a dot.
-   A part breaks between its words, and inside a word only when that word
-   alone is wider than the line, so the clip never takes its text. */
-.connected-apps-facts {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: var(--sp-3);
-  overflow: hidden;
-}
-
-.connected-apps-facts > span {
-  position: relative;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.connected-apps-facts > span + span::before {
-  content: '·';
-  position: absolute;
-  left: calc(var(--sp-3) / -2);
-  transform: translateX(-50%);
-}
-
-/* What the surface says instead of rows: waiting, a failure with Retry, or none. */
+/* What the card says instead of rows: waiting, a failure with Retry, or none. */
 .connected-apps-note {
   display: flex;
   flex-wrap: wrap;
@@ -87,8 +68,8 @@
   gap: var(--sp-3);
   min-height: var(--row-h-setting);
   margin: 0;
-  padding: var(--sp-3) var(--sp-5);
-  color: var(--ink-secondary);
+  padding: var(--sp-3) var(--sp-4);
+  color: var(--text-verb);
   font-size: var(--fs-14);
   line-height: 1.45;
 }
@@ -103,9 +84,9 @@
   overflow-wrap: anywhere;
 }
 
-.connected-apps-token-form p {
+:where(.connected-apps-token-form) p {
   margin: 0;
-  color: var(--ink-secondary);
+  color: var(--text-verb);
   font-size: var(--fs-14);
   line-height: 1.55;
 }
@@ -117,8 +98,8 @@
   font-size: var(--fs-14);
 }
 
-/* The token, and the server URL, each whole on a sunken box with Copy beside
-   it, or under it where the line has no room. */
+/* The token, and the server URL, each whole on the fill a command stands on,
+   with Copy beside it, or under it where the line has no room. */
 .connected-apps-copy-row {
   display: flex;
   flex-wrap: wrap;
@@ -130,9 +111,8 @@
   flex: 1 1 220px;
   min-width: 0;
   padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--r-md);
-  background: var(--surface-sunken);
-  box-shadow: inset 0 0 0 1px var(--line);
+  border-radius: var(--r-code);
+  background: var(--fill-bubble);
   font-size: var(--fs-13);
   line-height: 1.5;
   overflow-wrap: anywhere;

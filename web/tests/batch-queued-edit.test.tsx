@@ -20,6 +20,8 @@ import { useDrafts } from '../src/stores/drafts';
 import { sessionKey } from '../src/stores/sessions';
 import { useSettings } from '../src/stores/settings';
 import { strings } from '../src/strings';
+import { composerField as field } from './composerField';
+import { pressClock } from './pressClock';
 import { agreedToVoice } from './voiceConsent';
 
 const session: Session = {
@@ -126,6 +128,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, 'mediaDevices');
   useSettings.setState({ polishEnabled: false, polishModel: '' });
@@ -157,6 +160,8 @@ function setup() {
       onRemoveQueued={vi.fn()}
       onTakeQueued={vi.fn<(id: string) => Promise<void>>(() => Promise.resolve())}
       onTakeover={vi.fn()}
+      stopping={false}
+      onStop={vi.fn()}
     />,
   );
   return {
@@ -172,7 +177,6 @@ function setup() {
   };
 }
 
-const field = () => screen.getByLabelText(strings.composer.placeholder) as HTMLTextAreaElement;
 const editing = () => useDrafts.getState().drafts[KEY]?.editing ?? null;
 
 async function type(user: ReturnType<typeof userEvent.setup>, text: string) {
@@ -182,7 +186,7 @@ async function type(user: ReturnType<typeof userEvent.setup>, text: string) {
 
 async function listen(user: ReturnType<typeof userEvent.setup>): Promise<SpeechSocket> {
   const before = gateway.length;
-  await user.click(screen.getByRole('button', { name: strings.composer.micStart }));
+  await user.click(screen.getByRole('button', { name: strings.compose.dictate }));
   await waitFor(() => expect(screen.getByRole('button', { name: strings.voice.done })).toBeEnabled());
   return gateway[before]!;
 }
@@ -191,6 +195,15 @@ async function editQueued(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: strings.composer.upNextCount(1) }));
   await user.click(screen.getByRole('button', { name: QUEUED.text }));
   await waitFor(() => expect(field()).toHaveValue(QUEUED.text));
+}
+
+/**
+ * The waveform has the row while a dictation listens, Up next's place included. The
+ * field is always in reach, and reaching for it sends the dictation on its own way.
+ */
+async function reachForField(user: ReturnType<typeof userEvent.setup>) {
+  expect(screen.queryByRole('button', { name: strings.composer.upNextCount(1) })).toBeNull();
+  await user.click(field());
 }
 
 async function done(user: ReturnType<typeof userEvent.setup>, socket: SpeechSocket) {
@@ -203,6 +216,7 @@ describe('a dictation begun on the draft', () => {
     const { user, accept } = setup();
     await type(user, 'my draft');
     const socket = await listen(user);
+    await reachForField(user);
     await editQueued(user);
     await waitFor(() => expect(socket.said('stt.stop')).toBe(true));
 
@@ -218,12 +232,15 @@ describe('a dictation begun on the draft', () => {
   });
 
   it('puts them there while the edit is on its way back into the line', async () => {
+    const clock = pressClock();
     const { user, accept } = setup();
     await type(user, 'my draft');
     const socket = await listen(user);
+    await reachForField(user);
     await editQueued(user);
     await waitFor(() => expect(socket.said('stt.stop')).toBe(true));
-    await user.click(screen.getByRole('button', { name: strings.composer.queue }));
+    clock.later();
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     expect(editing()?.sending).toBe(true);
 
     act(() => socket.deliver({ type: 'stt.final', text: 'dictated words' }));

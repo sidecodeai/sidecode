@@ -2,8 +2,7 @@
  * A65 — the permission the voice assistant asks for before the first call, in the second version
  * of its words, which asks everyone again: what a call shares, the AI speech service it goes to,
  * and how a message gets sent. Agreeing keeps it in this browser for the account, for the service
- * named, and starts the call. It is drawn inside the panel, which sits above the page, so that its
- * shade covers the panel too.
+ * named, and starts the call.
  */
 import { grantConsent } from '../../stores/aiConsent';
 import { useAuth } from '../../stores/auth';

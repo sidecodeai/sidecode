@@ -14,14 +14,11 @@
  * names it (A49). A device that can hand a message to a running Claude turn
  * reports `shared_steer` as well (A51).
  */
-import { strings } from '../../strings';
-import type { AgentInfo, Session, SharedSettingKey } from '../../protocol/types';
+import { agentLabel, strings } from '../../strings';
+import type { AgentInfo, AttachMode, Session, SharedSettingKey } from '../../protocol/types';
 
 /** True when the device is attached to a terminal-owned session. */
 export const isShared = (session: Session): boolean => session.control === 'shared';
-
-/** True when only the terminal can drive the session. */
-export const isTerminalOnly = (session: Session): boolean => session.control === 'terminal';
 
 /**
  * A10 §4.4: Stop needs the `interrupt` capability *and* a device that reports
@@ -66,25 +63,42 @@ export function canSteer(agent: AgentInfo | null, session: Session): boolean {
   return agent.capabilities.includes('steer') || (isShared(session) && agent.shared_steer === true);
 }
 
+/** What sets a device up to join an agent's terminal sessions (`docs/CLIENT.md`). */
+const SET_UP: Record<AttachMode, string> = {
+  channel: 'rc-client shim install',
+  daemon: 'rc-client codex setup',
+  extension: 'rc-client pi setup',
+  leader: 'rc-client grok setup',
+};
+
 /**
- * The one-line hint under "Controlled by the terminal", for a `terminal`
- * session whose agent could have been attached. `attach_ready === false` means
- * the device is not set up yet; `true` means this CLI was started without it.
+ * Over the field of a `terminal` session: how to have one that takes messages
+ * from the terminal and from here. The agent is started again, once the device
+ * is set up where it is not yet (`attach_ready`), and as its attachment needs
+ * it: a shell finds the shim only if it was opened after the shim came, and
+ * Codex given an option, or Grok Build in a sandbox, runs apart from what the
+ * device joins. Null where the agent has no attachment, the device does not say
+ * whether it is ready, or has a command to run and no name yet to say it by.
  */
-export function attachHint(agent: AgentInfo | null): string | null {
-  if (!agent?.attach) return null;
-  if (agent.attach_ready === true) return strings.chat.attachHintRestart;
-  if (agent.attach_ready === false) {
-    if (agent.attach === 'daemon') return strings.chat.attachHintDaemon;
-    // A26: pi's attachment is an extension the device installs into pi itself.
-    if (agent.attach === 'extension') return strings.chat.attachHintExtension;
-    // A28: Grok Build joins a leader only when the person's own config says so,
-    // so the hint asks for the setting and for the CLI to be started again.
-    if (agent.attach === 'leader') return strings.chat.attachHintLeader;
-    return strings.chat.attachHintChannel;
-  }
-  return null;
+export function attachHint(agent: AgentInfo | null, device: string | undefined): string | null {
+  if (!agent?.attach || agent.attach_ready === undefined) return null;
+  const s = strings.compose;
+  const name = agentLabel(agent.agent);
+  const how = s.startHow[agent.attach];
+  const hint = agent.attach_ready
+    ? s.startAgain(name, how)
+    : device && s.setUpAndStart(SET_UP[agent.attach], device, name, how);
+  if (!hint) return null;
+  return needsAdmin(agent) ? s.adminFirst(hint) : hint;
 }
+
+/**
+ * On these plans Claude Code hears nothing the shim passes on until an admin has
+ * allowed channels, and the device cannot tell whether one has.
+ */
+const needsAdmin = ({ attach, accounts = [] }: AgentInfo): boolean =>
+  attach === 'channel' &&
+  accounts.some(({ method, plan }) => method === 'account' && (plan === 'team' || plan === 'enterprise'));
 
 /**
  * The chip on a user bubble that says where the message got to. A19 leaves one

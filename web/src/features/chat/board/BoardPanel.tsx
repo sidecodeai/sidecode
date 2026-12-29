@@ -6,13 +6,14 @@
  * store's copy; every action is a request to the gateway, whose answer arrives
  * through the store.
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { strings } from '../../../strings';
 import { useBoards, type BoardEntry } from '../../../stores/board';
 import { BoardActions } from './BoardActions';
 import { BoardItems } from './BoardItems';
 import { BoardNote } from './BoardNote';
 import { bodyKind, isKept } from './boardView';
+import './board.css';
 
 interface Props {
   deviceId: string;
@@ -26,17 +27,14 @@ interface Props {
 }
 
 export function BoardPanel({ deviceId, sessionId, entry, onEnable, onLeave }: Props) {
-  const titleId = useId();
   const [confirming, setConfirming] = useState(false);
   const status = entry?.status ?? null;
   const refresh = (rebuild = false) => void useBoards.getState().refresh(deviceId, sessionId, rebuild);
 
   return (
-    <section className="board-panel" aria-labelledby={titleId}>
+    <div className="board-panel">
       <div className="board-head">
-        <h2 className="board-title" id={titleId}>
-          {strings.chat.board.title}
-        </h2>
+        <h2 className="board-title">{strings.chat.board.title}</h2>
         {isKept(entry?.status) && !confirming ? (
           <BoardActions
             updating={status?.state === 'updating'}
@@ -60,7 +58,7 @@ export function BoardPanel({ deviceId, sessionId, entry, onEnable, onLeave }: Pr
           <BoardNote entry={entry} onEnable={onEnable} onRetry={() => refresh()} />
         </>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -94,7 +92,7 @@ function StartOver({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: (
         <button type="button" className="btn small" ref={cancel} onClick={onCancel}>
           {strings.common.cancel}
         </button>
-        <button type="button" className="btn small primary" onClick={onConfirm}>
+        <button type="button" className="btn small ink-glass" onClick={onConfirm}>
           {s.startOver}
         </button>
       </div>

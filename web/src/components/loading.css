@@ -1,0 +1,30 @@
+/*
+ * What is awaited mostly comes in a moment, and a spinner for that moment would
+ * be a flash: the place stays empty until it has taken longer (`Loading.tsx`).
+ */
+.loading {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-10) var(--sp-4);
+  animation: loading-in 0s 400ms backwards;
+}
+
+/* Under the spinner, which stays where it is. */
+.loading-progress,
+.loading-lost {
+  position: absolute;
+  inset: calc(50% + 20px) var(--sp-4) auto;
+  margin: 0;
+  color: var(--text-verb);
+  font-size: var(--fs-13);
+  line-height: calc(20em / 13);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes loading-in {
+  from {
+    opacity: 0;
+  }
+}

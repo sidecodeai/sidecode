@@ -2,36 +2,51 @@
    it is signed in and what is left of its quota. `docs/DESIGN.md` § "A device
    has a page" and § "Quota is a meter, drawn for accounts only". */
 
-.device-page-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-bottom: var(--sp-4);
-  margin-left: -4px;
-  font-size: var(--fs-13);
-  color: var(--ink-secondary);
-  text-decoration: none;
-}
-
-.device-page-back:hover {
-  color: var(--ink);
-}
-
+/* The way back stands before the title. With a margin beside the column to
+   stand in, it leaves the title on the column's own edge. */
 .device-page-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+}
+
+/* Level with the title, whose line grows by twice what this goes down. */
+.device-page-head > .disc-btn {
+  margin-top: calc(19em / 14 - 19px);
+}
+
+.device-page-titles {
+  flex: 1;
   min-width: 0;
 }
 
-.device-page-title {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
+.device-page-titles h1 {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 960px) {
+  .device-page-head {
+    margin-left: calc(-1 * (var(--bar-h) + var(--sp-4)));
+  }
+}
+
+/* On a phone the title has a line of its own, under the way back and Refresh. */
+@media (max-width: 640px) {
+  .page-head > .device-page-head {
+    display: contents;
+  }
+
+  .device-page-titles {
+    order: 1;
+    flex-basis: 100%;
+  }
 }
 
 /* The machine's own facts, under the name: the hostname and the architecture
    the row no longer carries. No client version and no build (A36). */
-.device-page-head .hint {
-  margin-top: 2px;
-  word-break: break-word;
+.device-page-facts .dot {
+  margin-right: 7px;
+  vertical-align: 0.1em;
 }
 
 /* A36: what the update is doing, or what it did wrong and the way to try
@@ -42,16 +57,12 @@
   align-items: center;
   gap: var(--sp-2) var(--sp-3);
   margin-top: var(--sp-2);
+  color: var(--text-verb);
   font-size: var(--fs-13);
-  color: var(--ink-secondary);
 }
 
 .device-page-update.failed {
-  color: var(--danger);
-}
-
-.device-page-none {
-  margin-top: var(--sp-2);
+  color: var(--state-fail-text);
 }
 
 .device-page-agents {
@@ -63,25 +74,44 @@
   gap: var(--sp-3);
 }
 
+/* The mark, then everything the agent says in one column beside it. */
 .device-page-agent {
-  padding: var(--sp-4) var(--sp-5);
+  display: flex;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-6) 18px var(--sp-4);
+}
+
+.device-page-agent-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .device-page-agent-head {
   display: flex;
-  align-items: center;
-  gap: var(--sp-2);
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-2);
+}
+
+.device-page-agent-name {
+  color: var(--text-name);
   font-size: var(--fs-15);
   font-weight: 600;
+  line-height: 1.4;
   letter-spacing: -0.01em;
 }
 
 .device-page-agent-version {
+  color: var(--text-extra);
   font-size: var(--fs-12);
-  font-weight: 400;
-  color: var(--ink-tertiary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
+/* pi signs in per provider, so an agent can carry more than one of these. */
 .device-page-accounts {
   list-style: none;
   margin: 0;
@@ -91,98 +121,37 @@
   gap: var(--sp-4);
 }
 
-/* pi signs in per provider, so an agent can carry more than one of these. */
-.device-page-accounts > li + li {
-  padding-top: var(--sp-4);
-  border-top: 1px solid var(--hairline);
-}
-
 .device-page-signin,
 .device-page-note {
-  margin-top: var(--sp-2);
+  margin-top: 1px;
+  color: var(--text-verb);
   font-size: var(--fs-13);
-  line-height: 1.5;
-  color: var(--ink-secondary);
-  word-break: break-word;
+  line-height: calc(20em / 13);
+  overflow-wrap: anywhere;
 }
 
 .device-page-note {
   margin-top: var(--sp-2);
-  color: var(--ink-tertiary);
+  color: var(--text-object);
 }
 
+/* Two to a line where they fit: an account's short window and its long one. */
 .device-page-meters {
   list-style: none;
-  margin: var(--sp-3) 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--sp-3) 28px;
+  margin: 10px 0 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  max-width: 520px;
 }
 
-/* Name on the left, the figures on the right, the meter on its own line under
-   both, so nothing has to be clipped on a phone. */
 .device-page-meter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px var(--sp-2);
+  color: var(--text-object);
   font-size: var(--fs-13);
-}
-
-.device-page-meter-name {
-  color: var(--ink);
-  min-width: 0;
-}
-
-.device-page-meter-value {
-  margin-left: auto;
-  font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
-  color: var(--ink-secondary);
+  line-height: calc(20em / 13);
 }
 
-.device-page-meter-reset {
-  font-size: var(--fs-12);
-  color: var(--ink-tertiary);
-}
-
-.device-page-meter-reset::before {
-  content: '·';
-  margin-right: var(--sp-2);
-  color: var(--line-strong);
-}
-
-.device-page-meter-track {
-  flex-basis: 100%;
-  height: 4px;
-  margin-top: 6px;
-  border-radius: var(--r-pill);
-  background: var(--surface-muted);
-  overflow: hidden;
-}
-
-/* The fill is the ink colour until the window is nearly spent; no other colour
-   appears on the page. */
-.device-page-meter-fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--ink);
-  transition: width var(--dur) var(--ease);
-}
-
-.device-page-meter-fill.warn {
-  background: var(--attention);
-}
-
-.device-page-meter-fill.danger {
-  background: var(--danger);
-}
-
-@media (max-width: 480px) {
-  .device-page-agent {
-    padding: var(--sp-4);
-  }
+.device-page-meter > .quota-bar {
+  margin-top: 5px;
 }

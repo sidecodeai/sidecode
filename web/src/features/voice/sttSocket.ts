@@ -145,7 +145,7 @@ export class SttSocket {
 
   private receive(data: unknown): void {
     if (typeof data !== 'string') return;
-    let frame: { type?: string; text?: string; message?: string };
+    let frame: { type?: string; text?: string; message?: string; code?: string };
     try {
       frame = JSON.parse(data) as typeof frame;
     } catch {
@@ -153,7 +153,11 @@ export class SttSocket {
     }
     if (frame.type === 'stt.partial') this.emit({ type: 'partial', text: frame.text ?? '' });
     if (frame.type === 'stt.final') this.emit({ type: 'final', text: frame.text ?? '' });
-    if (frame.type === 'stt.error') this.emit({ type: 'failed', message: frame.message ?? null });
+    if (frame.type === 'stt.error') {
+      // A message that is nothing but the code says nothing to a person.
+      const { message = null, code } = frame;
+      this.emit({ type: 'failed', message: message === code ? null : message });
+    }
   }
 
   private emit(event: SttEvent): void {

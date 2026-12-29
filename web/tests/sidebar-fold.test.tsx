@@ -1,8 +1,9 @@
 /**
  * The chat sidebar folds by hand on a wide window (`docs/DESIGN.md` § "The
  * chat sidebar"): one toggle, top left and the same element in both states;
- * a rail of the toggle, New session, Search and the account's initials, with
- * nothing else of the sidebar left in the page; ⌘. or Ctrl+. while the chat
+ * a rail of the toggle, New session, Search, what is left of the quota and the
+ * account's initials, with nothing else of the sidebar left in the page; ⌘. or
+ * Ctrl+. while the chat
  * page is open; the choice kept per account; and a dot on the folded toggle
  * while anything waits. Below 1024 px nothing of this applies: the sidebar is
  * not drawn, and the shortcut leaves the stored choice alone.
@@ -16,10 +17,11 @@ import { MemoryRouter } from 'react-router';
 import { Sidebar } from '../src/features/chat/Sidebar';
 import { useAuth } from '../src/stores/auth';
 import { useDevices } from '../src/stores/devices';
+import { useQuota } from '../src/stores/quota';
 import { countWaiting, keyOf, selectSessionList, useSessions } from '../src/stores/sessions';
 import { readSettingsFor, useSettings } from '../src/stores/settings';
 import { strings } from '../src/strings';
-import { devices, sessions } from '../mock/fixtures';
+import { claudeAgent, codexAgent, devices, sessions } from '../mock/fixtures';
 import type { Session } from '../src/protocol/types';
 
 const index = (list: Session[]): Record<string, Session> =>
@@ -35,6 +37,7 @@ beforeEach(() => {
     language: 'en',
   });
   useAuth.setState({ status: 'signed-in', username: 'alice', role: 'member' });
+  useQuota.getState().reset();
 });
 
 afterEach(() => {
@@ -43,12 +46,18 @@ afterEach(() => {
   useSettings.setState({ sidebarCollapsed: false, language: 'en' });
 });
 
-const showSidebar = (onNewSession = vi.fn()) =>
+const showSidebar = (onNewSession = vi.fn(), deviceId: string | null = null) =>
   render(
     <MemoryRouter>
-      <Sidebar activeKey="" onNewSession={onNewSession} />
+      <Sidebar activeKey={null} deviceId={deviceId} onNewSession={onNewSession} />
     </MemoryRouter>,
   );
+
+/** The sidebar once its computer has said what its accounts have left, moments ago. */
+const showSidebarWithQuota = () => {
+  useQuota.getState().keep('dev-mac', [claudeAgent, codexAgent]);
+  return showSidebar(vi.fn(), 'dev-mac');
+};
 
 const aside = (): HTMLElement => {
   const el = document.querySelector<HTMLElement>('aside.sidebar');
@@ -56,6 +65,13 @@ const aside = (): HTMLElement => {
   return el;
 };
 
+/** What a control of the sidebar is called, in the order Tab reaches them. */
+const controls = (): string[] =>
+  [...aside().querySelectorAll('button, input, a')].map(
+    (el) => el.getAttribute('aria-label') ?? el.textContent ?? '',
+  );
+
+const quotaButton = () => screen.getByRole('button', { name: new RegExp(strings.quota.open) });
 const closeToggle = () => screen.getByRole('button', { name: strings.chat.closeSidebar });
 const waitingNow = () => countWaiting(selectSessionList(useSessions.getState().sessions));
 const openToggle = () =>
@@ -66,7 +82,7 @@ const pressShortcut = (init: KeyboardEventInit = {}): boolean =>
   fireEvent.keyDown(document, { key: '.', ctrlKey: true, ...init });
 
 describe('the toggle', () => {
-  it('opens the header, before the brand and New session, and names what it does', () => {
+  it('opens the header, before New session, and names what it does', () => {
     showSidebar();
     const toggle = closeToggle();
     const head = toggle.closest('.sidebar-head');
@@ -75,8 +91,7 @@ describe('the toggle', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(toggle).toHaveAttribute('aria-controls', aside().id);
     expect(toggle).toHaveAttribute('aria-keyshortcuts', 'Control+.');
-    expect(screen.getByRole('link', { name: strings.productName })).toHaveAttribute('href', '/sessions');
-    expect(screen.getByRole('button', { name: strings.chat.newSession })).toBeInTheDocument();
+    expect(head?.lastElementChild).toBe(screen.getByRole('button', { name: strings.chat.newSession }));
   });
 
   it('folds the sidebar to its rail and opens it again, as the same element with focus kept', async () => {
@@ -114,15 +129,30 @@ describe('the toggle', () => {
   });
 });
 
+describe('the open sidebar', () => {
+  it('is reached from the top bar through the search and the rows to the account', () => {
+    showSidebarWithQuota();
+    const names = controls();
+
+    expect(names[0]).toBe(strings.chat.closeSidebar);
+    expect(names[1]).toMatch(new RegExp(strings.quota.open));
+    expect(names.slice(2, 4)).toEqual([strings.chat.newSession, strings.chat.searchPlaceholder]);
+    expect(names.length).toBeGreaterThan(10);
+    expect(names.at(-1)).toBe(strings.accountMenu.button('alice'));
+  });
+});
+
 describe('the rail', () => {
   it('holds the toggle, New session, Search and the account’s initials, and nothing else', async () => {
     showSidebar();
     await userEvent.click(closeToggle());
 
-    expect(screen.getByRole('button', { name: strings.chat.newSession })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: strings.common.search })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: strings.accountMenu.button('alice') })).toBeInTheDocument();
-    expect(screen.getAllByRole('button')).toHaveLength(4);
+    expect(controls()).toEqual([
+      strings.chat.openSidebarWaiting(waitingNow()),
+      strings.chat.newSession,
+      strings.common.search,
+      strings.accountMenu.button('alice'),
+    ]);
 
     // What the rail does not draw is not in the page, so it can neither take
     // focus nor be read out.
@@ -130,7 +160,16 @@ describe('the rail', () => {
     expect(screen.queryByRole('navigation')).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByText('Fix flaky auth test')).toBeNull();
-    expect(screen.queryByText(strings.chat.sidebarFooter(devices.length, waitingNow()))).toBeNull();
+  });
+
+  it('keeps what is left of the quota, under Search and as the same element', async () => {
+    showSidebarWithQuota();
+    const quota = quotaButton();
+    await userEvent.click(closeToggle());
+
+    expect(quotaButton()).toBe(quota);
+    expect(quota).toHaveClass('upright');
+    expect(controls().indexOf(quota.getAttribute('aria-label') ?? '')).toBe(3);
   });
 
   it('starts a session from its New session', async () => {
@@ -235,7 +274,12 @@ describe('the shortcut', () => {
   });
 
   it('does nothing below 1024 px, where the sidebar is not drawn, and keeps the stored choice', () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }));
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
     showSidebar();
 
     expect(pressShortcut()).toBe(true);
@@ -301,23 +345,32 @@ describe('focus across a fold', () => {
     expect(closeToggle()).toHaveFocus();
   });
 
-  it('stays on New session and on the account button, which both states draw', () => {
-    showSidebar();
-    const newSession = screen.getByRole('button', { name: strings.chat.newSession });
-    newSession.focus();
-    pressShortcut();
-    expect(newSession).toHaveFocus();
-
-    const account = screen.getByRole('button', { name: strings.accountMenu.button('alice') });
-    account.focus();
-    pressShortcut();
-    expect(account).toHaveFocus();
+  /**
+   * The rail draws New session and the quota in another order than the open
+   * sidebar does. An element that is put elsewhere among its siblings loses the
+   * focus it had, so the fold gives it back.
+   */
+  it('stays on what both states draw: New session, the quota and the account button', () => {
+    showSidebarWithQuota();
+    for (const control of [
+      screen.getByRole('button', { name: strings.chat.newSession }),
+      quotaButton(),
+      screen.getByRole('button', { name: strings.accountMenu.button('alice') }),
+    ]) {
+      control.focus();
+      pressShortcut();
+      expect(aside()).toHaveClass('collapsed');
+      expect(control).toHaveFocus();
+      pressShortcut();
+      expect(aside()).not.toHaveClass('collapsed');
+      expect(control).toHaveFocus();
+    }
   });
 
   it('is left alone outside the sidebar', () => {
     render(
       <MemoryRouter>
-        <Sidebar activeKey="" onNewSession={vi.fn()} />
+        <Sidebar activeKey={null} deviceId={null} onNewSession={vi.fn()} />
         <button type="button">composer</button>
       </MemoryRouter>,
     );
@@ -367,9 +420,9 @@ describe('how the fold is drawn', () => {
     return source.slice(source.indexOf('{', start) + 1, source.indexOf('}', start));
   };
 
-  it('is a 52 px rail beside a column the sidebar’s own width sets', () => {
-    expect(rule(css('styles', 'tokens.css'), ':root')).toContain('--sidebar-rail-w: 52px');
-    expect(rule(css('features', 'chat', 'chat.css'), '.chat-layout')).toContain(
+  it('is a 68 px rail beside a column the sidebar’s own width sets', () => {
+    expect(rule(css('styles', 'tokens.css'), ':root')).toContain('--sidebar-rail-w: 68px');
+    expect(rule(css('features', 'chat', 'frame.css'), '.chat-layout')).toContain(
       'grid-template-columns: auto minmax(0, 1fr)',
     );
     const sidebar = css('features', 'chat', 'sidebar.css');
@@ -393,25 +446,26 @@ describe('how the fold is drawn', () => {
   });
 
   /**
-   * The list scrolls above the foot, and a row it cuts off used to run into the
-   * count. The foot is a bar, and a bar's edge is where a hairline goes; the
-   * rail's foot has nothing above it to part from.
+   * The bars are glass over the list, which fills the column: it starts below
+   * the one at the top and ends above the one at the foot, and a row that the
+   * keyboard brings into view stops clear of both.
    */
-  it('parts the open sidebar’s foot from the list with a hairline, and the rail’s with none', () => {
+  it('lets the list scroll the whole height, under the bars and the fades, and past them', () => {
     const sidebar = css('features', 'chat', 'sidebar.css');
-    expect(rule(sidebar, '.sidebar-foot')).toContain('border-top: 1px solid var(--hairline)');
-    expect(rule(sidebar, '.sidebar.collapsed .sidebar-foot')).toContain('border-top: none');
-    expect(rule(sidebar, '.sidebar-list')).toContain('overflow-y: auto');
+    const list = rule(sidebar, '.sidebar-list');
+    expect(list).toContain('height: 100%');
+    expect(list).toContain('overflow-y: auto');
+    expect(list).toMatch(/scroll-padding: 64px 0 70px/);
+    for (const bar of ['.sidebar-head', '.sidebar-search', '.sidebar-foot']) {
+      expect(rule(sidebar, bar)).toContain('position: absolute');
+      expect(rule(sidebar, bar)).toContain('z-index: 6');
+    }
   });
 
-  it('draws the foot after the list, holding the count and then the account', () => {
-    showSidebar();
-    const foot = aside().querySelector('.sidebar-foot');
-
-    expect(foot?.previousElementSibling).toBe(screen.getByRole('navigation'));
-    expect(foot?.firstElementChild).toHaveTextContent(
-      strings.chat.sidebarFooter(devices.length, waitingNow()),
-    );
-    expect(foot?.lastElementChild).toHaveClass('account-button');
+  it('draws the edge of the column over the fades, which would wash its ends out', () => {
+    const edge = rule(css('features', 'chat', 'sidebar.css'), '.sidebar::after');
+    expect(edge).toContain('background: #eeeeee');
+    expect(edge).toContain('z-index: 7');
+    expect(edge).toContain('pointer-events: none');
   });
 });

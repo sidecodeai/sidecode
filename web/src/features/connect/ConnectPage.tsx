@@ -7,7 +7,8 @@
  * browser to the login card, which comes back here with the same query.
  */
 import { useLocation } from 'react-router';
-import { Mark } from '../../layout/Mark';
+import { Button } from '../../components/Button';
+import { CardHead } from '../../layout/CardHead';
 import { strings } from '../../strings';
 import { ConnectRequest } from './ConnectRequest';
 import { useConnectRequest, type ConnectView } from './useConnectRequest';
@@ -33,8 +34,8 @@ function ConnectScreen({ search }: { search: string }) {
 
   return (
     <main className="connect">
-      <div className="connect-card card">
-        <Mark size={32} />
+      <div className="connect-card page-card sheet squircle">
+        <CardHead title={view.kind === 'ready' ? strings.connect.title(view.client.name) : null} />
         <ConnectBody view={view} retry={retry} setView={setView} />
       </div>
     </main>
@@ -50,7 +51,7 @@ interface BodyProps {
 function ConnectBody({ view, retry, setView }: BodyProps) {
   if (view.kind === 'invalid') {
     return (
-      <p className="connect-invalid" role="alert">
+      <p className="connect-notice" role="alert">
         {strings.connect.invalid}
       </p>
     );
@@ -58,11 +59,11 @@ function ConnectBody({ view, retry, setView }: BodyProps) {
   if (view.kind === 'failed') {
     return (
       <>
-        <p role="alert">{strings.errors.generic}</p>
+        <p className="connect-notice" role="alert">
+          {strings.errors.generic}
+        </p>
         <div className="connect-actions">
-          <button type="button" className="btn" onClick={retry}>
-            {strings.common.retry}
-          </button>
+          <Button onClick={retry}>{strings.common.retry}</Button>
         </div>
       </>
     );

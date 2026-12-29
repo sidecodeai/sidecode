@@ -1,15 +1,17 @@
 /**
  * A60: a page of history carries tool calls brief — the input cut to 1 KiB, no
- * output, no patch — and the row fetches the whole block (`session.block`) the
+ * output, no patch — and the step fetches the whole block (`session.block`) the
  * moment the person opens it, once. A device from before A60 sends the page in
- * full, and the row then draws what it holds without asking.
+ * full, and the step then draws what it holds without asking.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ToolRow } from '../src/features/chat/blocks/ToolRow';
+import { StepsRow } from '../src/features/chat/blocks/StepsRow';
+import { createOpened, OpenedContext } from '../src/features/chat/openedSteps';
 import { strings } from '../src/strings';
 import type { ToolCallEvent } from '../src/protocol/types';
+import { itemOf, stepsRow } from './timelineItems';
 
 afterEach(cleanup);
 
@@ -51,15 +53,23 @@ const briefEdit: ToolCallEvent = {
 
 function setup(event: ToolCallEvent, options: { full?: boolean; onOpenFull?: () => Promise<void> } = {}) {
   const onOpenFull = vi.fn(options.onOpenFull ?? (() => Promise.resolve()));
-  const view = render(<ToolRow event={event} full={options.full ?? false} onOpenFull={onOpenFull} />);
-  const head = () => screen.getByRole('button', { name: new RegExp(event.tool) });
-  return { onOpenFull, view, head };
+  const handlers = { sessionKey: 'dev/ses', onOpenFull, onApprove: vi.fn(), onAnswer: vi.fn() };
+  const opened = createOpened();
+  const element = (current: ToolCallEvent, full: boolean) => (
+    <OpenedContext value={opened}>
+      <StepsRow row={stepsRow({ ...itemOf(current), ...(full ? { full } : {}) })} handlers={handlers} />
+    </OpenedContext>
+  );
+  const view = render(element(event, options.full ?? false));
+  const update = (current: ToolCallEvent, full: boolean) => view.rerender(element(current, full));
+  const head = () => screen.getByRole('button', { name: new RegExp(event.title) });
+  return { onOpenFull, update, head };
 }
 
-describe('a brief tool row', () => {
+describe('a brief step', () => {
   it('can be opened although it holds no output yet', () => {
-    const { head } = setup(brief);
-    expect(head()).toBeEnabled();
+    const { head } = setup({ ...brief, input: undefined });
+    expect(head()).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('fetches the whole block when it is opened, and says so meanwhile', async () => {
@@ -77,9 +87,9 @@ describe('a brief tool row', () => {
   });
 
   it('draws the output once the whole block is held, and asks no more', async () => {
-    const { onOpenFull, view, head } = setup(brief);
+    const { onOpenFull, update, head } = setup(brief);
     await userEvent.click(head());
-    view.rerender(<ToolRow event={whole} full onOpenFull={onOpenFull} />);
+    update(whole, true);
 
     expect(screen.getByText(/2 failed/, { selector: 'pre' })).toBeInTheDocument();
 
@@ -98,7 +108,7 @@ describe('a brief tool row', () => {
   it('offers the fetch again when it did not come back', async () => {
     const { onOpenFull, head } = setup(brief);
     await userEvent.click(head());
-    // The page reports the failure itself; the row is still without its output.
+    // The page reports the failure itself; the step is still without its output.
     const again = await screen.findByRole('button', { name: strings.chat.openFullOutput });
 
     await userEvent.click(again);
@@ -112,7 +122,7 @@ describe('a brief tool row', () => {
     expect(onOpenFull).not.toHaveBeenCalled();
   });
 
-  it('asks nothing for a row held in full already', async () => {
+  it('asks nothing for a step held in full already', async () => {
     const { onOpenFull, head } = setup(brief, { full: true });
     await userEvent.click(head());
     expect(onOpenFull).not.toHaveBeenCalled();

@@ -9,8 +9,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
-import { ChatHeader } from '../src/features/chat/ChatHeader';
 import { Composer } from '../src/features/chat/Composer';
 import { StatusLine } from '../src/features/chat/StatusLine';
 import { UserMessageRow } from '../src/features/chat/blocks/UserMessageRow';
@@ -18,7 +16,6 @@ import { ApprovalCard } from '../src/features/chat/blocks/ApprovalCard';
 import { QuestionCard } from '../src/features/chat/blocks/QuestionCard';
 import { composeAnswer } from '../src/features/chat/answering';
 import {
-  attachHint,
   canAttachShared,
   canInterruptShared,
   canSetShared,
@@ -30,7 +27,7 @@ import { foldChat, foldSession } from '../src/stores/chatFold';
 import { emptyDraft, useAnswers } from '../src/stores/answers';
 import { refusalText } from '../src/lib/errors';
 import { RequestError } from '../src/lib/ws';
-import { sessionOriginLabel, strings } from '../src/strings';
+import { strings } from '../src/strings';
 import {
   claudeAgent,
   claudeNoShim,
@@ -38,10 +35,10 @@ import {
   commandsFor,
   codexNoDaemon,
   grokAgent,
-  grokNoLeader,
   piAgent,
   sessions,
 } from '../mock/fixtures';
+import { composerField as field } from './composerField';
 import { fixtureOrEmpty, fixturesAvailable } from './fixtures';
 import type {
   AgentInfo,
@@ -97,7 +94,14 @@ const composerProps = (session: Session, agent: AgentInfo | null) => ({
   onSetOption: vi.fn(),
   onRemoveQueued: vi.fn(),
   onTakeover: vi.fn(),
+  stopping: false,
+  onStop: vi.fn(),
 });
+
+/** The round button while it stops the turn, which it does with nothing typed. */
+const stop = () => screen.queryByRole('button', { name: strings.compose.stop });
+/** The menu beside Send while a turn that can be stopped is under way. */
+const more = () => screen.queryByRole('button', { name: strings.compose.more });
 
 const terminalSession = (overrides: Partial<Session> = {}): Session => ({
   ...sharedIdle,
@@ -167,20 +171,19 @@ describe.runIf(fixturesAvailable())('A10 fixtures', () => {
 describe.runIf(fixturesAvailable())('A10 composer on a shared session', () => {
   it('enables the composer exactly like a remote session', () => {
     render(<Composer {...composerProps(sharedIdle, attachAgent)} />);
-    const input = screen.getByLabelText('Message the agent…');
-    expect(input).toBeEnabled();
-    expect(input).toHaveAttribute('placeholder', 'Message the agent…');
+    expect(field()).toBeEnabled();
+    expect(field()).toHaveAttribute('placeholder', strings.compose.ask('Claude Code'));
   });
 
   it('never offers Take over', () => {
     render(<Composer {...composerProps(sharedIdle, attachAgent)} />);
-    expect(screen.queryByRole('button', { name: 'Take over' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: strings.compose.takeOver })).not.toBeInTheDocument();
   });
 
   it('repeats nothing the header already says', () => {
     render(<Composer {...composerProps(sharedIdle, attachAgent)} />);
     expect(screen.queryByText(/Attached to the terminal/)).not.toBeInTheDocument();
-    expect(document.querySelector('.takeover-bar')).toBeNull();
+    expect(document.querySelector('.composer-note')).toBeNull();
   });
 
   it('hides the model card and the permission-mode picker on an agent that carries neither', () => {
@@ -192,111 +195,79 @@ describe.runIf(fixturesAvailable())('A10 composer on a shared session', () => {
     for (const name of ['Model and effort', 'Permission mode', 'Model', 'Effort']) {
       expect(screen.queryByRole('button', { name: labelled(name) })).not.toBeInTheDocument();
     }
-    // A17: what the terminal chose is still shown, as chips that open nothing.
-    expect(document.querySelectorAll('.composer-chip.readonly')).toHaveLength(2);
+    // A17: what the terminal chose is still shown, as words that open nothing.
+    expect(document.querySelectorAll('.composer-word.readonly')).toHaveLength(2);
   });
 
   it('shows the attachment button only while the device reports shared_attachments', () => {
     // A49: the channel carries text, so the device writes each file to disk
     // and the words it injects name it. An agent that does not say so takes none.
     const { unmount } = render(<Composer {...composerProps(sharedIdle, attachAgent)} />);
-    expect(screen.getByRole('button', { name: 'Attach files' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: strings.compose.attach })).toBeEnabled();
     unmount();
 
     const older: AgentInfo = { ...attachAgent, shared_attachments: false };
     render(<Composer {...composerProps(sharedIdle, older)} />);
-    expect(screen.queryByRole('button', { name: 'Attach files' })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Attach files')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: strings.compose.attach })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(strings.compose.attach)).not.toBeInTheDocument();
   });
 
-  it('hides "Interrupt & send" while the attachment cannot interrupt', () => {
+  it('offers no interrupting send while the attachment cannot interrupt', async () => {
     const agent: AgentInfo = { ...attachAgent, shared_interrupt: false };
     render(<Composer {...composerProps(sharedRunning, agent)} />);
-    expect(screen.queryByRole('button', { name: 'Send options' })).not.toBeInTheDocument();
+    await userEvent.type(field(), 'stop and do this instead');
+    expect(more()).not.toBeInTheDocument();
   });
 
-  it('offers "Interrupt & send" when the device reports shared_interrupt', () => {
-    render(<Composer {...composerProps(sharedRunning, attachAgent)} />);
-    expect(screen.getByRole('button', { name: 'Send options' })).toBeInTheDocument();
+  it('offers it, with Stop, when the device reports shared_interrupt', async () => {
+    const props = composerProps(sharedRunning, attachAgent);
+    render(<Composer {...props} />);
+    await userEvent.type(field(), 'stop and do this instead');
+    await userEvent.click(more()!);
+    expect(stop()).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: strings.compose.now }));
+    expect(props.onSend).toHaveBeenCalledWith('stop and do this instead', [], 'interrupt');
   });
 
   it('leaves the pickers alone on a remote session', () => {
     const session: Session = { ...sharedIdle, control: 'remote', origin: 'remote' };
     render(<Composer {...composerProps(session, claudeAgent)} />);
     expect(screen.getByRole('button', { name: labelled('Model and effort') })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Attach files' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: strings.compose.attach })).toBeEnabled();
   });
 });
 
-describe.runIf(fixturesAvailable())('A10 takeover bar on a terminal session', () => {
+describe.runIf(fixturesAvailable())('A10 the composer of a terminal session', () => {
   it('offers Take over only when the agent has the capability', () => {
     const { unmount } = render(
       <Composer {...composerProps(terminalSession(), claudeAgent)} />,
     );
-    expect(screen.getByRole('button', { name: 'Take over' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.compose.takeOver })).toBeInTheDocument();
     unmount();
 
     render(<Composer {...composerProps(terminalSession({ agent: 'codex' }), codexAgent)} />);
-    expect(screen.getByText('Controlled by the terminal')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Take over' })).not.toBeInTheDocument();
-  });
-
-  it('asks for the shim when the device is not ready to attach', () => {
-    render(<Composer {...composerProps(terminalSession(), claudeNoShim)} />);
-    expect(
-      screen.getByText('Start claude through the SideCode shim to control it from here'),
-    ).toBeInTheDocument();
-  });
-
-  it('asks for a restart when the device is ready but this CLI was not attached', () => {
-    render(<Composer {...composerProps(terminalSession(), attachAgent)} />);
-    expect(
-      screen.getByText(
-        'This terminal session was started without the attachment; restart it to control it from here',
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it('picks the hint from the attachment kind and readiness', () => {
-    expect(attachHint(null)).toBeNull();
-    expect(attachHint(claudeAgent)).toContain('restart it');
-    expect(attachHint(claudeNoShim)).toContain('SideCode shim');
-    expect(attachHint(codexNoDaemon)).toContain('rc-client codex setup');
-    // No `attach` and no readiness flag mean there is nothing to hint at.
-    expect(attachHint({ ...codexAgent, attach: null })).toBeNull();
-    expect(attachHint({ ...claudeAgent, attach_ready: undefined })).toBeNull();
-  });
-
-  it('shows no hint on a shared session, which is already attached', () => {
-    render(<Composer {...composerProps(sharedIdle, attachAgent)} />);
-    expect(screen.queryByText(/control it from here/)).not.toBeInTheDocument();
+    expect(field()).toHaveAttribute('placeholder', strings.compose.terminal);
+    expect(screen.queryByRole('button', { name: strings.compose.takeOver })).not.toBeInTheDocument();
   });
 });
 
 describe.runIf(fixturesAvailable())('A10 Stop', () => {
-  const header = (session: Session, agent: AgentInfo | null) =>
-    render(
-      <MemoryRouter>
-        <ChatHeader
-          session={session}
-          agent={agent}
-          deviceName="mac-studio-office"
-          deviceOnline
-          todos={[]}
-          stopping={false}
-          onStop={vi.fn()}
-        />
-      </MemoryRouter>,
-    );
+  const composer = (session: Session, agent: AgentInfo | null) => {
+    const props = composerProps(session, agent);
+    render(<Composer {...props} />);
+    return props;
+  };
 
   it('is hidden on a shared session the attachment cannot interrupt', () => {
-    header(sharedRunning, { ...attachAgent, shared_interrupt: false });
-    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+    composer(sharedRunning, { ...attachAgent, shared_interrupt: false });
+    expect(stop()).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: strings.compose.send })).toBeDisabled();
   });
 
-  it('appears once the device reports shared_interrupt', () => {
-    header(sharedRunning, attachAgent);
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+  it('is the round button once the device reports shared_interrupt', async () => {
+    const { onStop } = composer(sharedRunning, attachAgent);
+    await userEvent.click(stop()!);
+    expect(onStop).toHaveBeenCalledOnce();
   });
 
   it('needs the interrupt capability as well as the flag', () => {
@@ -306,67 +277,33 @@ describe.runIf(fixturesAvailable())('A10 Stop', () => {
       capabilities: attachAgent.capabilities.filter((c) => c !== 'interrupt'),
     };
     expect(canInterruptShared(agent)).toBe(false);
-    header(sharedRunning, agent);
-    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+    composer(sharedRunning, agent);
+    expect(stop()).not.toBeInTheDocument();
   });
 
   it('still appears on a running remote session', () => {
-    header({ ...sharedRunning, control: 'remote' }, claudeAgent);
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    composer({ ...sharedRunning, control: 'remote' }, claudeAgent);
+    expect(stop()).toBeInTheDocument();
+  });
+
+  it('is the terminal\'s own on a session the terminal drives (A7)', () => {
+    composer(terminalSession({ state: 'running' }), claudeAgent);
+    expect(stop()).not.toBeInTheDocument();
+    expect(more()).not.toBeInTheDocument();
   });
 });
 
-describe.runIf(fixturesAvailable())('A10 status line and list labels', () => {
-  it('treats a shared session like a remote one, with no Take over', () => {
-    render(
-      <StatusLine
-        session={sharedRunning}
-        agent={attachNoSteer}
-        deviceOnline
-        onTakeover={vi.fn()}
-      />,
-    );
-    expect(
-      screen.getByText('Claude Code is working · your message will be queued'),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Take over' })).not.toBeInTheDocument();
-  });
-
-  it('says the message will steer once the device reports shared_steer (A51)', () => {
-    render(
-      <StatusLine
-        session={sharedRunning}
-        agent={attachSteer}
-        deviceOnline
-        onTakeover={vi.fn()}
-      />,
-    );
-    expect(
-      screen.getByText('Claude Code is working · your message will steer the turn'),
-    ).toBeInTheDocument();
-  });
-
-  it('still says queued on a session the device started, whatever the flag says (A51)', () => {
-    render(
-      <StatusLine
-        session={{ ...sharedRunning, control: 'remote', origin: 'remote' }}
-        agent={attachSteer}
-        deviceOnline
-        onTakeover={vi.fn()}
-      />,
-    );
-    expect(
-      screen.getByText('Claude Code is working · your message will be queued'),
-    ).toBeInTheDocument();
-  });
-
-  it('labels a shared session by where it came from, like any other row', () => {
-    // A shared session was started by a terminal, so its row reads "Terminal"
-    // whether it is idle or running; only the dot tells them apart.
-    expect(sessionOriginLabel(sharedIdle)).toBe('Terminal');
-    expect(sessionOriginLabel(sharedRunning)).toBe('Terminal');
-    expect(sessionOriginLabel(terminalSession())).toBe('Terminal');
-    expect(sessionOriginLabel({ origin: 'remote' })).toBe('Remote launch');
+describe.runIf(fixturesAvailable())('A10 status line', () => {
+  it('treats a shared session like a remote one', () => {
+    const remote: Session = { ...sharedRunning, control: 'remote', origin: 'remote' };
+    for (const session of [sharedRunning, remote]) {
+      const { container, unmount } = render(
+        <StatusLine session={session} deviceOnline timeline={emptyTimeline()} />,
+      );
+      expect(screen.getByText('Claude Code is working')).toBeInTheDocument();
+      expect(container.querySelector('.status-now')).toHaveTextContent(/^Working$/);
+      unmount();
+    }
   });
 });
 
@@ -538,67 +475,64 @@ describe.runIf(fixturesAvailable())('A11 composer on a shared Codex session', ()
 
   it('shows attachments when the device reports shared_attachments', () => {
     render(<Composer {...composerProps(codexShared, daemonAgent)} />);
-    expect(screen.getByRole('button', { name: 'Attach files' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: strings.compose.attach })).toBeEnabled();
   });
 
   it('hides whichever half the device does not report', () => {
     const settingsOnly: AgentInfo = { ...daemonAgent, shared_attachments: false };
     const { unmount } = render(<Composer {...composerProps(codexShared, settingsOnly)} />);
     expect(screen.getByRole('button', { name: labelled('Model and effort') })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: 'Attach files' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: strings.compose.attach })).not.toBeInTheDocument();
     unmount();
 
     const attachmentsOnly: AgentInfo = { ...daemonAgent, shared_settings: false };
     render(<Composer {...composerProps(codexShared, attachmentsOnly)} />);
     expect(screen.queryByRole('button', { name: labelled('Model and effort') })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Attach files' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: strings.compose.attach })).toBeEnabled();
   });
 
   it('leaves every control live, and says nothing extra, on a shared Codex session', () => {
     render(<Composer {...composerProps(codexShared, daemonAgent)} />);
     expect(screen.queryByText(/Attached to the terminal/)).not.toBeInTheDocument();
-    expect(document.querySelector('.takeover-bar')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Take over' })).not.toBeInTheDocument();
+    expect(document.querySelector('.composer-note')).toBeNull();
+    expect(screen.queryByRole('button', { name: strings.compose.takeOver })).not.toBeInTheDocument();
   });
 
-  it('keeps Stop and "Interrupt & send" on the interrupt flag alone', () => {
+  it('keeps Stop and the interrupting send on the interrupt flag alone', async () => {
     expect(canInterruptShared(daemonAgent)).toBe(true);
     const { unmount } = render(<Composer {...composerProps(codexShared, daemonAgent)} />);
-    expect(screen.getByRole('button', { name: 'Send options' })).toBeInTheDocument();
+    expect(stop()).toBeInTheDocument();
+    await userEvent.type(field(), 'and lint');
+    expect(more()).toBeInTheDocument();
     unmount();
 
     // Settings and attachments say nothing about interrupting.
     const noInterrupt: AgentInfo = { ...daemonAgent, shared_interrupt: false };
     render(<Composer {...composerProps(codexShared, noInterrupt)} />);
-    expect(screen.queryByRole('button', { name: 'Send options' })).not.toBeInTheDocument();
+    expect(field()).toHaveValue('and lint');
+    expect(stop()).not.toBeInTheDocument();
+    expect(more()).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: labelled('Model and effort') })).toBeEnabled();
   });
 
-  it('says the prompt will steer, matching the status line and the Send label', () => {
+  it('says the message is read within the turn, matching the status line', () => {
     render(<Composer {...composerProps(codexShared, daemonAgent)} />);
-    const input = screen.getByLabelText('Message the agent…');
-    expect(input).toHaveAttribute('placeholder', 'Message will steer the turn…');
-    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+    expect(field()).toHaveAttribute('placeholder', strings.compose.steer);
   });
 
-  it('still says queued for an agent that cannot steer', () => {
+  it('still says it waits for the turn on an agent that cannot steer', () => {
     render(<Composer {...composerProps(sharedRunning, attachNoSteer)} />);
-    expect(screen.getByLabelText('Message the agent…')).toHaveAttribute(
-      'placeholder',
-      'Message will be queued…',
-    );
-    expect(screen.getByRole('button', { name: 'Queue' })).toBeInTheDocument();
+    expect(field()).toHaveAttribute('placeholder', strings.compose.queue);
   });
 
   it('steers a shared Claude turn with Send once the device reports shared_steer (A51)', async () => {
     const props = composerProps(sharedRunning, attachSteer);
     render(<Composer {...props} />);
-    const input = screen.getByLabelText('Message the agent…');
-    expect(input).toHaveAttribute('placeholder', 'Message will steer the turn…');
+    expect(field()).toHaveAttribute('placeholder', strings.compose.steer);
     const user = userEvent.setup();
-    await user.click(input);
+    await user.click(field());
     await user.keyboard('also cover the reconnect');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     // The wire mode is the same `auto` as ever: the device decides it steers.
     await waitFor(() =>
       expect(props.onSend).toHaveBeenCalledWith('also cover the reconnect', [], 'auto'),
@@ -608,23 +542,7 @@ describe.runIf(fixturesAvailable())('A11 composer on a shared Codex session', ()
   it('keeps a session the device started queueing, whatever the flag says (A51)', () => {
     const session: Session = { ...sharedRunning, control: 'remote', origin: 'remote' };
     render(<Composer {...composerProps(session, attachSteer)} />);
-    expect(screen.getByLabelText('Message the agent…')).toHaveAttribute(
-      'placeholder',
-      'Message will be queued…',
-    );
-    expect(screen.getByRole('button', { name: 'Queue' })).toBeInTheDocument();
-  });
-
-  it('hints for the daemon on a terminal Codex session the device cannot attach', () => {
-    render(
-      <Composer
-        {...composerProps({ ...codexShared, control: 'terminal', state: 'readonly' }, codexNoDaemon)}
-      />,
-    );
-    expect(
-      screen.getByText('Run rc-client codex setup on the device to attach its Codex sessions'),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Take over' })).not.toBeInTheDocument();
+    expect(field()).toHaveAttribute('placeholder', strings.compose.queue);
   });
 });
 
@@ -632,8 +550,8 @@ describe.runIf(fixturesAvailable())('A11 approval cards', () => {
   const decide = vi.fn().mockResolvedValue(undefined);
 
   it('renders all four daemon decisions, ordered by style', () => {
-    render(<ApprovalCard event={codexApproval} onDecide={decide} />);
-    const labels = [...document.querySelectorAll('.approval-actions .btn')].map(
+    render(<ApprovalCard event={codexApproval} sessionKey="dev/ses" onDecide={decide} />);
+    const labels = [...document.querySelectorAll('.approval-actions button')].map(
       (b) => b.textContent,
     );
     expect(labels).toEqual([
@@ -646,15 +564,22 @@ describe.runIf(fixturesAvailable())('A11 approval cards', () => {
     expect(document.querySelector('.approval-actions')).not.toBeNull();
   });
 
+  it('asks about the command, which the device titles with the shell Codex hands it to', () => {
+    expect(codexApproval.title).toBe("/bin/zsh -lc 'npm run typecheck'");
+    render(<ApprovalCard event={codexApproval} sessionKey="dev/ses" onDecide={decide} />);
+    expect(screen.getAllByText('npm run typecheck').length).toBeGreaterThan(0);
+    expect(document.body).not.toHaveTextContent('/bin/zsh');
+  });
+
   it('sends back the option id the block offered', async () => {
     const onDecide = vi.fn().mockResolvedValue(undefined);
-    render(<ApprovalCard event={codexApproval} onDecide={onDecide} />);
+    render(<ApprovalCard event={codexApproval} sessionKey="dev/ses" onDecide={onDecide} />);
     await userEvent.click(screen.getByRole('button', { name: 'Always allow commands like this' }));
     expect(onDecide).toHaveBeenCalledWith(codexApproval.request_id, 'allow_always');
   });
 
   it('says a request answered in the terminal was answered there', () => {
-    render(<ApprovalCard event={codexElsewhere} onDecide={decide} />);
+    render(<ApprovalCard event={codexElsewhere} sessionKey="dev/ses" onDecide={decide} />);
     expect(screen.getByText('Answered in the terminal')).toBeInTheDocument();
     // The unknown option id must never leak into the label.
     expect(screen.queryByText(/elsewhere/)).not.toBeInTheDocument();
@@ -662,9 +587,10 @@ describe.runIf(fixturesAvailable())('A11 approval cards', () => {
     expect(document.querySelector('.approval-actions')).toBeNull();
   });
 
-  it('still names the option for a decision the app made', () => {
-    render(<ApprovalCard event={terminalApproval} onDecide={decide} />);
-    expect(screen.getByText('Allow · decided by terminal')).toBeInTheDocument();
+  it('still names the option the terminal took, where the device knows it', () => {
+    render(<ApprovalCard event={terminalApproval} sessionKey="dev/ses" onDecide={decide} />);
+    expect(screen.getByText('Answered in the terminal')).toBeInTheDocument();
+    expect(screen.getByText(/· Allow$/)).toBeInTheDocument();
   });
 });
 
@@ -770,7 +696,7 @@ describe.runIf(fixturesAvailable())('A20 answering a question', () => {
   });
 
   it('says a question answered in the terminal was answered there', () => {
-    render(<QuestionCard event={terminalQuestion} onAnswer={vi.fn()} />);
+    render(<QuestionCard event={terminalQuestion} sessionKey="dev/ses" onAnswer={vi.fn()} />);
     expect(screen.getByText('Answered in the terminal')).toBeInTheDocument();
     expect(document.querySelector('.approval-actions')).toBeNull();
   });
@@ -778,7 +704,7 @@ describe.runIf(fixturesAvailable())('A20 answering a question', () => {
   it('says only "Answered" when the device names nobody', () => {
     const resolved: QuestionEvent = { ...terminalQuestion };
     delete resolved.by;
-    render(<QuestionCard event={resolved} onAnswer={vi.fn()} />);
+    render(<QuestionCard event={resolved} sessionKey="dev/ses" onAnswer={vi.fn()} />);
     expect(screen.getByText('Answered')).toBeInTheDocument();
   });
 
@@ -786,40 +712,39 @@ describe.runIf(fixturesAvailable())('A20 answering a question', () => {
   // enabled on a shared session, so a question is answerable from both there.
   it('answers from the card itself', async () => {
     const onAnswer = vi.fn().mockResolvedValue(undefined);
-    render(<QuestionCard event={pendingQuestion} onAnswer={onAnswer} />);
-    await userEvent.click(screen.getByRole('button', { name: /Clamp skew/ }));
+    render(<QuestionCard event={pendingQuestion} sessionKey="dev/ses" onAnswer={onAnswer} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Clamp skew/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
     expect(onAnswer).toHaveBeenCalledWith(pendingQuestion.request_id, { q1: ['clamp'] });
   });
 
-  it('reads Answer while the question is pending', () => {
+  it('reads Answer while the question is pending, and Stop while nothing answers it', async () => {
     render(
       <Composer
         {...composerProps(sharedWaiting, attachAgent)}
         question={pendingQuestion}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Answer' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Queue' })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Message the agent…')).toHaveAttribute(
-      'placeholder',
-      'Type your answer…',
-    );
+    expect(field()).toHaveAttribute('placeholder', strings.compose.answer);
+    expect(stop()).toBeInTheDocument();
+
+    await userEvent.type(field(), 'clamp it');
+    expect(screen.getByRole('button', { name: strings.compose.sendAnswer })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: strings.compose.send })).not.toBeInTheDocument();
   });
 
   it('submits the draft as the free text of the first unanswered question', async () => {
     const props = composerProps(sharedWaiting, attachAgent);
     render(<Composer {...props} question={pendingQuestion} />);
-    const field = screen.getByLabelText('Message the agent…');
-    await userEvent.click(field);
+    await userEvent.click(field());
     await userEvent.keyboard('clamp it, but log the skew');
-    await userEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    await userEvent.click(screen.getByRole('button', { name: strings.compose.sendAnswer }));
 
     expect(props.onAnswer).toHaveBeenCalledWith(pendingQuestion.request_id, {
       q1: 'clamp it, but log the skew',
     });
     expect(props.onSend).not.toHaveBeenCalled();
-    expect(field).toHaveValue('');
+    expect(field()).toHaveValue('');
   });
 
   it('keeps the draft when the first unanswered question refuses free text', async () => {
@@ -829,16 +754,15 @@ describe.runIf(fixturesAvailable())('A20 answering a question', () => {
     };
     const props = composerProps(sharedWaiting, attachAgent);
     render(<Composer {...props} question={noText} />);
-    const field = screen.getByLabelText('Message the agent…');
-    await userEvent.click(field);
+    await userEvent.click(field());
     await userEvent.keyboard('clamp it');
-    await userEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    await userEvent.click(screen.getByRole('button', { name: strings.compose.sendAnswer }));
 
     expect(props.onAnswer).not.toHaveBeenCalled();
-    expect(field).toHaveValue('clamp it');
+    expect(field()).toHaveValue('clamp it');
   });
 
-  it('shows a free-text answer back on the resolved card, but never a secret', () => {
+  it('shows a free-text answer back once it is settled, but never a secret', () => {
     const q = pendingQuestion.questions[0] as QuestionSpec;
     const resolved: QuestionEvent = {
       ...pendingQuestion,
@@ -846,17 +770,21 @@ describe.runIf(fixturesAvailable())('A20 answering a question', () => {
       by: 'remote',
       answers: { q1: 'clamp it, but log the skew' },
     };
-    const { unmount } = render(<QuestionCard event={resolved} onAnswer={vi.fn()} />);
-    expect(screen.getByLabelText(q.prompt)).toHaveValue('clamp it, but log the skew');
+    const { unmount } = render(
+      <QuestionCard event={resolved} sessionKey="dev/ses" onAnswer={vi.fn()} />,
+    );
+    expect(screen.getByText('clamp it, but log the skew')).toBeInTheDocument();
     unmount();
 
     render(
       <QuestionCard
         event={{ ...resolved, questions: [{ ...q, secret: true }] }}
+        sessionKey="dev/ses"
         onAnswer={vi.fn()}
       />,
     );
-    expect(screen.getByLabelText(q.prompt)).toHaveValue('');
+    expect(screen.getByText('You answered')).toBeInTheDocument();
+    expect(screen.queryByText(/clamp it/)).not.toBeInTheDocument();
   });
 
   it('sends the card selections alongside the draft', () => {
@@ -889,11 +817,6 @@ describe.runIf(fixturesAvailable())('A20 answering a question', () => {
  * `control` and the five attachment fields of §4.2 say the whole of it.
  */
 describe('A28 Grok Build on the leader', () => {
-  const LEADER_HINT =
-    'Run rc-client grok setup on the device, then restart Grok to attach its sessions';
-  const RESTART_HINT =
-    'This terminal session was started without the attachment; restart it to control it from here';
-
   const mockSession = (id: string): Session => {
     const found = sessions.find((s) => s.session_id === id);
     if (!found) throw new Error(`no such mock session ${id}`);
@@ -901,7 +824,6 @@ describe('A28 Grok Build on the leader', () => {
   };
 
   const grokShared = mockSession('ses-grok-shared');
-  const grokTerminal = mockSession('ses-grok-no-leader');
 
   it('reports the leader attachment with every flag set, attachments included (A49)', () => {
     expect(grokAgent.attach).toBe('leader');
@@ -912,57 +834,29 @@ describe('A28 Grok Build on the leader', () => {
     expect(grokAgent.shared_attachments).toBe(true);
   });
 
-  it('asks for the setup command while the config has not turned the leader on', () => {
-    expect(grokNoLeader.attach).toBe('leader');
-    expect(attachHint(grokNoLeader)).toBe(LEADER_HINT);
-  });
-
-  it('asks for a restart once the device is ready to attach', () => {
-    expect(attachHint(grokAgent)).toBe(RESTART_HINT);
-  });
-
-  it('words the hint under the terminal bar, with no Take over beside it', () => {
-    render(<Composer {...composerProps(grokTerminal, grokNoLeader)} />);
-    expect(screen.getByText(LEADER_HINT)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Take over' })).not.toBeInTheDocument();
-  });
-
   it('leaves the composer and both pickers live on a shared Grok session', () => {
     expect(grokShared.control).toBe('shared');
     expect(grokShared.origin).toBe('terminal');
     expect(canSetShared(grokAgent, 'model')).toBe(true);
     expect(canSetShared(grokAgent, 'permission_mode')).toBe(true);
     render(<Composer {...composerProps(grokShared, grokAgent)} />);
-    expect(screen.getByLabelText('Message the agent…')).toBeEnabled();
+    expect(field()).toBeEnabled();
     for (const name of ['Model and effort', 'Permission mode']) {
       expect(screen.getByRole('button', { name: labelled(name) })).toBeEnabled();
     }
-    expect(screen.queryByText(LEADER_HINT)).not.toBeInTheDocument();
   });
 
   it('draws the attachment button, because a prompt names the files the device wrote', () => {
     expect(canAttachShared(grokAgent)).toBe(true);
     render(<Composer {...composerProps(grokShared, grokAgent)} />);
-    expect(screen.getByRole('button', { name: 'Attach files' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: strings.compose.attach })).toBeEnabled();
   });
 
   it('shows Stop while the turn the terminal started is running', () => {
     expect(canInterruptShared(grokAgent)).toBe(true);
     expect(grokShared.state).toBe('running');
-    render(
-      <MemoryRouter>
-        <ChatHeader
-          session={grokShared}
-          agent={grokAgent}
-          deviceName="mac-studio-office"
-          deviceOnline
-          todos={[]}
-          stopping={false}
-          onStop={vi.fn()}
-        />
-      </MemoryRouter>,
-    );
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    render(<Composer {...composerProps(grokShared, grokAgent)} />);
+    expect(stop()).toBeInTheDocument();
   });
 });
 
@@ -1012,7 +906,7 @@ describe.runIf(fixturesAvailable())('A40 the device types into a Claude terminal
     ).toBeInTheDocument();
     // A49: the channel names the files the device wrote, so the attachment
     // button is there too.
-    expect(screen.getByRole('button', { name: 'Attach files' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: strings.compose.attach })).toBeEnabled();
   });
 
   it('gives the card a live model list and a live effort slider', async () => {
@@ -1038,16 +932,17 @@ describe.runIf(fixturesAvailable())('A40 the device types into a Claude terminal
   });
 
   it('reads what the terminal confirmed, not what was asked for', () => {
-    const shown = () => document.querySelector('.model-card-chip .sized-box-shown')?.textContent;
+    const shown = () =>
+      screen.getByRole('button', { name: labelled('Model and effort') }).textContent;
     const { rerender } = claudeShared(attachAgent);
-    expect(shown()).toBe('Sonnet 4.5 Medium');
+    expect(shown()).toBe('Sonnet 4.5 · Medium');
 
     // What the socket carries once the typed `/model` is in the transcript.
     const next = foldSession(sharedIdle, [
       { seq: 12, ts: 1788946200012, kind: 'meta', model: 'claude-haiku-4-5' },
     ]);
     rerender(<Composer {...composerProps(next, attachAgent)} />);
-    expect(shown()).toBe('Haiku 4.5 Medium');
+    expect(shown()).toBe('Haiku 4.5 · Medium');
   });
 
   it('draws only the rows the agent named, never a control that would fail', async () => {
@@ -1068,7 +963,7 @@ describe.runIf(fixturesAvailable())('A40 the device types into a Claude terminal
   it('keeps every setting the terminal\'s on a session no attachment reaches', () => {
     render(<Composer {...composerProps(terminalSession(), attachAgent)} />);
     expect(screen.queryByRole('button', { name: labelled('Model and effort') })).not.toBeInTheDocument();
-    expect(document.querySelectorAll('.composer-chip.readonly')).toHaveLength(2);
+    expect(document.querySelectorAll('.composer-word.readonly')).toHaveLength(2);
   });
 
   it('offers the one command the terminal can be typed', () => {
@@ -1100,7 +995,7 @@ describe.runIf(fixturesAvailable())('A40 the device types into a Claude terminal
     );
   });
 
-  it('reports a refused command under the field, as the device worded it', async () => {
+  it('reports a refused command over the field, as the device worded it', async () => {
     const props = composerProps(sharedIdle, attachAgent);
     const onRunCommand = vi.fn().mockRejectedValue(
       new RequestError({ code: 'conflict', message: BUSY }),
@@ -1108,10 +1003,9 @@ describe.runIf(fixturesAvailable())('A40 the device types into a Claude terminal
     render(
       <Composer {...props} commands={commandsFor('claude')} onRunCommand={onRunCommand} />,
     );
-    const field = screen.getByLabelText('Message the agent…');
-    await userEvent.click(field);
+    await userEvent.click(field());
     await userEvent.keyboard('/compact');
-    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await userEvent.click(screen.getByRole('button', { name: strings.compose.send }));
 
     expect(onRunCommand).toHaveBeenCalledWith('compact', undefined);
     expect(await screen.findByText(BUSY)).toBeInTheDocument();
@@ -1121,8 +1015,8 @@ describe.runIf(fixturesAvailable())('A40 the device types into a Claude terminal
 /**
  * A42 — Stop on an attached Claude Code terminal. The pseudo-terminal the
  * shim gave the CLI takes a typed Escape, so the channel now carries the
- * interrupt like every other attachment, and the app draws Stop and
- * "Interrupt & send" from the same flag it always read. The one thing the
+ * interrupt like every other attachment, and the app offers Stop and the
+ * interrupting send from the same flag it always read. The one thing the
  * keystroke cannot do is talk over a prompt: the device refuses, in its own
  * words. `docs/DESIGN.md` § "The device types into a Claude terminal (A40)".
  */
@@ -1145,20 +1039,8 @@ describe.runIf(fixturesAvailable())('A42 Stop on an attached Claude terminal', (
   });
 
   it('draws Stop while the turn the terminal started is running', () => {
-    render(
-      <MemoryRouter>
-        <ChatHeader
-          session={sharedRunning}
-          agent={attachAgent}
-          deviceName="mac-studio-office"
-          deviceOnline
-          todos={[]}
-          stopping={false}
-          onStop={vi.fn()}
-        />
-      </MemoryRouter>,
-    );
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    render(<Composer {...composerProps(sharedRunning, attachAgent)} />);
+    expect(stop()).toBeInTheDocument();
   });
 
   it('keeps an open prompt in the device\'s words rather than the canned one', () => {

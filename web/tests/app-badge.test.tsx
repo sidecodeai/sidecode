@@ -1,7 +1,7 @@
 /**
- * A47 (PROTOCOL §8 rule 22, `docs/DESIGN.md` § "A red dot for a session that
+ * A47 (PROTOCOL §8 rule 22, `docs/DESIGN.md` § "A blue dot for a session that
  * stopped and waits for you"): the installed web app's icon carries the number
- * of active sessions with a red dot, where the browser offers a badge
+ * of active sessions with that dot, where the browser offers a badge
  * (`navigator.setAppBadge`) — none at zero, nothing at all elsewhere — kept to
  * the count while the page runs and cleared on sign-out. Every call goes to a
  * fake `navigator`: no test asks a real browser for anything.

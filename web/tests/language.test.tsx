@@ -7,12 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { App } from '../src/App';
-import { OnlineDot } from '../src/components/StatusDot';
+import { OnlineDot } from '../src/components/OnlineDot';
 import { Composer } from '../src/features/chat/Composer';
 import { OutputBox } from '../src/features/chat/blocks/OutputBox';
-import { relativeAgo, relativeTime } from '../src/lib/format';
-import { en, sessionOriginLabel, stringTables, strings } from '../src/strings';
-import { legendEntries } from '../src/features/sessions/legend';
+import { relativeAgo } from '../src/lib/format';
+import { en, stringTables, strings } from '../src/strings';
 import { useAuth } from '../src/stores/auth';
 import { useSessions } from '../src/stores/sessions';
 import { useSettings } from '../src/stores/settings';
@@ -40,7 +39,7 @@ describe('the string tables', () => {
   it('name the product by each language’s brand, and leave the agent names in Latin script', () => {
     expect(en.productName).toBe('SideCode');
     expect(stringTables['zh-Hans'].productName).toBe('随码');
-    expect(stringTables['zh-Hans'].newSession.git).toBe('Git');
+    expect(stringTables['zh-Hans'].newSession.agent).toBe('Agent');
   });
 
   it('starts in English, whatever language the browser reports', async () => {
@@ -132,7 +131,7 @@ describe('the words themselves', () => {
     queued: 0,
   };
 
-  it('labels the composer button in Chinese', () => {
+  it('labels the composer in Chinese', () => {
     useSettings.setState({ language: 'zh-Hans' });
     render(
       <Composer
@@ -147,43 +146,31 @@ describe('the words themselves', () => {
         onSetOption={vi.fn()}
         onRemoveQueued={vi.fn()}
         onTakeover={vi.fn()}
+        stopping={false}
+        onStop={vi.fn()}
       />,
     );
 
-    // Claude Code cannot be steered, so the primary reads "Queue".
-    expect(screen.getByRole('button', { name: '排队' })).toBeInTheDocument();
-    expect(screen.getByLabelText('给 agent 发消息…')).toBeInTheDocument();
-    // What the device reported is not translated, in either half of the chip.
+    // A turn runs and nothing is typed, so the round button stops it, and the
+    // field says a message waits: Claude Code cannot be steered.
+    expect(screen.getByRole('button', { name: '停止' })).toBeInTheDocument();
+    expect(screen.getByLabelText('让 Claude Code 做点什么')).toHaveAttribute(
+      'placeholder',
+      '接着说，这一轮做完就发',
+    );
+    // A model keeps the name its maker gave it, and an effort is said in Chinese (`optionLabel`).
     expect(screen.getByRole('button', { name: labelled(strings.composer.modelCard) })).toHaveTextContent(
-      'Sonnet 4.5 High',
+      'Sonnet 4.5 · 高',
     );
   });
 
   it('translates the words in a relative time and leaves the numbers alone', () => {
     const now = Date.UTC(2026, 8, 13, 12, 0, 0);
-    expect(relativeTime(now - 3 * 60_000, now)).toBe('3m');
     expect(relativeAgo(now - 3 * 60_000, now)).toBe('3m ago');
 
     useSettings.setState({ language: 'zh-Hans' });
-    expect(relativeTime(now - 3 * 60_000, now)).toBe('3 分钟');
     expect(relativeAgo(now - 3 * 60_000, now)).toBe('3 分钟前');
     expect(relativeAgo(now - 36 * 3_600_000, now)).toBe('昨天');
-  });
-
-  it('translates where a session came from, and the legend beside it', () => {
-    expect(sessionOriginLabel({ origin: 'terminal' })).toBe('Terminal');
-    expect(sessionOriginLabel({ origin: 'remote' })).toBe('Remote launch');
-    expect(legendEntries().map((e) => e.label)).toEqual([
-      'Working',
-      'For you',
-      'Not running',
-      'Error',
-    ]);
-
-    useSettings.setState({ language: 'zh-Hans' });
-    expect(sessionOriginLabel({ origin: 'terminal' })).toBe('终端');
-    expect(sessionOriginLabel({ origin: 'remote' })).toBe('远程启动');
-    expect(legendEntries().map((e) => e.label)).toEqual(['运行中', '等你处理', '未运行', '出错']);
   });
 
   it('names a device’s dot and a folded output in Chinese, not only in English', () => {

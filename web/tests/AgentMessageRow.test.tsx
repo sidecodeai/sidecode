@@ -2,9 +2,9 @@
  * A34 — words another agent put into the conversation: a teammate session's
  * report, a background task's notification. `docs/DESIGN.md` § "The timeline":
  * they are the agent's side of the conversation, not the person's, so they sit
- * on the left as a muted block captioned "from another agent" and never in the
- * gray bubble on the right; and they are the agent's workings, so Simple does
- * not draw them.
+ * on the left in a faint bubble captioned "from another agent" and never in the
+ * person's on the right; and nobody wrote them to the person, so Simple does not
+ * draw them.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
@@ -116,7 +116,7 @@ describe('the row another agent’s words are drawn in', () => {
     expect(document.querySelector('.user-bubble.from-agent')).toBeNull();
   });
 
-  it('sits on the agent’s side, at the full width of the content', () => {
+  it('sits on the agent’s side', () => {
     renderTimeline(stateOf(agentMessage(1), prose(2, 'taking the three call sites on')));
 
     const block = document.querySelector('.agent-message');
@@ -151,7 +151,7 @@ describe('the detail level it follows', () => {
     ]);
   });
 
-  it('drops it at Simple, with the agent’s other workings', () => {
+  it('leaves it out at Simple', () => {
     expect(selectView(conversation(), 'simple').roots.map((item) => item.key)).toEqual(['u1', 'a3']);
   });
 

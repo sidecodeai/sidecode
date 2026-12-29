@@ -1,0 +1,121 @@
+/*
+ * What is under a step's line once it is open (`blocks/Step.tsx`): its details,
+ * the steps behind a row of several, and what a sub-agent did. The line itself
+ * is a `HintRow`.
+ */
+
+.step {
+  min-width: 0;
+}
+
+/* A line that is a description from its first word on begins where the others do. */
+.step-described {
+  display: flex;
+  min-width: 0;
+}
+
+.step-described > .hint-obj {
+  margin-left: 0;
+}
+
+/* Under the words of the line, past its icon. */
+.step-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 2px 0 12px 28px;
+}
+
+/* The icons of the lines inside stand under the words of the one they belong to. */
+.step-list,
+.step-chain {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 6px 24px;
+}
+
+.step-about,
+.step-note,
+.step-label {
+  margin: 0;
+  color: var(--text-extra);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.step-thought {
+  margin: 0;
+  color: var(--text-verb);
+  font-size: 13px;
+  line-height: 21px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.step-part {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.step-note > .link-btn {
+  color: var(--link);
+}
+
+.step-todos {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-object);
+  font-size: 13px;
+  line-height: 24px;
+}
+
+.step-todos > li {
+  display: flex;
+  gap: var(--sp-2);
+  overflow-wrap: anywhere;
+}
+
+.step-todos svg {
+  flex: none;
+  margin-top: 4.5px;
+  color: var(--chevron);
+  stroke-width: 1.8;
+}
+
+.step-todos > li[data-done] {
+  color: var(--text-extra);
+}
+
+/* A sub-agent speaks to the agent that sent it, not to the person: no bubble. */
+.step-chain .reply {
+  max-width: 100%;
+  margin: 2px 0 6px;
+  padding: 0 4px;
+  background: none;
+}
+
+.step-chain .reply > .copy-whole {
+  display: none;
+}
+
+.step-chain .reply > .md {
+  color: var(--text-object);
+  font-size: 13px;
+  line-height: 21px;
+}
+
+/* A narrow page has no room to spend on steps within steps. */
+@media (max-width: 600px) {
+  .step-details {
+    margin-left: 4px;
+  }
+
+  .step-list,
+  .step-chain {
+    margin-left: 14px;
+  }
+}

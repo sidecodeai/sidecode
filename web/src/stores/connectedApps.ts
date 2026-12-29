@@ -1,11 +1,12 @@
 /**
  * A71: the apps connected to the signed-in account through MCP, as
- * `GET /api/connected-apps` last answered. Settings asks each time it opens;
- * its Connected apps section exists only while the gateway serves the list,
- * `absent` being a gateway that answered 404. `unknown` is a gateway that has
- * not answered yet, and what sign-out puts back, so the next account in the
- * tab never reads this one's apps.
+ * `GET /api/connected-apps` last answered. The app asks at sign-in and Settings
+ * each time it opens; it has a Connected apps section unless the gateway
+ * answered 404, which is `absent`. `unknown` is a gateway that has not answered
+ * yet, and what sign-out puts back, so the next account in the tab never reads
+ * this one's apps.
  */
+import { useEffect } from 'react';
 import { create } from 'zustand';
 import type { ConnectedApp } from '../lib/api';
 import { fetchConnectedApps } from '../features/connected-apps/connectedAppsApi';
@@ -55,6 +56,14 @@ export const useConnectedApps = create<ConnectedAppsState>((set, get) => ({
   },
 }));
 
-/** Whether Settings names the section: the gateway served the list, or failed to say. */
-export const connectedAppsShown = (status: ConnectedAppsStatus): boolean =>
-  status === 'listed' || status === 'failed';
+/**
+ * Ask once per sign-in, so that Settings opens with the sections this gateway
+ * has and none of them goes away again; `account` is null signed out. Opened at
+ * its own address Settings has asked by then.
+ */
+export function useConnectedAppsLoad(account: string | null): void {
+  useEffect(() => {
+    const { loading, load } = useConnectedApps.getState();
+    if (account !== null && !loading) void load();
+  }, [account]);
+}

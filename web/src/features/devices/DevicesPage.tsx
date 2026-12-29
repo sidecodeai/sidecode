@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '../../components/Button';
+import { Field } from '../../components/Field';
+import { Loading } from '../../components/Loading';
 import { ConfirmDialog, Modal } from '../../components/Modal';
 import { strings } from '../../strings';
 import { useAuth } from '../../stores/auth';
@@ -20,6 +22,7 @@ export function DevicesPage() {
   const requestUpdate = useDevices((s) => s.requestUpdate);
   const updateErrors = useDevices((s) => s.updateErrors);
   const sessions = useSessions((s) => s.sessions);
+  const sessionsLoaded = useSessions((s) => s.loaded);
   // A22: the wheel this gateway serves, and the version it installs. Absent in
   // a developer checkout; the version alone is absent from an older gateway.
   const served = useAuth((s) => s.config?.client);
@@ -52,7 +55,10 @@ export function DevicesPage() {
       <div className="page-head">
         <div>
           <h1>{strings.devices.title}</h1>
-          <p className="hint">{strings.devices.subtitleCount(onlineCount, devices.length)}</p>
+          {/* A blank line keeps the head as tall as it will be. */}
+          <p className="hint">
+            {loaded ? strings.devices.subtitleCount(onlineCount, devices.length) : '\u00a0'}
+          </p>
         </div>
         <Button variant="primary" onClick={() => setAdding(true)}>
           <Plus size={15} aria-hidden />
@@ -60,18 +66,20 @@ export function DevicesPage() {
         </Button>
       </div>
 
-      {devices.length === 0 ? (
-        <div className="card empty">
+      {!loaded ? (
+        <Loading />
+      ) : devices.length === 0 ? (
+        <div className="empty">
           <strong>{strings.devices.empty}</strong>
           {strings.devices.emptyHint}
         </div>
       ) : (
-        <ul className="device-list surface">
+        <ul className="device-list">
           {devices.map((device) => (
             <DeviceRow
               key={device.device_id}
               device={device}
-              sessionCount={sessionCounts[device.device_id] ?? 0}
+              sessionCount={sessionsLoaded ? (sessionCounts[device.device_id] ?? 0) : null}
               served={served}
               updateError={updateErrors[device.device_id]}
               onRename={() => {
@@ -115,12 +123,9 @@ export function DevicesPage() {
           </>
         }
       >
-        <label className="label" htmlFor="rc-rename">
-          {strings.devices.renameLabel}
-        </label>
-        <input
+        <Field
           id="rc-rename"
-          className="field"
+          label={strings.devices.renameLabel}
           value={renameValue}
           onChange={(e) => setRenameValue(e.target.value)}
         />

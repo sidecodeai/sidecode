@@ -1,18 +1,22 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ChevronUp, Folder, FolderPlus, GitBranch } from 'lucide-react';
+import { BreakablePath } from '../../components/BreakablePath';
 import { Button } from '../../components/Button';
+import { FormError } from '../../components/Field';
 import { Modal } from '../../components/Modal';
 import { NewFolderRow } from './NewFolderRow';
-import { errorText } from '../../lib/errors';
+import { useFolderListing } from './useFolderListing';
+import { errorText, saysNoConnection } from '../../lib/errors';
 import { rpc } from '../../lib/gateway';
 import { RequestError } from '../../lib/ws';
 import { tildePath } from '../../lib/format';
+import { isOnline, useConnection } from '../../stores/connection';
 import { strings } from '../../strings';
 import type { DirsResult } from '../../protocol/frames';
 
 interface Props {
   open: boolean;
-  deviceId: string | null;
+  deviceId: string;
   startPath?: string;
   onClose: () => void;
   onPick: (path: string) => void;
@@ -28,79 +32,43 @@ export function DirectoryPicker(props: Props) {
 }
 
 /**
- * A37: `conflict` is the one outcome the picker says in its own words — the
- * device reports an existing entry of any kind, and a person only needs to
- * know the name is taken. Everything else, `bad_request` included, is the
- * device's own sentence.
+ * A37: two refusals have a sentence of the picker's own. For `conflict` the
+ * device reports an existing entry of any kind, and a person only needs to know
+ * the name is taken; its `forbidden` is English in every language of the app.
+ * The others are said as anywhere in the app: `not_found`, a device that is
+ * offline and a timeout in the app's words, and `bad_request`, which says what
+ * a name may not contain, in the device's.
  */
 function mkdirErrorText(error: unknown): string {
-  if (error instanceof RequestError && error.code === 'conflict') {
-    return strings.newSession.newFolderExists;
-  }
+  const code = error instanceof RequestError ? error.code : null;
+  if (code === 'conflict') return strings.newSession.newFolderExists;
+  if (code === 'forbidden') return strings.newSession.newFolderForbidden;
   return errorText(error);
 }
 
 function Picker({ deviceId, startPath, onClose, onPick }: Props) {
-  const [listing, setListing] = useState<DirsResult | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { listing, place, reading, reason, canGoHome, open, askAgain, standIn } = useFolderListing(
+    deviceId,
+    startPath,
+  );
+  const connected = useConnection((s) => isOnline(s.status));
   const [naming, setNaming] = useState(false);
   const [folderName, setFolderName] = useState('');
   const [folderBusy, setFolderBusy] = useState(false);
   const [folderError, setFolderError] = useState<string | null>(null);
+  if (connected && folderError !== null && saysNoConnection(folderError)) setFolderError(null);
 
-  const load = useCallback(
-    async (path?: string) => {
-      if (!deviceId) return;
-      try {
-        const result = await rpc('device.dirs', {
-          device_id: deviceId,
-          ...(path ? { path } : {}),
-        });
-        setListing(result);
-        setError(null);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : strings.errors.generic);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [deviceId],
-  );
-
-  // The first listing resolves asynchronously, so the effect body itself never
-  // touches state synchronously.
-  useEffect(() => {
-    if (!deviceId) return;
-    let cancelled = false;
-    void rpc('device.dirs', {
-      device_id: deviceId,
-      ...(startPath ? { path: startPath } : {}),
-    })
-      .then((result) => {
-        if (cancelled) return;
-        setListing(result);
-        setLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : strings.errors.generic);
-        setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [deviceId, startPath]);
-
-  const openDir = (path?: string) => {
+  const openDir = (path: string) => {
     // The name being typed belongs to the directory on screen, so leaving it
     // takes the row with it.
     setNaming(false);
-    setLoading(true);
-    void load(path);
+    open(path);
   };
 
   const startNaming = () => {
+    if (!listing) return;
+    // One asked for before it must not come and take the directory from under the name.
+    standIn(listing);
     setFolderName('');
     setFolderError(null);
     setNaming(true);
@@ -108,17 +76,16 @@ function Picker({ deviceId, startPath, onClose, onPick }: Props) {
 
   /**
    * A37: the reply is the new directory's own listing, so making a folder is
-   * also walking into it — "Use this directory" then picks what was just made.
+   * also walking into it — "Use this folder" then picks what was just made.
    */
   const createFolder = () => {
     const name = folderName.trim();
-    if (!deviceId || !listing || name === '' || folderBusy) return;
+    if (!listing || name === '' || folderBusy) return;
     setFolderBusy(true);
     setFolderError(null);
     void rpc('device.mkdir', { device_id: deviceId, path: listing.path, name })
-      .then((result) => {
-        setListing(result);
-        setError(null);
+      .then((made) => {
+        standIn(made);
         setNaming(false);
         setFolderName('');
       })
@@ -155,7 +122,11 @@ function Picker({ deviceId, startPath, onClose, onPick }: Props) {
     >
       <div className="picker-head">
         <div className="picker-path mono">
-          {listing ? tildePath(listing.path) : strings.common.loading}
+          {listing === null && reason === null ? (
+            strings.common.loading
+          ) : (
+            <BreakablePath path={tildePath(place)} />
+          )}
         </div>
         <Button small disabled={!listing || naming} onClick={startNaming}>
           <FolderPlus size={14} aria-hidden />
@@ -172,29 +143,71 @@ function Picker({ deviceId, startPath, onClose, onPick }: Props) {
           onCancel={() => setNaming(false)}
         />
       ) : null}
-      {error ? <p className="login-error">{error}</p> : null}
-      <ul className="picker-list scroll-thin">
-        {listing?.parent ? (
-          <li>
-            <button type="button" onClick={() => openDir(listing.parent ?? undefined)}>
-              <ChevronUp size={15} aria-hidden />
-              <span>{strings.newSession.browseUp}</span>
-            </button>
-          </li>
-        ) : null}
-        {listing?.entries.map((entry) => (
-          <li key={entry.path}>
-            <button type="button" onClick={() => openDir(entry.path)}>
-              <Folder size={15} aria-hidden />
-              <span className="mono">{entry.name}</span>
-              {entry.is_git ? <GitBranch size={13} aria-hidden className="picker-git" /> : null}
-            </button>
-          </li>
-        ))}
-        {listing && listing.entries.length === 0 && !loading ? (
-          <li className="picker-empty hint">{strings.newSession.browseEmpty}</li>
-        ) : null}
-      </ul>
+      {listing === null && reason ? (
+        <Unread reason={reason} onRetry={askAgain} onHome={canGoHome ? () => open() : null} />
+      ) : null}
+      {listing ? <FormError text={reason} /> : null}
+      {listing ? <FolderList listing={listing} reading={reading} onOpen={openDir} /> : null}
     </Modal>
+  );
+}
+
+interface UnreadProps {
+  reason: string;
+  onRetry: () => void;
+  /** Null where the home folder could be read no better. */
+  onHome: (() => void) | null;
+}
+
+/** Where the folders of the one to begin with would be, when that could not be read: why, and the ways on. */
+function Unread({ reason, onRetry, onHome }: UnreadProps) {
+  return (
+    <div className="picker-unread">
+      <span role="alert">{reason}</span>
+      <div className="picker-unread-acts">
+        <Button small onClick={onRetry}>
+          {strings.common.retry}
+        </Button>
+        {onHome ? (
+          <Button small onClick={onHome}>
+            {strings.newSession.browseHome}
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+interface FolderListProps {
+  listing: DirsResult;
+  reading: boolean;
+  onOpen: (path: string) => void;
+}
+
+/** The way up from the folder on screen, and the folders in it. */
+function FolderList({ listing: { parent, entries }, reading, onOpen }: FolderListProps) {
+  return (
+    <ul className="picker-list scroll-thin">
+      {parent ? (
+        <li>
+          <button type="button" onClick={() => onOpen(parent)}>
+            <ChevronUp size={15} aria-hidden />
+            <span>{strings.newSession.browseUp}</span>
+          </button>
+        </li>
+      ) : null}
+      {entries.map((entry) => (
+        <li key={entry.path}>
+          <button type="button" onClick={() => onOpen(entry.path)}>
+            <Folder size={15} aria-hidden />
+            <span className="mono">{entry.name}</span>
+            {entry.is_git ? <GitBranch size={13} aria-hidden className="picker-git" /> : null}
+          </button>
+        </li>
+      ))}
+      {entries.length === 0 && !reading ? (
+        <li className="picker-empty hint">{strings.newSession.browseEmpty}</li>
+      ) : null}
+    </ul>
   );
 }

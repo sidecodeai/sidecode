@@ -1,12 +1,12 @@
 /** Gateway session index: the list rendered by Sessions and the chat sidebar. */
 import { create } from 'zustand';
-import { dotTone } from '../components/dotTone';
+import { sessionRing } from '../components/sessionRing';
 import { matchesStatus, type StatusFilter } from '../components/statusFilter';
 import { api } from '../lib/api';
 import { rpc } from '../lib/gateway';
 import { sessionTitle } from '../strings';
 import type { CreateSessionParams } from '../protocol/frames';
-import type { Device, Session } from '../protocol/types';
+import type { Device, Session, SessionActivity } from '../protocol/types';
 
 export type SessionKey = string;
 
@@ -39,6 +39,13 @@ interface SessionsState {
   load: () => Promise<void>;
   replaceAll: (sessions: Session[]) => void;
   upsert: (session: Session) => void;
+  /**
+   * A73: the line under one title changed and nothing else did, which happens
+   * every two seconds while a turn runs. The rest of that summary stands and no
+   * other session's object is touched, so only its own row draws again. A
+   * session this tab does not hold is left alone: its summary brings the line.
+   */
+  setActivity: (deviceId: string, sessionId: string, activity: SessionActivity | null) => void;
   remove: (deviceId: string, sessionId: string) => void;
   create: (params: CreateSessionParams) => Promise<Session>;
   /**
@@ -96,6 +103,13 @@ export const useSessions = create<SessionsState>((set, get) => ({
 
   upsert: (session) =>
     set((s) => ({ sessions: { ...s.sessions, [keyOf(session)]: session } })),
+
+  setActivity: (deviceId, sessionId, activity) =>
+    set((s) => {
+      const key = sessionKey(deviceId, sessionId);
+      const known = s.sessions[key];
+      return known ? { sessions: { ...s.sessions, [key]: { ...known, activity } } } : s;
+    }),
 
   remove: (deviceId, sessionId) =>
     set((s) => {
@@ -172,8 +186,8 @@ export function isActiveSession(session: Session): boolean {
 }
 
 /**
- * A47: whether the session's row draws the red dot, and the app's icon counts
- * it. Only an active session does — one in the Archive waits for nobody,
+ * A47: whether the session's row draws the unseen dot, and the app's icon
+ * counts it. Only an active session does — one in the Archive waits for nobody,
  * whatever mark a gateway left on it — and the conversation in front of the
  * person draws none: it is being looked at.
  */
@@ -181,7 +195,7 @@ export function showsUnseenDot(session: Session, front: SessionKey | null = null
   return session.unseen === true && isActiveSession(session) && keyOf(session) !== front;
 }
 
-/** A47: the number on the app's icon — the red dots the app draws. */
+/** A47: the number on the app's icon — the unseen dots the app draws. */
 export function countUnseen(
   sessions: Record<SessionKey, Session>,
   front: SessionKey | null = null,
@@ -219,9 +233,9 @@ export interface SessionLayoutOptions {
   /** Restrict the whole list to one agent. Applied before grouping. */
   agentFilter?: string | null;
   /**
-   * Restrict the whole list to one status: a session passes by the dot it shows
-   * on its own device, so one on a device the gateway no longer lists counts as
-   * offline. Applied before grouping, and like a search it shows what it found.
+   * Restrict the whole list to one status: a session passes by the ring its row
+   * draws, and one on a device the gateway no longer lists counts as offline.
+   * Applied before grouping, and like a search it shows what it found.
    */
   statusFilter?: StatusFilter;
   /** Free-text filter over title, working directory and device name. */
@@ -281,7 +295,7 @@ export function selectSessionLayout(
   const passesStatus = (session: Session): boolean =>
     matchesStatus(
       statusFilter,
-      dotTone(session.state, session.control, known.get(session.device_id)?.online ?? false),
+      sessionRing(session, known.get(session.device_id)?.online ?? false),
     );
 
   const visible = Object.values(sessions)

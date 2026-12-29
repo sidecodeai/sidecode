@@ -28,12 +28,14 @@ export function SettingsRow({ title, sentence, control, target }: RowProps) {
 
   return (
     <div
-      className={cx('settings-row', target && 'target')}
+      className={cx('settings-row squircle', target && 'target')}
       onClick={(event) => {
-        if (!target) return;
+        const pressed = event.target as HTMLElement;
+        // A menu's list is drawn on the body, and a press in it still arrives here.
+        if (!target || !event.currentTarget.contains(pressed)) return;
         // The control answers for itself; the row only stands in for it, and a
         // control with nothing to say (disabled) leaves the row inert.
-        if ((event.target as HTMLElement).closest('.settings-control')) return;
+        if (pressed.closest('.settings-control')) return;
         controlRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.click();
       }}
     >
@@ -59,7 +61,7 @@ export function SettingsActionRow({ title, sentence, onPress, danger }: ActionPr
   return (
     <button
       type="button"
-      className="settings-row target"
+      className="settings-row target squircle"
       aria-label={title}
       aria-describedby={sentenceId}
       onClick={onPress}
@@ -85,7 +87,12 @@ interface LinkProps {
 export function SettingsLinkRow({ title, sentence, to, icon }: LinkProps) {
   const sentenceId = useId();
   return (
-    <Link to={to} className="settings-row target" aria-label={title} aria-describedby={sentenceId}>
+    <Link
+      to={to}
+      className="settings-row target squircle"
+      aria-label={title}
+      aria-describedby={sentenceId}
+    >
       <span className="settings-row-icon" aria-hidden>
         {icon}
       </span>

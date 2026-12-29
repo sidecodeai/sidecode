@@ -1,27 +1,17 @@
 /*
- * A27 — the slash-command panel, anchored above the composer's field.
- *
- * It is not a popover: nothing opened it, a keystroke did, so it is drawn in
- * the composer's own flow rather than in a portal, sits directly on the field,
- * and never moves the field down when it appears.
+ * A27 — the slash-command panel over the composer (`CommandMenu.tsx`), on the same
+ * glass as every popover. Nothing opened it but a keystroke, so it stands in the
+ * composer's own flow rather than in a portal, as wide as the bar, and never
+ * moves the field when it comes and goes.
  */
-
-.composer-field {
-  position: relative;
-}
-
-.command-menu,
-.command-hint {
+.command-menu.popover-panel,
+.command-hint.popover-panel {
   position: absolute;
-  left: 0;
   right: 0;
-  bottom: calc(100% + var(--sp-2));
-  z-index: var(--z-sticky);
-  padding: var(--sp-1);
-  background: var(--surface);
-  border-radius: var(--r-md);
-  box-shadow: var(--shadow-pop);
-  animation: rc-command-pop var(--dur-fast) var(--ease);
+  bottom: calc(100% + 6px);
+  left: 0;
+  max-width: none;
+  animation-name: rc-command-pop;
 }
 
 @keyframes rc-command-pop {
@@ -32,13 +22,16 @@
 }
 
 .command-list {
-  list-style: none;
+  /* A row is its line and the 7 px over and under it: 34 px at the app's own text size. */
+  --row: calc(20em / 13 + 14px);
+  /* Eight rows, then it scrolls — the list is read, not scrolled through. */
+  max-height: min(8 * var(--row), 45dvh);
   margin: 0;
   padding: 0;
-  /* Eight rows, then it scrolls — the list is read, not scrolled through. */
-  max-height: calc(8 * 34px);
   overflow-y: auto;
   overscroll-behavior: contain;
+  font-size: var(--fs-13);
+  list-style: none;
 }
 
 .command-group {
@@ -46,34 +39,32 @@
 }
 
 .command-group-rows {
-  list-style: none;
   margin: 0;
   padding: 0;
+  list-style: none;
 }
 
-/* Where the commands come from, at metadata weight: Skills, Prompts, Built-in. */
+/* Where the commands come from: Skills, Prompts, Built-in. */
 .command-group-name {
   display: block;
   padding: var(--sp-2) 10px 4px;
-  font-size: var(--fs-11);
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ink-tertiary);
+  color: var(--text-group);
+  font-size: var(--fs-12);
 }
 
 .command-row {
   display: flex;
   align-items: baseline;
-  gap: var(--sp-2);
-  height: 34px;
-  padding: 0 10px;
-  border-radius: var(--r-sm);
+  gap: 10px;
+  height: var(--row);
+  padding: 7px 10px;
+  border-radius: 14px;
+  line-height: calc(20em / 13);
   cursor: pointer;
 }
 
 .command-row.active {
-  background: var(--surface-hover);
+  background: var(--hover-selected);
 }
 
 /* A27: a command waits for the turn, so the rows read as unavailable. */
@@ -83,37 +74,46 @@
 
 .command-name {
   flex: none;
+  color: var(--text-name);
   font-size: var(--fs-13);
-  color: var(--ink);
 }
 
 .command-desc {
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  color: var(--text-verb);
+  font-size: var(--fs-13);
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--fs-13);
-  color: var(--ink-secondary);
 }
 
-/* The placeholder for whatever follows the name, at the trailing edge. */
+/* The placeholder for whatever follows the name, at the trailing edge. The
+   description gives way to it, and it is cut short only where the name is all
+   that has room, as on a phone with larger text. */
 .command-arg {
-  flex: none;
+  overflow: hidden;
+  color: var(--text-extra);
   font-size: var(--fs-12);
-  color: var(--ink-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The row the keys are on: its tint is darker, and so are the two. */
+.command-row.active > :is(.command-desc, .command-arg) {
+  color: var(--text-object);
 }
 
 .command-foot {
   margin: 0;
   padding: 6px 10px 4px;
+  color: var(--text-extra);
   font-size: var(--fs-12);
-  color: var(--ink-tertiary);
 }
 
-.command-hint {
+.command-hint.popover-panel {
   display: flex;
   align-items: baseline;
-  gap: var(--sp-2);
-  padding: 8px 10px;
+  gap: 10px;
+  padding: 10px 15px;
 }

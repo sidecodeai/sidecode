@@ -22,6 +22,7 @@ import { codexAgent, devices as deviceFixtures } from '../mock/fixtures';
 import type * as ReactModule from 'react';
 import type * as LevelFeedModule from '../src/features/voice/levelFeed';
 import type { Session } from '../src/protocol/types';
+import { composerField as field } from './composerField';
 import { agreedToVoice } from './voiceConsent';
 
 const { rpcMock } = vi.hoisted(() => ({ rpcMock: vi.fn() }));
@@ -115,8 +116,6 @@ const sessionB = session('ses-b', 'Session B');
 const keyA = keyOf(sessionA);
 const keyB = keyOf(sessionB);
 
-const field = (): HTMLTextAreaElement =>
-  screen.getByLabelText(strings.composer.placeholder) as HTMLTextAreaElement;
 
 beforeEach(() => {
   agreedToVoice();
@@ -147,7 +146,7 @@ describe('a dictation running at the switch', () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: strings.composer.micStart }));
+    await user.click(screen.getByRole('button', { name: strings.compose.dictate }));
     act(() => voice.say?.('run the auth suite'));
     expect(field()).toHaveValue('run the auth suite');
 

@@ -3,7 +3,10 @@ import { cx } from '../lib/cx';
 import type { TooltipSide } from './popoverPlacement';
 import { useTooltip } from './useTooltip';
 
-type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label' | 'type' | 'children'> & {
+export type TooltipButtonProps = Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  'aria-label' | 'type' | 'children'
+> & {
   /** The button's accessible name, and what its tooltip says. */
   label: string;
   /** Which side of the button the tooltip opens on. */
@@ -28,7 +31,7 @@ export function TooltipButton({
   children,
   ref,
   ...rest
-}: Props) {
+}: TooltipButtonProps) {
   const { triggerProps, tooltip } = useTooltip(label, side, shortcut);
   return (
     <>

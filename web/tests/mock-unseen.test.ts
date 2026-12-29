@@ -49,7 +49,7 @@ describe('working and waiting', () => {
     expect(STATES.filter(isWorking)).toEqual(['running']);
   });
 
-  it('reads waiting from the state and the control: amber', () => {
+  it('reads waiting from the state and the control', () => {
     for (const control of CONTROLS) {
       const waiting = STATES.filter((state) => isWaiting(state, control));
       expect(waiting).toEqual(

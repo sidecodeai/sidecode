@@ -1,0 +1,1479 @@
+{
+  "about": "What the details of a step show: the lines of a patch, the files of a change, and what a tool was given.",
+  "lines": [
+    {
+      "name": "a file, and what its lines are in",
+      "patch": "--- a/x.py\n+++ b/x.py\n@@ -1,3 +1,3 @@ def f():\n import os\n-a = 1\n+a = 2\n",
+      "lines": [
+        { "kind": "file", "text": "x.py" },
+        { "kind": "gap", "text": "def f():" },
+        { "kind": "same", "text": "import os" },
+        { "kind": "del", "text": "a = 1" },
+        { "kind": "add", "text": "a = 2" }
+      ],
+      "drawn": [
+        { "kind": "gap", "text": "def f():" },
+        { "kind": "same", "text": "import os" },
+        { "kind": "del", "text": "a = 1" },
+        { "kind": "add", "text": "a = 2" }
+      ],
+      "count": { "additions": 1, "deletions": 1 }
+    },
+    {
+      "name": "a patch that does not name its file",
+      "patch": "@@ -1 +1 @@\n-a\n+b\n",
+      "lines": [{ "kind": "gap", "text": "" }, { "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }],
+      "drawn": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }],
+      "count": { "additions": 1, "deletions": 1 }
+    },
+    {
+      "name": "two places of a file, and what is left out between them",
+      "patch": "@@ -8,2 +8,2 @@ class Clock:\n a\n@@ -40 +40 @@\n+b",
+      "lines": [{ "kind": "gap", "text": "class Clock:" }, { "kind": "same", "text": "a" }, { "kind": "gap", "text": "" }, { "kind": "add", "text": "b" }],
+      "count": { "additions": 1, "deletions": 0 }
+    },
+    {
+      "name": "comments of dashes and of pluses are lines, and not the names of a file",
+      "patch": "@@ -1,2 +1,2 @@\n--- the old way\n+++ the new way\n select 1",
+      "lines": [
+        { "kind": "gap", "text": "" },
+        { "kind": "del", "text": "-- the old way" },
+        { "kind": "add", "text": "++ the new way" },
+        { "kind": "same", "text": "select 1" }
+      ],
+      "drawn": [{ "kind": "del", "text": "-- the old way" }, { "kind": "add", "text": "++ the new way" }, { "kind": "same", "text": "select 1" }],
+      "count": { "additions": 1, "deletions": 1 }
+    },
+    {
+      "name": "several files, and what git says of each besides",
+      "patch": "diff --git a/a.py b/a.py\nindex 1..2 100644\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-a\n+b\n\\ No newline at end of file\ndiff --git a/run.sh b/bin/run.sh\nold mode 100644\nnew mode 100755\nsimilarity index 100%\nrename from run.sh\nrename to bin/run.sh\ndiff --git a/logo.png b/logo.png\nBinary files a/logo.png and b/logo.png differ\ndiff --git a/b.py b/b.py\nnew file mode 100644\n--- /dev/null\n+++ b/b.py\n@@ -0,0 +1 @@\n+c",
+      "lines": [
+        { "kind": "file", "text": "a.py" },
+        { "kind": "gap", "text": "" },
+        { "kind": "del", "text": "a" },
+        { "kind": "add", "text": "b" },
+        { "kind": "file", "text": "b.py", "fate": "new" },
+        { "kind": "gap", "text": "" },
+        { "kind": "add", "text": "c" }
+      ],
+      "drawn": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }, { "kind": "file", "text": "b.py" }, { "kind": "add", "text": "c" }],
+      "count": { "additions": 2, "deletions": 1 }
+    },
+    {
+      "name": "a file that is new, and one that goes",
+      "patch": "--- /dev/null\n+++ b/pkg/__init__.py\n@@ -0,0 +0,0 @@\n--- a/old.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-b\n",
+      "lines": [
+        { "kind": "file", "text": "pkg/__init__.py", "fate": "new" },
+        { "kind": "gap", "text": "" },
+        { "kind": "file", "text": "old.py", "fate": "deleted" },
+        { "kind": "gap", "text": "" },
+        { "kind": "del", "text": "b" }
+      ],
+      "drawn": [{ "kind": "file", "text": "old.py" }, { "kind": "del", "text": "b" }],
+      "count": { "additions": 0, "deletions": 1 }
+    },
+    {
+      "name": "an empty file before another",
+      "patch": "--- /dev/null\n+++ b/pkg/__init__.py\n@@ -0,0 +0,0 @@\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-a\n+b\n",
+      "lines": [
+        { "kind": "file", "text": "pkg/__init__.py", "fate": "new" },
+        { "kind": "gap", "text": "" },
+        { "kind": "file", "text": "a.py" },
+        { "kind": "gap", "text": "" },
+        { "kind": "del", "text": "a" },
+        { "kind": "add", "text": "b" }
+      ],
+      "drawn": [{ "kind": "file", "text": "a.py" }, { "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }],
+      "count": { "additions": 1, "deletions": 1 }
+    },
+    {
+      "name": "an empty file after another",
+      "patch": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-a\n+b\n--- /dev/null\n+++ b/pkg/__init__.py\n@@ -0,0 +0,0 @@\n",
+      "lines": [
+        { "kind": "file", "text": "a.py" },
+        { "kind": "gap", "text": "" },
+        { "kind": "del", "text": "a" },
+        { "kind": "add", "text": "b" },
+        { "kind": "file", "text": "pkg/__init__.py", "fate": "new" },
+        { "kind": "gap", "text": "" }
+      ],
+      "drawn": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }, { "kind": "file", "text": "pkg/__init__.py" }],
+      "count": { "additions": 1, "deletions": 1 }
+    },
+    {
+      "name": "a time behind the names of a file",
+      "patch": "--- a/x.py\t2026-12-23 14:00\n+++ b/x.py\t2026-12-23 14:05\n@@ -1 +1 @@\n-a\n+b\n",
+      "lines": [{ "kind": "file", "text": "x.py" }, { "kind": "gap", "text": "" }, { "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }],
+      "drawn": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }],
+      "count": { "additions": 1, "deletions": 1 }
+    },
+    {
+      "name": "a patch that is still being written, without the numbers of its lines",
+      "patch": "--- a/a.py\n+++ b/a.py\n@@ class Clock:\n-a\n+b\n@@\n+c\n--- /dev/null\n+++ b/b.py\n@@ -0,0 +1,1 @@\n+d\n",
+      "lines": [
+        { "kind": "file", "text": "a.py" },
+        { "kind": "gap", "text": "class Clock:" },
+        { "kind": "del", "text": "a" },
+        { "kind": "add", "text": "b" },
+        { "kind": "gap", "text": "" },
+        { "kind": "add", "text": "c" },
+        { "kind": "file", "text": "b.py", "fate": "new" },
+        { "kind": "gap", "text": "" },
+        { "kind": "add", "text": "d" }
+      ],
+      "drawn": [
+        { "kind": "gap", "text": "class Clock:" },
+        { "kind": "del", "text": "a" },
+        { "kind": "add", "text": "b" },
+        { "kind": "gap", "text": "" },
+        { "kind": "add", "text": "c" },
+        { "kind": "file", "text": "b.py" },
+        { "kind": "add", "text": "d" }
+      ],
+      "count": { "additions": 3, "deletions": 1 }
+    },
+    {
+      "name": "names, and lines that nothing says the place of",
+      "patch": "--- a/x.py\n+++ b/x.py\n-a\n+b",
+      "lines": [{ "kind": "file", "text": "x.py" }, { "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }],
+      "drawn": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }],
+      "count": { "additions": 1, "deletions": 1 }
+    },
+    {
+      "name": "names, and no line",
+      "patch": "--- a/x.py\n+++ b/x.py",
+      "lines": [{ "kind": "file", "text": "x.py" }],
+      "drawn": [],
+      "count": { "additions": 0, "deletions": 0 }
+    },
+    {
+      "name": "nothing but lines",
+      "patch": "+one\n+two",
+      "lines": [{ "kind": "add", "text": "one" }, { "kind": "add", "text": "two" }],
+      "count": { "additions": 2, "deletions": 0 }
+    },
+    {
+      "name": "where a file goes is told apart from its lines",
+      "patch": "@@ -1 +1 @@\n-a\n+b\n\n\nMoved to: /dev/b.py",
+      "lines": [
+        { "kind": "gap", "text": "" },
+        { "kind": "del", "text": "a" },
+        { "kind": "add", "text": "b" },
+        { "kind": "moved", "text": "Moved to: /dev/b.py" }
+      ],
+      "drawn": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }, { "kind": "moved", "text": "Moved to: /dev/b.py" }],
+      "count": { "additions": 1, "deletions": 1 }
+    },
+    {
+      "name": "a page may say such a thing, which is a line of it",
+      "patch": "@@ -1,3 +1,4 @@\n+a\n \n \n Moved to: /dev/b.py",
+      "lines": [
+        { "kind": "gap", "text": "" },
+        { "kind": "add", "text": "a" },
+        { "kind": "same", "text": "" },
+        { "kind": "same", "text": "" },
+        { "kind": "same", "text": "Moved to: /dev/b.py" }
+      ],
+      "drawn": [
+        { "kind": "add", "text": "a" },
+        { "kind": "same", "text": "" },
+        { "kind": "same", "text": "" },
+        { "kind": "same", "text": "Moved to: /dev/b.py" }
+      ],
+      "count": { "additions": 1, "deletions": 0 }
+    },
+    {
+      "name": "an empty line that has lost its blank",
+      "patch": "@@ -1,3 +1,3 @@\n a\n\n-b\n+c\n",
+      "lines": [
+        { "kind": "gap", "text": "" },
+        { "kind": "same", "text": "a" },
+        { "kind": "same", "text": "" },
+        { "kind": "del", "text": "b" },
+        { "kind": "add", "text": "c" }
+      ],
+      "drawn": [{ "kind": "same", "text": "a" }, { "kind": "same", "text": "" }, { "kind": "del", "text": "b" }, { "kind": "add", "text": "c" }],
+      "count": { "additions": 1, "deletions": 1 }
+    },
+    {
+      "name": "the line that says a patch was cut is one of its lines",
+      "patch": "@@ -1,2 +1,2 @@\n-a\n+b\n…[truncated]",
+      "lines": [{ "kind": "gap", "text": "" }, { "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }, { "kind": "same", "text": "…[truncated]" }],
+      "drawn": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }, { "kind": "same", "text": "…[truncated]" }],
+      "count": { "additions": 1, "deletions": 1 }
+    }
+  ],
+  "files": [
+    {
+      "name": "one file that the patch does not name is counted by the device",
+      "diff": { "path": "/Users/me/dev/web/src/clock.ts", "additions": 9, "deletions": 4, "patch": "@@ -1 +1 @@\n-a\n+b\n" },
+      "others": 0,
+      "files": [
+        {
+          "path": "/Users/me/dev/web/src/clock.ts",
+          "folder": "",
+          "count": { "additions": 9, "deletions": 4 },
+          "lines": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }]
+        }
+      ]
+    },
+    {
+      "name": "one file that the patch names is called what the device calls it",
+      "diff": {
+        "path": "/Users/me/dev/web/src/clock.ts",
+        "additions": 9,
+        "deletions": 4,
+        "patch": "--- a/src/clock.ts\n+++ b/src/clock.ts\n@@ -1 +1 @@\n-a\n+b\n"
+      },
+      "others": 0,
+      "files": [
+        {
+          "path": "/Users/me/dev/web/src/clock.ts",
+          "folder": "",
+          "count": { "additions": 9, "deletions": 4 },
+          "lines": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }]
+        }
+      ]
+    },
+    {
+      "name": "one file whose patch was cut is counted by the device, too, and keeps every line",
+      "diff": {
+        "path": "/Users/me/dev/web/src/clock.ts",
+        "additions": 9,
+        "deletions": 4,
+        "patch": "@@ -1,2 +0,0 @@\n-a\n--- b\n…[truncated]",
+        "patch_truncated": true
+      },
+      "others": 0,
+      "files": [
+        {
+          "path": "/Users/me/dev/web/src/clock.ts",
+          "folder": "",
+          "count": { "additions": 9, "deletions": 4 },
+          "lines": [{ "kind": "del", "text": "a" }, { "kind": "del", "text": "-- b" }, { "kind": "same", "text": "…[truncated]" }]
+        }
+      ]
+    },
+    {
+      "name": "no patch, which a brief page leaves out",
+      "diff": { "path": "/Users/me/dev/web/src/clock.ts", "additions": 9, "deletions": 4, "patch_truncated": true },
+      "others": 0,
+      "files": []
+    },
+    {
+      "name": "a file that is new, and empty",
+      "diff": { "path": "/Users/me/dev/web/src/clock.ts", "additions": 0, "deletions": 0, "patch": "--- /dev/null\n+++ b/src/clock.ts\n@@ -0,0 +0,0 @@\n" },
+      "others": 0,
+      "files": [{ "path": "/Users/me/dev/web/src/clock.ts", "folder": "", "fate": "new", "count": { "additions": 0, "deletions": 0 }, "lines": [] }]
+    },
+    {
+      "name": "a file that goes",
+      "diff": { "path": "/Users/me/dev/web/src/clock.ts", "additions": 9, "deletions": 4, "patch": "--- a/src/clock.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-a\n" },
+      "others": 0,
+      "files": [
+        {
+          "path": "/Users/me/dev/web/src/clock.ts",
+          "folder": "",
+          "fate": "deleted",
+          "count": { "additions": 9, "deletions": 4 },
+          "lines": [{ "kind": "del", "text": "a" }]
+        }
+      ]
+    },
+    {
+      "name": "a file that is written whole may have been there, and is not called new",
+      "diff": {
+        "path": "/Users/me/dev/web/src/clock.ts",
+        "additions": 9,
+        "deletions": 4,
+        "patch": "--- a/src/clock.ts\n+++ b/src/clock.ts\n@@ -0,0 +1 @@\n+a\n"
+      },
+      "others": 0,
+      "files": [
+        { "path": "/Users/me/dev/web/src/clock.ts", "folder": "", "count": { "additions": 9, "deletions": 4 }, "lines": [{ "kind": "add", "text": "a" }] }
+      ]
+    },
+    {
+      "name": "a file that is moved, in the project",
+      "diff": {
+        "path": "/Users/me/dev/web/src/clock.ts",
+        "additions": 9,
+        "deletions": 4,
+        "patch": "--- a/src/clock.ts\n+++ b/src/clock.ts\n@@ -1 +1 @@\n-a\n+b\n\n\nMoved to: /Users/me/dev/web/src/lib/time.ts\n"
+      },
+      "others": 0,
+      "files": [
+        {
+          "path": "/Users/me/dev/web/src/clock.ts",
+          "folder": "",
+          "movedTo": "src/lib/time.ts",
+          "count": { "additions": 9, "deletions": 4 },
+          "lines": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }]
+        }
+      ]
+    },
+    {
+      "name": "a file that is moved, and nothing says which folder the project is in",
+      "diff": {
+        "path": "/Users/me/dev/web/src/clock.ts",
+        "additions": 9,
+        "deletions": 4,
+        "patch": "@@ -1 +1 @@\n-a\n+b\n\n\nMoved to: /Users/me/dev/web/src/lib/time.ts\n"
+      },
+      "others": 0,
+      "files": [
+        {
+          "path": "/Users/me/dev/web/src/clock.ts",
+          "folder": "",
+          "movedTo": "~/dev/web/src/lib/time.ts",
+          "count": { "additions": 9, "deletions": 4 },
+          "lines": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }]
+        }
+      ]
+    },
+    {
+      "name": "a page that says where something was moved",
+      "diff": { "path": "/Users/me/dev/web/src/clock.ts", "additions": 9, "deletions": 4, "patch": "@@ -1,4 +1,4 @@\n-a\n+b\n \n \n Moved to: /docs/new.md\n" },
+      "others": 0,
+      "files": [
+        {
+          "path": "/Users/me/dev/web/src/clock.ts",
+          "folder": "",
+          "count": { "additions": 9, "deletions": 4 },
+          "lines": [
+            { "kind": "del", "text": "a" },
+            { "kind": "add", "text": "b" },
+            { "kind": "same", "text": "" },
+            { "kind": "same", "text": "" },
+            { "kind": "same", "text": "Moved to: /docs/new.md" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "half a path is no place to go to",
+      "diff": {
+        "path": "/Users/me/dev/web/src/clock.ts",
+        "additions": 9,
+        "deletions": 4,
+        "patch": "--- a/src/clock.ts\n+++ b/src/clock.ts\n@@ -1 +1 @@\n-a\n+b\n\n\nMoved to: /Users/me/dev\n…[truncated]",
+        "patch_truncated": true
+      },
+      "others": 0,
+      "files": [
+        {
+          "path": "/Users/me/dev/web/src/clock.ts",
+          "folder": "",
+          "count": { "additions": 9, "deletions": 4 },
+          "lines": [
+            { "kind": "del", "text": "a" },
+            { "kind": "add", "text": "b" },
+            { "kind": "moved", "text": "Moved to: /Users/me/dev" },
+            { "kind": "same", "text": "…[truncated]" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "three files, each with its lines and its count",
+      "diff": {
+        "path": "/Users/me/dev/web/package.json",
+        "additions": 3,
+        "deletions": 3,
+        "patch": "--- a/package.json\n+++ b/package.json\n@@ -4,4 +4,4 @@\n   \"devDependencies\": {\n-    \"vite\": \"^5.4.0\"\n+    \"vite\": \"^6.0.0\"\n   }\n--- /dev/null\n+++ b/src/lib/clock.ts\n@@ -0,0 +1,2 @@\n+export const now = () => performance.now();\n+export const later = (ms: number) => now() + ms;\n--- a/db/seed.sql\n+++ /dev/null\n@@ -1,2 +0,0 @@\n--- what every test begins with\n-insert into users values (1);\n"
+      },
+      "others": 2,
+      "files": [
+        {
+          "path": "package.json",
+          "folder": "",
+          "count": { "additions": 1, "deletions": 1 },
+          "lines": [
+            { "kind": "same", "text": "  \"devDependencies\": {" },
+            { "kind": "del", "text": "    \"vite\": \"^5.4.0\"" },
+            { "kind": "add", "text": "    \"vite\": \"^6.0.0\"" },
+            { "kind": "same", "text": "  }" }
+          ]
+        },
+        {
+          "path": "src/lib/clock.ts",
+          "folder": "src/lib",
+          "fate": "new",
+          "count": { "additions": 2, "deletions": 0 },
+          "lines": [
+            { "kind": "add", "text": "export const now = () => performance.now();" },
+            { "kind": "add", "text": "export const later = (ms: number) => now() + ms;" }
+          ]
+        },
+        {
+          "path": "db/seed.sql",
+          "folder": "db",
+          "fate": "deleted",
+          "count": { "additions": 0, "deletions": 2 },
+          "lines": [{ "kind": "del", "text": "-- what every test begins with" }, { "kind": "del", "text": "insert into users values (1);" }]
+        }
+      ]
+    },
+    {
+      "name": "where each of them is, in the project and out of it",
+      "diff": {
+        "path": "/dev/index.ts",
+        "additions": 4,
+        "deletions": 0,
+        "patch": "--- /dev/null\n+++ b/index.ts\n@@ -0,0 +1,1 @@\n+x\n--- /dev/null\n+++ b/a/index.ts\n@@ -0,0 +1,1 @@\n+x\n--- /dev/null\n+++ b//etc/hosts\n@@ -0,0 +1,1 @@\n+x\n--- /dev/null\n+++ b//Users/me/notes/to do.md\n@@ -0,0 +1,1 @@\n+x\n"
+      },
+      "others": 3,
+      "files": [
+        { "path": "index.ts", "folder": "", "fate": "new", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "a/index.ts", "folder": "a", "fate": "new", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "/etc/hosts", "folder": "/etc", "fate": "new", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        {
+          "path": "/Users/me/notes/to do.md",
+          "folder": "~/notes",
+          "fate": "new",
+          "count": { "additions": 1, "deletions": 0 },
+          "lines": [{ "kind": "add", "text": "x" }]
+        }
+      ]
+    },
+    {
+      "name": "a file with no line is there all the same",
+      "diff": {
+        "path": "/dev/pkg/__init__.py",
+        "additions": 1,
+        "deletions": 1,
+        "patch": "--- /dev/null\n+++ b/pkg/__init__.py\n@@ -0,0 +0,0 @@\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-a\n+b\n"
+      },
+      "others": 1,
+      "files": [
+        { "path": "pkg/__init__.py", "folder": "pkg", "fate": "new", "count": { "additions": 0, "deletions": 0 }, "lines": [] },
+        {
+          "path": "a.py",
+          "folder": "",
+          "count": { "additions": 1, "deletions": 1 },
+          "lines": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }]
+        }
+      ]
+    },
+    {
+      "name": "two of three files are moved, one of them without a change",
+      "diff": {
+        "path": "/Users/me/dev/web/a.py",
+        "additions": 2,
+        "deletions": 2,
+        "patch": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-a\n+b\n--- a/src/clock.ts\n+++ b/src/clock.ts\n@@ -1 +1 @@\n-a\n+b\n\n\nMoved to: /Users/me/dev/web/src/lib/time.ts\n--- a/src/watch.ts\n+++ b/src/watch.ts\n@@ -0,0 +0,0 @@\n\n\nMoved to: /Users/me/dev/web/src/lib/watch.ts\n"
+      },
+      "others": 2,
+      "files": [
+        {
+          "path": "a.py",
+          "folder": "",
+          "count": { "additions": 1, "deletions": 1 },
+          "lines": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }]
+        },
+        {
+          "path": "src/clock.ts",
+          "folder": "src",
+          "movedTo": "src/lib/time.ts",
+          "count": { "additions": 1, "deletions": 1 },
+          "lines": [{ "kind": "del", "text": "a" }, { "kind": "add", "text": "b" }]
+        },
+        { "path": "src/watch.ts", "folder": "src", "movedTo": "src/lib/watch.ts", "count": { "additions": 0, "deletions": 0 }, "lines": [] }
+      ]
+    },
+    {
+      "name": "two files from a device that does not say where the second begins",
+      "diff": { "path": "src/a.py", "additions": 2, "deletions": 2, "patch": "@@ -1 +1 @@\n-a\n+b\n@@ -1 +1 @@\n-c\n+d\n" },
+      "others": 1,
+      "files": [
+        {
+          "path": "src/a.py",
+          "folder": "",
+          "count": { "additions": 2, "deletions": 2 },
+          "others": 1,
+          "lines": [
+            { "kind": "del", "text": "a" },
+            { "kind": "add", "text": "b" },
+            { "kind": "gap", "text": "" },
+            { "kind": "del", "text": "c" },
+            { "kind": "add", "text": "d" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "nor does it say which of them is moved",
+      "diff": { "path": "src/a.py", "additions": 2, "deletions": 2, "patch": "@@ -1 +1 @@\n-a\n+b\n@@ -1 +1 @@\n-c\n+d\n\n\nMoved to: /dev/c.py" },
+      "others": 1,
+      "files": [
+        {
+          "path": "src/a.py",
+          "folder": "",
+          "count": { "additions": 2, "deletions": 2 },
+          "others": 1,
+          "lines": [
+            { "kind": "del", "text": "a" },
+            { "kind": "add", "text": "b" },
+            { "kind": "gap", "text": "" },
+            { "kind": "del", "text": "c" },
+            { "kind": "add", "text": "d" },
+            { "kind": "moved", "text": "Moved to: /dev/c.py" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cut in the lines of the second file: nobody knows its count",
+      "diff": {
+        "path": "/Users/me/dev/web/package.json",
+        "additions": 3,
+        "deletions": 3,
+        "patch": "--- a/package.json\n+++ b/package.json\n@@ -4,4 +4,4 @@\n   \"devDependencies\": {\n-    \"vite\": \"^5.4.0\"\n+    \"vite\": \"^6.0.0\"\n   }\n--- /dev/null\n+++ b/src/lib/clock.ts\n@@ -0,0 +1,2 @@\n+export const now = () => performance.now();\n+export const \n…[truncated]",
+        "patch_truncated": true
+      },
+      "others": 2,
+      "files": [
+        {
+          "path": "package.json",
+          "folder": "",
+          "count": { "additions": 1, "deletions": 1 },
+          "lines": [
+            { "kind": "same", "text": "  \"devDependencies\": {" },
+            { "kind": "del", "text": "    \"vite\": \"^5.4.0\"" },
+            { "kind": "add", "text": "    \"vite\": \"^6.0.0\"" },
+            { "kind": "same", "text": "  }" }
+          ]
+        },
+        {
+          "path": "src/lib/clock.ts",
+          "folder": "src/lib",
+          "fate": "new",
+          "lines": [
+            { "kind": "add", "text": "export const now = () => performance.now();" },
+            { "kind": "add", "text": "export const " },
+            { "kind": "same", "text": "…[truncated]" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cut in the lines of the first file: the device's count is of all three",
+      "diff": {
+        "path": "/Users/me/dev/web/package.json",
+        "additions": 3,
+        "deletions": 3,
+        "patch": "--- a/package.json\n+++ b/package.json\n@@ -4,4 +4,4 @@\n   \"devDependencies\": {\n-    \"vite\": \"^5.4.0\"\n+    \"vite\": \n…[truncated]",
+        "patch_truncated": true
+      },
+      "others": 2,
+      "files": [
+        {
+          "path": "package.json",
+          "folder": "",
+          "lines": [
+            { "kind": "same", "text": "  \"devDependencies\": {" },
+            { "kind": "del", "text": "    \"vite\": \"^5.4.0\"" },
+            { "kind": "add", "text": "    \"vite\": " },
+            { "kind": "same", "text": "…[truncated]" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cut in the first name of the third file, which is no line of the second",
+      "diff": {
+        "path": "/Users/me/dev/web/package.json",
+        "additions": 3,
+        "deletions": 3,
+        "patch": "--- a/package.json\n+++ b/package.json\n@@ -4,4 +4,4 @@\n   \"devDependencies\": {\n-    \"vite\": \"^5.4.0\"\n+    \"vite\": \"^6.0.0\"\n   }\n--- /dev/null\n+++ b/src/lib/clock.ts\n@@ -0,0 +1,2 @@\n+export const now = () => performance.now();\n+export const later = (ms: number) => now() + ms;\n--- a/\n…[truncated]",
+        "patch_truncated": true
+      },
+      "others": 2,
+      "files": [
+        {
+          "path": "package.json",
+          "folder": "",
+          "count": { "additions": 1, "deletions": 1 },
+          "lines": [
+            { "kind": "same", "text": "  \"devDependencies\": {" },
+            { "kind": "del", "text": "    \"vite\": \"^5.4.0\"" },
+            { "kind": "add", "text": "    \"vite\": \"^6.0.0\"" },
+            { "kind": "same", "text": "  }" }
+          ]
+        },
+        {
+          "path": "src/lib/clock.ts",
+          "folder": "src/lib",
+          "fate": "new",
+          "lines": [
+            { "kind": "add", "text": "export const now = () => performance.now();" },
+            { "kind": "add", "text": "export const later = (ms: number) => now() + ms;" },
+            { "kind": "same", "text": "…[truncated]" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cut in the second name of the third file",
+      "diff": {
+        "path": "/Users/me/dev/web/package.json",
+        "additions": 3,
+        "deletions": 3,
+        "patch": "--- a/package.json\n+++ b/package.json\n@@ -4,4 +4,4 @@\n   \"devDependencies\": {\n-    \"vite\": \"^5.4.0\"\n+    \"vite\": \"^6.0.0\"\n   }\n--- /dev/null\n+++ b/src/lib/clock.ts\n@@ -0,0 +1,2 @@\n+export const now = () => performance.now();\n+export const later = (ms: number) => now() + ms;\n--- a/db/seed.sql\n+++ \n…[truncated]",
+        "patch_truncated": true
+      },
+      "others": 2,
+      "files": [
+        {
+          "path": "package.json",
+          "folder": "",
+          "count": { "additions": 1, "deletions": 1 },
+          "lines": [
+            { "kind": "same", "text": "  \"devDependencies\": {" },
+            { "kind": "del", "text": "    \"vite\": \"^5.4.0\"" },
+            { "kind": "add", "text": "    \"vite\": \"^6.0.0\"" },
+            { "kind": "same", "text": "  }" }
+          ]
+        },
+        {
+          "path": "src/lib/clock.ts",
+          "folder": "src/lib",
+          "fate": "new",
+          "lines": [
+            { "kind": "add", "text": "export const now = () => performance.now();" },
+            { "kind": "add", "text": "export const later = (ms: number) => now() + ms;" },
+            { "kind": "same", "text": "…[truncated]" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cut right behind the names of the third file",
+      "diff": {
+        "path": "/Users/me/dev/web/package.json",
+        "additions": 3,
+        "deletions": 3,
+        "patch": "--- a/package.json\n+++ b/package.json\n@@ -4,4 +4,4 @@\n   \"devDependencies\": {\n-    \"vite\": \"^5.4.0\"\n+    \"vite\": \"^6.0.0\"\n   }\n--- /dev/null\n+++ b/src/lib/clock.ts\n@@ -0,0 +1,2 @@\n+export const now = () => performance.now();\n+export const later = (ms: number) => now() + ms;\n--- a/db/seed.sql\n+++ /dev/null\n@@\n…[truncated]",
+        "patch_truncated": true
+      },
+      "others": 2,
+      "files": [
+        {
+          "path": "package.json",
+          "folder": "",
+          "count": { "additions": 1, "deletions": 1 },
+          "lines": [
+            { "kind": "same", "text": "  \"devDependencies\": {" },
+            { "kind": "del", "text": "    \"vite\": \"^5.4.0\"" },
+            { "kind": "add", "text": "    \"vite\": \"^6.0.0\"" },
+            { "kind": "same", "text": "  }" }
+          ]
+        },
+        {
+          "path": "src/lib/clock.ts",
+          "folder": "src/lib",
+          "fate": "new",
+          "count": { "additions": 2, "deletions": 0 },
+          "lines": [
+            { "kind": "add", "text": "export const now = () => performance.now();" },
+            { "kind": "add", "text": "export const later = (ms: number) => now() + ms;" }
+          ]
+        },
+        { "path": "db/seed.sql", "folder": "db", "fate": "deleted", "lines": [{ "kind": "same", "text": "…[truncated]" }] }
+      ]
+    },
+    {
+      "name": "cut in the names of a file, and no line says so",
+      "diff": {
+        "path": "/Users/me/dev/web/package.json",
+        "additions": 3,
+        "deletions": 3,
+        "patch": "--- a/package.json\n+++ b/package.json\n@@ -4,4 +4,4 @@\n   \"devDependencies\": {\n-    \"vite\": \"^5.4.0\"\n+    \"vite\": \"^6.0.0\"\n   }\n--- /dev/null\n+++ b/src/lib/clock.ts\n@@ -0,0 +1,2 @@\n+export const now = () => performance.now();\n+export const later = (ms: number) => now() + ms;\n--- a/db/seed.sql\n+++ ",
+        "patch_truncated": true
+      },
+      "others": 2,
+      "files": [
+        {
+          "path": "package.json",
+          "folder": "",
+          "count": { "additions": 1, "deletions": 1 },
+          "lines": [
+            { "kind": "same", "text": "  \"devDependencies\": {" },
+            { "kind": "del", "text": "    \"vite\": \"^5.4.0\"" },
+            { "kind": "add", "text": "    \"vite\": \"^6.0.0\"" },
+            { "kind": "same", "text": "  }" }
+          ]
+        },
+        {
+          "path": "src/lib/clock.ts",
+          "folder": "src/lib",
+          "fate": "new",
+          "lines": [
+            { "kind": "add", "text": "export const now = () => performance.now();" },
+            { "kind": "add", "text": "export const later = (ms: number) => now() + ms;" }
+          ]
+        }
+      ]
+    }
+  ],
+  "asked": [
+    {
+      "name": "files of text alone leave nothing unread",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\n--- a/web/b.py\n+++ b/web/b.py\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 1,
+      "files": [
+        { "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "web/b.py", "folder": "web", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }
+      ]
+    },
+    {
+      "name": "a binary file between two of text is no file and no line of theirs",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\nBinary files a/web/logo.png and b/web/logo.png differ\n--- a/web/b.py\n+++ b/web/b.py\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 2,
+      "files": [
+        { "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "web/b.py", "folder": "web", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }
+      ],
+      "unread": "Binary files a/web/logo.png and b/web/logo.png differ"
+    },
+    {
+      "name": "a binary file that the title does not count",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\nBinary files a/web/logo.png and b/web/logo.png differ\n"
+      },
+      "others": 0,
+      "files": [{ "path": "server/a.py", "folder": "", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }],
+      "unread": "Binary files a/web/logo.png and b/web/logo.png differ"
+    },
+    {
+      "name": "a binary file that is new, and one that goes, both before the file of text",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "Binary files /dev/null and b/new.png differ\nBinary files a/old.png and /dev/null differ\n--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 2,
+      "files": [{ "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }],
+      "unread": "Binary files /dev/null and b/new.png differ\nBinary files a/old.png and /dev/null differ"
+    },
+    {
+      "name": "what nobody would see in the name of one is left in it",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\nBinary files a/gnp\u202e.sh and b/gnp\u202e.sh differ\n"
+      },
+      "others": 1,
+      "files": [{ "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }],
+      "unread": "Binary files a/gnp\u202e.sh and b/gnp\u202e.sh differ"
+    },
+    {
+      "name": "a binary file in letters goes with the heading that names it, up to the next file",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/web/logo.png b/web/logo.png\nnew file mode 100644\nindex 0000000..5e2f3a1\nGIT binary patch\nliteral 5\nMcmYdfN=N_#02}K7`v3p{\n\nliteral 0\nHcmV?d00001\n\ndiff --git a/web/b.py b/web/b.py\n--- a/web/b.py\n+++ b/web/b.py\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 2,
+      "files": [
+        { "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "web/b.py", "folder": "web", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }
+      ],
+      "unread": "diff --git a/web/logo.png b/web/logo.png\nnew file mode 100644\nindex 0000000..5e2f3a1\nGIT binary patch\nliteral 5\nMcmYdfN=N_#02}K7`v3p{\n\nliteral 0\nHcmV?d00001"
+    },
+    {
+      "name": "the next file may begin without a heading",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/web/logo.png b/web/logo.png\nnew file mode 100644\nindex 0000000..5e2f3a1\nGIT binary patch\nliteral 5\nMcmYdfN=N_#02}K7`v3p{\n\nliteral 0\nHcmV?d00001\n\n--- a/web/b.py\n+++ b/web/b.py\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 2,
+      "files": [
+        { "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "web/b.py", "folder": "web", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }
+      ],
+      "unread": "diff --git a/web/logo.png b/web/logo.png\nnew file mode 100644\nindex 0000000..5e2f3a1\nGIT binary patch\nliteral 5\nMcmYdfN=N_#02}K7`v3p{\n\nliteral 0\nHcmV?d00001"
+    },
+    {
+      "name": "one without a heading takes none from the file before it",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "diff --git a/server/a.py b/server/a.py\n--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\nGIT binary patch\nliteral 5\nMcmYdfN=N_#02}K7`v3p{\n\nliteral 0\nHcmV?d00001\n\n"
+      },
+      "others": 1,
+      "files": [{ "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }],
+      "unread": "GIT binary patch\nliteral 5\nMcmYdfN=N_#02}K7`v3p{\n\nliteral 0\nHcmV?d00001"
+    },
+    {
+      "name": "one the patch was cut in",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/web/logo.png b/web/logo.png\nnew file mode 100644\nindex 0000000..5e2f3a1\nGIT binary patch\nliteral 5\nMcmYdfN=N_#02\n…[truncated]",
+        "patch_truncated": true
+      },
+      "others": 1,
+      "files": [{ "path": "server/a.py", "folder": "server", "lines": [{ "kind": "add", "text": "x" }] }],
+      "unread": "diff --git a/web/logo.png b/web/logo.png\nnew file mode 100644\nindex 0000000..5e2f3a1\nGIT binary patch\nliteral 5\nMcmYdfN=N_#02\n…[truncated]"
+    },
+    {
+      "name": "a file that has only its mode changed, between two of text",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n--- a/web/b.py\n+++ b/web/b.py\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 2,
+      "files": [
+        { "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "web/b.py", "folder": "web", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }
+      ],
+      "unread": "diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755"
+    },
+    {
+      "name": "a file that is only moved",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/old.md b/new.md\nsimilarity index 100%\nrename from old.md\nrename to new.md\n"
+      },
+      "others": 1,
+      "files": [{ "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }],
+      "unread": "diff --git a/old.md b/new.md\nsimilarity index 100%\nrename from old.md\nrename to new.md"
+    },
+    {
+      "name": "a file that is only copied",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/a.md b/b.md\nsimilarity index 100%\ncopy from a.md\ncopy to b.md\n"
+      },
+      "others": 1,
+      "files": [{ "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }],
+      "unread": "diff --git a/a.md b/b.md\nsimilarity index 100%\ncopy from a.md\ncopy to b.md"
+    },
+    {
+      "name": "an empty file, of which git has no lines",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/web/__init__.py b/web/__init__.py\nnew file mode 100644\nindex 0000000..e69de29\n"
+      },
+      "others": 1,
+      "files": [{ "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }],
+      "unread": "diff --git a/web/__init__.py b/web/__init__.py\nnew file mode 100644\nindex 0000000..e69de29"
+    },
+    {
+      "name": "two files, each with a heading of its own",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/old.md b/new.md\nsimilarity index 100%\nrename from old.md\nrename to new.md\ndiff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n"
+      },
+      "others": 2,
+      "files": [{ "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }],
+      "unread": "diff --git a/old.md b/new.md\nsimilarity index 100%\nrename from old.md\nrename to new.md\ndiff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755"
+    },
+    {
+      "name": "a binary file that has its mode changed as well",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\nindex 1..2\nBinary files a/run.sh and b/run.sh differ\n"
+      },
+      "others": 1,
+      "files": [{ "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }],
+      "unread": "diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\nindex 1..2\nBinary files a/run.sh and b/run.sh differ"
+    },
+    {
+      "name": "a heading the patch was cut in",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/run.sh b/run.sh\nold mode 100644\n…[truncated]",
+        "patch_truncated": true
+      },
+      "others": 1,
+      "files": [{ "path": "server/a.py", "folder": "server", "lines": [{ "kind": "add", "text": "x" }, { "kind": "same", "text": "…[truncated]" }] }],
+      "unread": "diff --git a/run.sh b/run.sh\nold mode 100644"
+    },
+    {
+      "name": "a heading that says no more than the card",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/web/b.py b/web/b.py\nindex 1..2 100644\n--- a/web/b.py\n+++ b/web/b.py\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 1,
+      "files": [
+        { "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "web/b.py", "folder": "web", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }
+      ]
+    },
+    {
+      "name": "a file that has its mode changed beside its lines",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\nindex 1..2\n--- a/run.sh\n+++ b/run.sh\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 1,
+      "files": [
+        { "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "run.sh", "folder": "", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }
+      ],
+      "unread": "diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755"
+    },
+    {
+      "name": "a file that is moved, of which the card has the new name alone",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/old.md b/new.md\nsimilarity index 90%\nrename from old.md\nrename to new.md\nindex 1..2 100644\n--- a/old.md\n+++ b/new.md\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 1,
+      "files": [
+        { "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "new.md", "folder": "", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }
+      ],
+      "unread": "diff --git a/old.md b/new.md\nrename from old.md\nrename to new.md"
+    },
+    {
+      "name": "a file that is copied, of which the card has the new name alone",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/a.md b/b.md\nsimilarity index 90%\ncopy from a.md\ncopy to b.md\nindex 1..2 100644\n--- a/a.md\n+++ b/b.md\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 1,
+      "files": [
+        { "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "b.md", "folder": "", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }
+      ],
+      "unread": "diff --git a/a.md b/b.md\ncopy from a.md\ncopy to b.md"
+    },
+    {
+      "name": "a file that is moved and has its mode changed",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/old.sh b/new.sh\nold mode 100644\nnew mode 100755\nsimilarity index 90%\nrename from old.sh\nrename to new.sh\nindex 1..2\n--- a/old.sh\n+++ b/new.sh\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 1,
+      "files": [
+        { "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "new.sh", "folder": "", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }
+      ],
+      "unread": "diff --git a/old.sh b/new.sh\nold mode 100644\nnew mode 100755\nrename from old.sh\nrename to new.sh"
+    },
+    {
+      "name": "a new file of the ordinary mode",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/run.sh b/run.sh\nnew file mode 100644\n--- /dev/null\n+++ b/run.sh\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 1,
+      "files": [
+        { "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "run.sh", "folder": "", "fate": "new", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }
+      ]
+    },
+    {
+      "name": "a new file that runs",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/run.sh b/run.sh\nnew file mode 100755\n--- /dev/null\n+++ b/run.sh\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 1,
+      "files": [
+        { "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "run.sh", "folder": "", "fate": "new", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }
+      ],
+      "unread": "diff --git a/run.sh b/run.sh\nnew file mode 100755"
+    },
+    {
+      "name": "a new file that is a link to another",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 2,
+        "deletions": 0,
+        "patch": "--- a/server/a.py\n+++ b/server/a.py\n@@ -0,0 +1 @@\n+x\ndiff --git a/latest b/latest\nnew file mode 120000\n--- /dev/null\n+++ b/latest\n@@ -0,0 +1 @@\n+x\n"
+      },
+      "others": 1,
+      "files": [
+        { "path": "server/a.py", "folder": "server", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] },
+        { "path": "latest", "folder": "", "fate": "new", "count": { "additions": 1, "deletions": 0 }, "lines": [{ "kind": "add", "text": "x" }] }
+      ],
+      "unread": "diff --git a/latest b/latest\nnew file mode 120000"
+    },
+    {
+      "name": "a patch that says no more than that a binary file differs",
+      "diff": {
+        "path": "/Users/me/dev/orbit/web/logo.png",
+        "additions": 0,
+        "deletions": 0,
+        "patch": "Binary files a/web/logo.png and b/web/logo.png differ\n"
+      },
+      "others": 0,
+      "files": [],
+      "unread": "Binary files a/web/logo.png and b/web/logo.png differ\n"
+    },
+    {
+      "name": "a patch that changes no more than the mode of a file",
+      "diff": {
+        "path": "/Users/me/dev/orbit/run.sh",
+        "additions": 0,
+        "deletions": 0,
+        "patch": "diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n"
+      },
+      "others": 0,
+      "files": [],
+      "unread": "diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n"
+    },
+    {
+      "name": "a patch that only moves a file",
+      "diff": {
+        "path": "/Users/me/dev/orbit/new.md",
+        "additions": 0,
+        "deletions": 0,
+        "patch": "diff --git a/old.md b/new.md\nsimilarity index 100%\nrename from old.md\nrename to new.md\n"
+      },
+      "others": 0,
+      "files": [],
+      "unread": "diff --git a/old.md b/new.md\nsimilarity index 100%\nrename from old.md\nrename to new.md\n"
+    },
+    {
+      "name": "where no file can be read, all of the patch is unread",
+      "diff": {
+        "path": "/Users/me/dev/orbit/web/logo.png",
+        "additions": 0,
+        "deletions": 0,
+        "patch": "diff --git a/web/logo.png b/web/logo.png\nindex 1..2 100644\nBinary files a/web/logo.png and b/web/logo.png differ\n"
+      },
+      "others": 0,
+      "files": [],
+      "unread": "diff --git a/web/logo.png b/web/logo.png\nindex 1..2 100644\nBinary files a/web/logo.png and b/web/logo.png differ\n"
+    },
+    {
+      "name": "the same of a file in letters",
+      "diff": {
+        "path": "/Users/me/dev/orbit/web/logo.png",
+        "additions": 0,
+        "deletions": 0,
+        "patch": "diff --git a/web/logo.png b/web/logo.png\nnew file mode 100644\nindex 0000000..5e2f3a1\nGIT binary patch\nliteral 5\nMcmYdfN=N_#02}K7`v3p{\n\nliteral 0\nHcmV?d00001\n\n"
+      },
+      "others": 0,
+      "files": [],
+      "unread": "diff --git a/web/logo.png b/web/logo.png\nnew file mode 100644\nindex 0000000..5e2f3a1\nGIT binary patch\nliteral 5\nMcmYdfN=N_#02}K7`v3p{\n\nliteral 0\nHcmV?d00001\n\n"
+    },
+    {
+      "name": "an empty patch has nothing to read",
+      "diff": { "path": "/Users/me/dev/orbit/web/logo.png", "additions": 0, "deletions": 0, "patch": "" },
+      "others": 0,
+      "files": []
+    },
+    {
+      "name": "a line of a file that says such a thing is a line of it",
+      "diff": {
+        "path": "server/a.py",
+        "additions": 1,
+        "deletions": 0,
+        "patch": "@@ -1,3 +1,4 @@\n+Binary files a/x and b/x differ\n GIT binary patch\n literal 5\n new mode 100755\n"
+      },
+      "others": 0,
+      "files": [
+        {
+          "path": "server/a.py",
+          "folder": "",
+          "count": { "additions": 1, "deletions": 0 },
+          "lines": [
+            { "kind": "add", "text": "Binary files a/x and b/x differ" },
+            { "kind": "same", "text": "GIT binary patch" },
+            { "kind": "same", "text": "literal 5" },
+            { "kind": "same", "text": "new mode 100755" }
+          ]
+        }
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "name": "a command, what it is for, where it ran, and the rest",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "cd web && npm test",
+        "status": "succeeded",
+        "input": { "command": "cd web && npm test\n  --run", "cwd": "/dev/web", "description": "Run the tests", "timeout": 5000 }
+      },
+      "notes": ["Run the tests", "/dev/web"],
+      "command": "cd web && npm test\n  --run",
+      "rest": { "timeout": 5000 }
+    },
+    {
+      "name": "the title is the command where the input has none",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "git status",
+        "status": "succeeded",
+        "input": {}
+      },
+      "command": "git status"
+    },
+    {
+      "name": "a title that is the tool's own name is no command",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "KillShell",
+        "tool_kind": "shell",
+        "title": "KillShell",
+        "status": "succeeded",
+        "input": { "shell_id": "b1" }
+      },
+      "rest": { "shell_id": "b1" }
+    },
+    {
+      "name": "a command under another name",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm",
+        "status": "succeeded",
+        "input": { "CommandLine": "npm test", "Cwd": "/dev/web" }
+      },
+      "notes": ["/dev/web"],
+      "command": "npm test"
+    },
+    {
+      "name": "a command in the call of a shell",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm test",
+        "status": "succeeded",
+        "input": { "command": "/bin/zsh -lc 'npm test'" }
+      },
+      "command": "npm test"
+    },
+    {
+      "name": "a command in the call of a shell that has lost its quotes",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm",
+        "status": "succeeded",
+        "input": { "command": "/bin/zsh -lc npm run typecheck" }
+      },
+      "command": "npm run typecheck"
+    },
+    {
+      "name": "a command that came as its words",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "git commit",
+        "status": "succeeded",
+        "input": { "command": ["git", "commit", "-m", "Fix it"] }
+      },
+      "command": "git commit -m 'Fix it'"
+    },
+    {
+      "name": "what is blank or nothing is no note",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "ls",
+        "status": "succeeded",
+        "input": { "command": "ls", "cwd": null, "description": " " }
+      },
+      "command": "ls",
+      "rest": { "cwd": null, "description": " " }
+    },
+    {
+      "name": "a reading that was a command, beside the file its title names",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Read",
+        "tool_kind": "read",
+        "title": "a.py +1 more",
+        "status": "succeeded",
+        "input": { "command": "/bin/zsh -lc 'sed -n 1,80p a.py && cat b.py'", "cwd": "/dev/web" }
+      },
+      "notes": ["/dev/web"],
+      "command": "sed -n 1,80p a.py && cat b.py"
+    },
+    {
+      "name": "a path whose end is the title is not said again",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Read",
+        "tool_kind": "read",
+        "title": "auth/session.py",
+        "status": "succeeded",
+        "input": { "file_path": "/dev/gateway/auth/session.py", "offset": 40 }
+      },
+      "rest": { "offset": 40 }
+    },
+    {
+      "name": "nothing is left to say of a file that was read",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Read",
+        "tool_kind": "read",
+        "title": "a.py",
+        "status": "succeeded",
+        "input": { "file_path": "/dev/web/a.py" }
+      }
+    },
+    {
+      "name": "what was looked for is in the title, and where is not",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Grep",
+        "tool_kind": "search",
+        "title": "clock in tests",
+        "status": "succeeded",
+        "input": { "path": "tests", "pattern": "clock" }
+      },
+      "rest": { "path": "tests" }
+    },
+    {
+      "name": "what the patch says is not said again",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "a.py",
+        "status": "succeeded",
+        "input": { "file_path": "/dev/a.py", "new_string": "b", "old_string": "a", "replace_all": true },
+        "diff": { "path": "a.py", "additions": 1, "deletions": 1, "patch": "@@ -1 +1 @@\n-a\n+b" }
+      },
+      "rest": { "replace_all": true }
+    },
+    {
+      "name": "without a patch, which a brief page leaves out, it is",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "a.py",
+        "status": "succeeded",
+        "input": { "file_path": "/dev/a.py", "new_string": "b", "old_string": "a", "replace_all": true },
+        "diff": { "path": "a.py", "additions": 1, "deletions": 1, "patch_truncated": true }
+      },
+      "rest": { "new_string": "b", "old_string": "a", "replace_all": true }
+    },
+    {
+      "name": "a to-do list",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "TodoWrite",
+        "tool_kind": "todo",
+        "title": "2 items",
+        "status": "succeeded",
+        "input": {
+          "todos": [
+            { "activeForm": "Finding it", "content": "Find it", "status": "completed" },
+            { "activeForm": "Fixing it", "content": "Fix it", "status": "in_progress" }
+          ]
+        }
+      },
+      "todos": [{ "text": "Find it", "done": true }, { "text": "Fix it", "done": false }]
+    },
+    {
+      "name": "a plan, whose parts have other names",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "TodoWrite",
+        "tool_kind": "todo",
+        "title": "2 items",
+        "status": "succeeded",
+        "input": { "explanation": "The clocks come first", "plan": [{ "status": "completed", "step": "Find it" }, { "status": "pending", "step": "Fix it" }] }
+      },
+      "todos": [{ "text": "Find it", "done": true }, { "text": "Fix it", "done": false }],
+      "rest": { "explanation": "The clocks come first" }
+    },
+    {
+      "name": "a list of one thing, whose parts have other names again",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "TodoWrite",
+        "tool_kind": "todo",
+        "title": "1 item",
+        "status": "succeeded",
+        "input": { "items": [{ "text": "Find it" }] }
+      },
+      "todos": [{ "text": "Find it", "done": false }]
+    },
+    {
+      "name": "a list with a part nobody can read stays as it was sent",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "TodoWrite",
+        "tool_kind": "todo",
+        "title": "2 items",
+        "status": "succeeded",
+        "input": { "todos": [{ "content": "Find it", "status": "completed" }, "just words"] }
+      },
+      "rest": { "todos": [{ "content": "Find it", "status": "completed" }, "just words"] }
+    },
+    {
+      "name": "a sub-agent's brief, and what kind of agent it is",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "Task",
+        "tool_kind": "subagent",
+        "title": "Audit clocks",
+        "status": "succeeded",
+        "input": { "description": "Audit clocks", "prompt": "Look at every clock.", "subagent_type": "Explore" }
+      },
+      "notes": ["Explore"],
+      "prompt": "Look at every clock."
+    },
+    {
+      "name": "a question to a page is no brief",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "WebFetch",
+        "tool_kind": "web",
+        "title": "https://a.dev/clocks",
+        "status": "succeeded",
+        "input": { "prompt": "What is it?", "url": "https://a.dev/clocks" }
+      },
+      "rest": { "prompt": "What is it?" }
+    },
+    {
+      "name": "everything a tool nobody here knows was given",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "mcp__github__get_issue",
+        "tool_kind": "mcp",
+        "title": "issue 12",
+        "status": "succeeded",
+        "input": { "labels": ["bug"], "number": 12, "owner": { "login": "octo", "type": null } }
+      },
+      "rest": { "labels": ["bug"], "number": 12, "owner": { "login": "octo", "type": null } }
+    },
+    {
+      "name": "a tool that was given nothing",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "tool_call",
+        "block_id": "t",
+        "tool": "WebFetch",
+        "tool_kind": "web",
+        "title": "https://a.dev/clocks",
+        "status": "succeeded"
+      }
+    }
+  ]
+}

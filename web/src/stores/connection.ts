@@ -3,15 +3,20 @@
  * device / session / chat stores.
  */
 import { create } from 'zustand';
+import { saysNoConnection, saysOffline } from '../lib/errors';
 import { getSocket, setSocket } from '../lib/gateway';
+import { watchAway } from '../lib/watchAway';
 import { AppSocket, socketUrl, type SocketStatus } from '../lib/ws';
 import type { PairingStep, PushFrame } from '../protocol/frames';
 import type { BoardInfo, Device, PolishInfo } from '../protocol/types';
+import { useAuth } from './auth';
 import { useBoards } from './board';
 import { useChat } from './chat';
-import { useDevices } from './devices';
+import { backOnline, useDevices } from './devices';
+import { useDrafts } from './drafts';
 import { usePreferences } from './preferences';
-import { useSessions } from './sessions';
+import { sessionKey, useSessions } from './sessions';
+import { NEW_SESSION, useStart } from './start';
 import { pushTerminalFrame } from './terminal';
 
 export interface PairingProgress {
@@ -22,6 +27,12 @@ export interface PairingProgress {
 
 interface ConnectionState {
   status: SocketStatus;
+  /**
+   * When the app gave the connection up for lost, by this clock, or null. From
+   * then on a page says so, and nobody knows any more whether an agent that was
+   * last heard of at work is still at it, so what shows that stands still.
+   */
+  lostSince: number | null;
   helloAt: number | null;
   gatewayVersion: string | null;
   protocol: number | null;
@@ -63,6 +74,7 @@ type Disconnected = Omit<
 function disconnected(): Disconnected {
   return {
     status: 'closed',
+    lostSince: null,
     helloAt: null,
     gatewayVersion: null,
     protocol: null,
@@ -75,6 +87,47 @@ function disconnected(): Disconnected {
   };
 }
 
+let endWatch: (() => void) | null = null;
+
+/**
+ * The watch begins with the first moment without a connection, goes on through
+ * every try to make one, and ends with a connection or a sign-out.
+ */
+function followSocket(status: SocketStatus, set: Setter): void {
+  if (status === 'connecting' || status === 'reconnecting') {
+    endWatch ??= watchAway((lostSince) => set({ lostSince }));
+    set({ status });
+    return;
+  }
+  endWatch?.();
+  endWatch = null;
+  set({ status, lostSince: null });
+  if (status === 'open') forgetNoConnection();
+}
+
+/** What a store keeps as refused for want of a connection. A page forgets what it says itself. */
+function forgetNoConnection(): void {
+  useDevices.getState().forgetNoConnection();
+  useDrafts.getState().forgetRefusals(saysNoConnection);
+}
+
+/** Whether a draft is for this computer: its session is there, or the new one is to be. */
+const isFor = (key: string, deviceId: string): boolean =>
+  key === NEW_SESSION
+    ? useStart.getState().choices.deviceId === deviceId
+    : key.startsWith(sessionKey(deviceId, ''));
+
+/**
+ * That a computer was offline is no longer why its drafts came back, or why anything else failed in
+ * its conversations, once it is back itself.
+ */
+useDevices.subscribe(({ devices }, { devices: before }) => {
+  const back = backOnline(before, devices);
+  useDrafts
+    .getState()
+    .forgetRefusals((reason, key) => saysOffline(reason) && back.some((id) => isFor(key, id)));
+});
+
 export const useConnection = create<ConnectionState>((set, get) => ({
   ...disconnected(),
   status: 'idle',
@@ -84,7 +137,7 @@ export const useConnection = create<ConnectionState>((set, get) => ({
     if (get().status !== 'idle' && get().status !== 'closed') return;
     const socket = new AppSocket({
       url: socketUrl('/ws/app'),
-      onStatus: (status) => set({ status }),
+      onStatus: (status) => followSocket(status, set),
       onFrame: (frame) => handleFrame(frame, set),
       onUnauthorized,
     });
@@ -107,6 +160,9 @@ type Setter = (partial: Partial<ConnectionState>) => void;
 function handleFrame(frame: PushFrame, set: Setter): void {
   switch (frame.type) {
     case 'hello': {
+      // The socket dials with the browser's cookie, and another tab may have signed somebody else in
+      // meanwhile. Nothing of theirs goes in with what this tab holds of the last person's.
+      if (useAuth.getState().handOverTo(frame.user.username)) return;
       useDevices.getState().replaceAll(frame.devices);
       useSessions.getState().replaceAll(frame.sessions);
       // A62: boards kept for another account go before this one's preferences land.
@@ -138,6 +194,10 @@ function handleFrame(frame: PushFrame, set: Setter): void {
       return;
     case 'session.updated':
       useSessions.getState().upsert(frame.session);
+      return;
+    // A73: the line under one session's title, between two of its summaries.
+    case 'session.activity':
+      useSessions.getState().setActivity(frame.device_id, frame.session_id, frame.activity);
       return;
     case 'session.removed':
       useSessions.getState().remove(frame.device_id, frame.session_id);

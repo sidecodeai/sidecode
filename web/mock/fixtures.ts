@@ -11,10 +11,13 @@ import type {
   QueuedMessage,
   Session,
   SessionEvent,
+  ToolCallEvent,
 } from '../src/protocol/types';
+import { ONCE_OR_SESSION, ONCE_SESSION_OR_ALWAYS } from './approvalOptions';
+import { shellCall } from './shellCall';
 
 const now = Date.now();
-const minutes = (n: number) => now - n * 60_000;
+export const minutes = (n: number) => now - n * 60_000;
 const inHours = (n: number) => now + n * 3_600_000;
 
 export const claudeAgent: AgentInfo = {
@@ -163,8 +166,8 @@ export const codexAgent: AgentInfo = {
   shared_settings: true,
   shared_attachments: true,
   // A33: the ChatGPT account, with the two windows the shared daemon answers
-  // `account/rateLimits/read` with. The five-hour one is nearly spent, so the
-  // meter is drawn in the warning colour.
+  // `account/rateLimits/read` with. The five-hour one has 3% left, so the meter
+  // is drawn in the warning colour and its ring is all but empty.
   accounts: [
     {
       provider: 'openai',
@@ -172,7 +175,7 @@ export const codexAgent: AgentInfo = {
       plan: 'pro',
       email: 'me@example.com',
       limits: [
-        { window_minutes: 300, used_percent: 84, resets_at: inHours(1.2) },
+        { window_minutes: 300, used_percent: 97, resets_at: inHours(1.2) },
         { window_minutes: 10080, used_percent: 12, resets_at: inHours(120) },
       ],
       limits_checked_at: now,
@@ -533,7 +536,17 @@ const beforeA61 = (agent: AgentInfo): AgentInfo => ({
   capabilities: agent.capabilities.filter((capability) => capability !== 'close_terminal'),
 });
 
-const macAgents: AgentInfo[] = [claudeAgent, codexAgent, grokAgent, piAgent];
+/** A53: Grok Build where the leader reads the account's one window, the week. */
+const grokWithQuota: AgentInfo = {
+  ...grokAgent,
+  accounts: grokAgent.accounts?.map((account) => ({
+    ...account,
+    limits: [{ window_minutes: 10080, used_percent: 38, resets_at: inHours(96) }],
+    limits_checked_at: now,
+  })),
+};
+
+const macAgents: AgentInfo[] = [claudeAgent, codexAgent, grokWithQuota, piAgent];
 // The CI runner's client is older than A61, so it quits no terminal's agent.
 const ciAgents: AgentInfo[] = [claudeNoShim, codexNoDaemon, grokNoLeader].map(beforeA61);
 
@@ -559,6 +572,8 @@ export const devices: Device[] = [
     // A38: the device with a shell, so the row's tap and the terminal page can
     // both be driven here.
     terminal: true,
+    // A77: and the one that shows its files.
+    files: true,
     // A25: the one device that knows all four, so the picker, the card and a
     // session of each can be seen in development.
     agents: [...macAgents.map(withoutLimits), antigravityHello],
@@ -588,12 +603,38 @@ export const devices: Device[] = [
   },
 ];
 
+/**
+ * A laptop that is asleep. The running mock serves it beside the two devices
+ * above (`dataset.ts`), which are the ones the unit tests know: a group that is
+ * offline, whose sessions stand as they were left and whose quota nobody can
+ * ask for.
+ */
+export const offlineDevice: Device = {
+  device_id: 'dev-laptop',
+  name: 'macbook-air',
+  platform: 'macos',
+  hostname: 'macbook-air.local',
+  arch: 'arm64',
+  client_version: CLIENT_VERSION,
+  client_build: CLIENT_BUILD,
+  online: false,
+  last_seen: minutes(60 * 3),
+  created_at: minutes(60 * 24 * 16),
+  latency_ms: null,
+  terminal: true,
+  files: true,
+  agents: [claudeAgent, piAgent].map(withoutLimits),
+};
+
 export const HOME: Record<string, string> = {
   'dev-mac': '/Users/me',
   'dev-ci': '/home/ci',
+  'dev-laptop': '/Users/me',
 };
 
-function session(partial: Partial<Session> & Pick<Session, 'session_id' | 'device_id' | 'title' | 'cwd'>): Session {
+export function session(
+  partial: Partial<Session> & Pick<Session, 'session_id' | 'device_id' | 'title' | 'cwd'>,
+): Session {
   return {
     agent: 'claude',
     git: { branch: 'main', dirty: false, ahead: 0, behind: 0, worktree: false },
@@ -645,8 +686,8 @@ export const sessions: Session[] = [
     state_detail: 'Waiting on a shell command',
     updated_at: minutes(12),
     git: { branch: 'feat/vite', dirty: true, ahead: 2, behind: 0, worktree: false },
-    // A47: its turn stopped to ask while nobody was looking, so the red dot is
-    // on its row from the first sign-in until someone opens it.
+    // A47: its turn stopped to ask while nobody was looking, so the dot of an
+    // unseen session is on its row from the first sign-in until someone opens it.
     unseen: true,
   }),
   session({
@@ -669,6 +710,44 @@ export const sessions: Session[] = [
     control: 'terminal',
     turn: { turn_id: 'terminal-turn', started_at: minutes(1) },
     updated_at: minutes(1),
+    // A76: a Claude session with agents of its own at work.
+    subagents: {
+      working: 2,
+      items: [
+        {
+          id: 'sa-1',
+          name: 'test-runner',
+          task: 'Run the auth tests 20 times and note every failure',
+          state: 'working',
+          started_at: minutes(3),
+          ended_at: null,
+        },
+        {
+          id: 'sa-2',
+          name: 'Explore',
+          task: 'Find every place that reads the token expiry',
+          state: 'working',
+          started_at: minutes(1),
+          ended_at: null,
+        },
+        {
+          id: 'sa-3',
+          name: 'reviewer',
+          task: 'Review the change to the refresh window',
+          state: 'idle',
+          started_at: minutes(4),
+          ended_at: minutes(2),
+        },
+        {
+          id: 'sa-4',
+          name: 'web-fetch',
+          task: 'Read the release notes of the token library',
+          state: 'done',
+          started_at: minutes(4),
+          ended_at: minutes(3),
+        },
+      ],
+    },
   }),
   session({
     // Amendment A10: a terminal session the device is attached to. The composer
@@ -725,7 +804,7 @@ export const sessions: Session[] = [
     model: 'gpt-5.4-codex',
     permission_mode: 'on-request',
     effort: 'medium',
-    // A21: `/fast` was typed in that terminal, and the chip says so.
+    // A21: `/fast` was typed in that terminal, and the lightning by the model says so.
     speed: 'priority',
     state: 'readonly',
     origin: 'terminal',
@@ -744,8 +823,8 @@ export const sessions: Session[] = [
     updated_at: minutes(8),
   }),
   session({
-    // A question the agent is blocked on: the dot reads `waiting`, like the
-    // pending approval above it, because both are the user's turn to answer.
+    // A question the agent is blocked on: the ring reads `waiting`, like the
+    // pending approval's above it, because both are the user's turn to answer.
     session_id: 'ses-answer',
     device_id: 'dev-ci',
     title: 'Split the ingest migration',
@@ -758,7 +837,7 @@ export const sessions: Session[] = [
   session({
     // A35: a session Claude Code stopped at the five-hour window, with the
     // resume the device scheduled a minute after the reset. The state is `idle`
-    // and the dot says so; the notice above the transcript carries the pause.
+    // and has no ring; the notice over the composer carries the pause.
     session_id: 'ses-limit',
     device_id: 'dev-mac',
     title: 'Port the ingest worker to asyncio',
@@ -770,7 +849,7 @@ export const sessions: Session[] = [
   }),
   session({
     // The CLI failed but the session is still ours, so the row stays active and
-    // its dot reads `failed` rather than `off`.
+    // its ring reads `failed` rather than `none`.
     session_id: 'ses-crash',
     device_id: 'dev-mac',
     title: 'Regenerate the API client',
@@ -956,11 +1035,34 @@ export const sessions: Session[] = [
   }),
 ];
 
+/** What the laptop was doing: one session it had finished, and one its lid closed on. */
+export const offlineSessions: Session[] = [
+  session({
+    session_id: 'ses-asleep',
+    device_id: 'dev-laptop',
+    title: 'Squash the pending migrations',
+    cwd: '/Users/me/dev/remote-control/gateway',
+    updated_at: minutes(60 * 3 + 20),
+  }),
+  session({
+    session_id: 'ses-asleep-working',
+    device_id: 'dev-laptop',
+    title: 'Rename the pairing flow',
+    cwd: '/Users/me/dev/remote-control/client',
+    agent: 'pi',
+    model: 'anthropic/claude-sonnet-4-5',
+    permission_mode: 'on-request',
+    state: 'running',
+    turn: { turn_id: 'asleep-turn', started_at: minutes(60 * 3 + 2) },
+    updated_at: minutes(60 * 3 + 1),
+  }),
+];
+
 /**
  * A43: what a session holds behind its turn when the mock starts. The session
  * waiting on an approval keeps three messages, the middle one with two files —
- * which can be removed but not edited — so the Up next chip, its list and an
- * edit going back to its place can all be seen at once.
+ * which can be removed but not edited — so Up next in the composer, its list and
+ * an edit going back to its place can all be seen at once.
  */
 export function queueFor(sessionId: string): QueuedMessage[] {
   if (sessionId !== 'ses-vite') return [];
@@ -1017,6 +1119,10 @@ export function historyFor(sessionId: string): SessionEvent[] {
       return grokNoLeaderHistory();
     case 'ses-pi':
       return piHistory();
+    case 'ses-asleep':
+      return asleepHistory();
+    case 'ses-asleep-working':
+      return asleepWorkingHistory();
     default:
       return [];
   }
@@ -1279,6 +1385,65 @@ function piHistory(): SessionEvent[] {
   ];
 }
 
+/** Finished on the laptop before it went to sleep, so its reply is still worth showing. */
+function asleepHistory(): SessionEvent[] {
+  const base = minutes(60 * 3 + 25);
+  return [
+    {
+      seq: 1,
+      ts: base,
+      kind: 'user_message',
+      block_id: 'as-u1',
+      source: 'remote',
+      text: 'Squash the six pending migrations into one and check that it rolls back.',
+    },
+    {
+      seq: 2,
+      ts: base + 240_000,
+      kind: 'assistant_text',
+      block_id: 'as-a1',
+      done: true,
+      text: 'The six migrations are one now, and it rolls back cleanly on a copy of the database.',
+    },
+    {
+      seq: 3,
+      ts: base + 240_200,
+      kind: 'turn_completed',
+      turn_id: 'asleep-turn-0',
+      stop_reason: 'completed',
+      duration_ms: 240_200,
+    },
+  ];
+}
+
+/** The lid closed in the middle of this turn: nobody can say how far it got. */
+function asleepWorkingHistory(): SessionEvent[] {
+  const base = minutes(60 * 3 + 2);
+  return [
+    { seq: 1, ts: base, kind: 'turn_started', turn_id: 'asleep-turn', trigger: 'remote' },
+    {
+      seq: 2,
+      ts: base + 200,
+      kind: 'user_message',
+      block_id: 'aw-u1',
+      source: 'remote',
+      text: 'Rename the pairing flow to linking, in the code and in the docs.',
+    },
+    {
+      seq: 3,
+      ts: base + 58_000,
+      kind: 'tool_call',
+      block_id: 'aw-t1',
+      tool: 'edit',
+      tool_kind: 'edit',
+      title: 'docs/pairing.md',
+      status: 'running',
+      started_at: base + 58_000,
+      input: { path: 'docs/pairing.md' },
+    },
+  ];
+}
+
 function flakyHistory(): SessionEvent[] {
   const base = minutes(30);
   return [
@@ -1338,13 +1503,11 @@ function viteHistory(): SessionEvent[] {
       tool: 'Bash',
       tool_kind: 'shell',
       title: 'npm install --no-audit',
+      // A73: why it asks, in the agent's own words. The live turn's approval has none.
+      reason: 'Install the upgraded dependencies',
       input: { command: 'npm install --no-audit', cwd: '/Users/me/dev/remote-control/web' },
       status: 'pending',
-      options: [
-        { id: 'allow', label: 'Allow once', style: 'primary' },
-        { id: 'allow_session', label: 'Allow for session', style: 'secondary' },
-        { id: 'deny', label: 'Deny', style: 'danger' },
-      ],
+      options: ONCE_OR_SESSION,
     },
   ];
 }
@@ -1385,13 +1548,6 @@ function terminalHistory(): SessionEvent[] {
       block_id: 't-a2',
       done: true,
       text: 'Taking the three call sites onto the new cursor before the split lands.',
-    },
-    {
-      seq: 5,
-      ts: base + 4_000,
-      kind: 'notice',
-      level: 'info',
-      text: 'This session is driven from a terminal on mac-studio-office.',
     },
   ];
 }
@@ -1483,25 +1639,19 @@ function attachHistory(): SessionEvent[] {
  */
 function codexSharedHistory(): SessionEvent[] {
   const base = minutes(4);
-  const options = [
-    { id: 'allow', label: 'Allow', style: 'primary' as const },
-    { id: 'allow_session', label: 'Allow for this session', style: 'secondary' as const },
-    { id: 'allow_always', label: 'Always allow commands like this', style: 'secondary' as const },
-    { id: 'deny', label: 'Deny', style: 'danger' as const },
-  ];
   const approval = {
     kind: 'approval' as const,
     block_id: 'cs-ap0',
     request_id: 'req-codex-history',
     tool: 'shell',
     tool_kind: 'shell' as const,
-    title: 'npm run lint',
+    title: shellCall('npm run lint'),
     input: {
-      command: "/bin/zsh -lc 'npm run lint'",
+      command: shellCall('npm run lint'),
       cwd: '/Users/me/dev/remote-control/web',
       command_actions: [{ type: 'unknown', command: 'npm run lint' }],
     },
-    options,
+    options: ONCE_SESSION_OR_ALWAYS,
   };
   return [
     {
@@ -1538,10 +1688,10 @@ function codexSharedHistory(): SessionEvent[] {
       block_id: 'cs-t0',
       tool: 'shell',
       tool_kind: 'shell',
-      title: 'npm run typecheck',
+      title: shellCall('npm run typecheck'),
       status: 'running',
       started_at: base + 11_000,
-      input: { command: 'npm run typecheck' },
+      input: { command: shellCall('npm run typecheck'), cwd: '/Users/me/dev/remote-control/web' },
       output: '> tsc --noEmit\n',
     },
   ];
@@ -1653,7 +1803,8 @@ function codexHistory(): SessionEvent[] {
       block_id: 'c-t1',
       tool: 'shell',
       tool_kind: 'shell',
-      title: 'rg -n "tracer" src/',
+      title: shellCall('rg -n "tracer" src/'),
+      input: { command: shellCall('rg -n "tracer" src/'), cwd: '/home/ci/work/api' },
       status: 'succeeded',
       started_at: base + 2_000,
       ended_at: base + 3_000,
@@ -1679,7 +1830,21 @@ function codexHistory(): SessionEvent[] {
   ];
 }
 
-export const directories: Record<string, { path: string; parent: string | null; entries: string[] }[]> = {};
+/** The branch checked out in a folder and whether it has changes, or null where there is no repository. */
+export const repositoryAt = (
+  _deviceId: string,
+  path: string,
+): { branch: string; dirty: boolean } | null =>
+  path.includes('remote-control') || path.includes('work')
+    ? { branch: 'main', dirty: path.endsWith('web') }
+    : null;
+
+/** A60: the call `session.block` answers with, whose output goes on for longer than a list showed. */
+export const wholeCall = (call: ToolCallEvent): ToolCallEvent => ({
+  ...call,
+  output: `${call.output ?? ''}\n[full output — ${'-'.repeat(40)}]\n${Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n')}`,
+  output_truncated: false,
+});
 
 export const recentDirs = [
   { path: '/Users/me/dev/remote-control/gateway', last_used: minutes(30) },

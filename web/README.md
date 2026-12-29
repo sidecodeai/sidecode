@@ -29,10 +29,10 @@ npm run dev:mock      # then open http://localhost:5173 and sign in with: dev
 ```
 
 `mock/server.ts` implements the app-facing half of the protocol: the HTTP API, `WS /ws/app`
-and `WS /ws/stt`. It ships two devices and five sessions covering the states the UI has to
-handle — running, needs approval, idle, terminal-controlled, and a Codex session. Opening the
-running session plays a scripted turn: streamed thinking, streamed Markdown, tool rows with a
-live output box, a failing shell run, two diffs, an approval, and a question. Answering the
+and `WS /ws/stt`. It ships three devices, one of them asleep, and twenty-six sessions
+covering the states the UI has to handle. Opening the running session plays a scripted turn:
+streamed thinking, streamed Markdown, steps with live output, a failing shell run, two diffs,
+an approval, and a question. Answering the
 approval and the question drives the turn to completion, in that session or any other remote one
 a message was sent to, and Stop takes back the rest of the turn (`mock/turns.ts`).
 `POST /api/devices/pairing` starts a pairing that walks `waiting → enrolled → online → agents` over about six seconds, and the STT
@@ -43,7 +43,7 @@ verified "Example Assistant" or the unverified "Example Helper", Allow returns t
 `/api/mock-client/callback`, which shows what the app received, and Settings › Connected apps
 lists the admin's two apps and one access token and makes new tokens; `RC_MOCK_MCP=off` answers as
 a gateway with the connector off.
-`docs/WEB.md` § "The mock gateway" has the address to open.
+`docs/WEB.md` § "The mock gateway" lists the sessions and has the address to open.
 
 The mock and the tests share `mock/fixtures.ts`, so a fixture change shows up in both.
 
@@ -52,18 +52,21 @@ The mock and the tests share `mock/fixtures.ts`, so a fixture change shows up in
 ```
 src/
   protocol/       Wire types (types.ts) and frame/request shapes (frames.ts)
-  lib/            api.ts (HTTP), ws.ts (app socket), gateway.ts (socket handle), formatters
+  lib/            api.ts (HTTP), ws.ts (app socket), gateway.ts (socket handle), formatters,
+                  refusal.ts (what a form was refused, and at which field)
   stores/         zustand stores: auth, connection, devices, sessions, chat, outbox, settings, board
                   timeline.ts is the pure event -> renderable-items reducer
                   board.ts holds each conversation's task board and its status (A62)
-  components/     Buttons, modal/drawer, popover/menu, context menu, tooltip, segmented control, switch, status dots
-  layout/         Top bar shell and the product mark
+  components/     Glass and corners, buttons, a form's fields, dialogs, menus, tooltips, switches, the agents' marks and their rings
+  layout/         Top bar shell, the product mark, and the head of a page that is one card
   features/
     login/        Password sign-in
     devices/      Device list, rename/revoke, Add device modal with live pairing steps
-    sessions/     Session list, New session drawer, directory browser and probe
-    chat/         Sidebar, header, timeline and blocks, composer, status line
-      board/      The task board (A62): the header's Tasks chip, its panel and every status it draws
+    sessions/     Session list, directory browser and probe
+      start/      The new session page: where it runs, the agent and the first message
+    chat/         Sidebar, floating header, timeline and its steps, composer, status line
+      cards/      What the cards that wait for an answer are made of: a command, an answer's buttons
+      board/      The task board (A62): the panel the header's Board opens and every status it draws
     account-menu/ The account button and its menu, at the sidebar's foot and in the top bar
     voice/        Mic capture, 16 kHz PCM16 conversion, live transcription panel
     live/         Voice assistant: the entry, the panel, the call and its saved history
@@ -81,7 +84,8 @@ Styling is hand-written CSS with tokens from `styles/tokens.css`; there is no CS
 Global tokens and primitives are imported first in `main.tsx` so feature stylesheets override
 them rather than the other way round.
 
-Every user-visible string lives in `src/strings.ts` so the app can be localised later.
+Every user-visible string lives in `src/strings.ts`, the English table and the type; the Chinese
+table beside it is `src/strings.zh-Hans.ts`.
 
 ## Protocol behaviour worth knowing
 
@@ -89,7 +93,8 @@ Every user-visible string lives in `src/strings.ts` so the app can be localised 
   treats 60 s without any frame as a half-open connection (mobile NAT never delivers `onclose`).
   After a `1012` close (the gateway restarting) it asks again every second, spread by 15 %, for
   30 s before the usual backoff takes over. Subscriptions are re-issued after every reconnect
-  with the latest `since_seq`.
+  with the latest `since_seq`. A connection away for three seconds in which somebody could be
+  looking is said to be lost, and rings and counted times stand still until it is back.
 - **Timeline** — a later event with the same `block_id` replaces the earlier one, except
   streaming `delta` events, which append. An event with a `seq` at or below the last applied one
   is dropped unless it carries a block the timeline does not hold or a newer version of one it
@@ -106,10 +111,11 @@ Every user-visible string lives in `src/strings.ts` so the app can be localised 
 - **Unreadable conversations** — a conversation that could not be read shows why, with a Retry,
   and never "No messages yet", which is only said after a read succeeded and found none. It is
   asked for again by itself when its device comes online and, while it is online, after 2, 4, 8,
-  15 and 15 s.
+  15 and 15 s. What went down with the app's own connection is no such failure: the page goes on
+  waiting and opens the conversation again once that is back.
 - **Sending** — the composer always sends `mode:"auto"` and lets the device decide: send now
-  when idle, steer when the agent advertises `steer`, queue otherwise. The button label follows
-  that decision. "Interrupt & send" is a separate, explicit action. The one exception is a queued
+  when idle, steer when the agent advertises `steer`, queue otherwise. The empty field says
+  which. "Interrupt and send now" is a separate, explicit action. The one exception is a queued
   message taken back from the Up next list to be edited, which goes back with `mode:"queue"` and
   its `queue_ts` (amendment A43).
 - **Uncertain delivery** — a `session.send` whose outcome is unknown is never resent
@@ -125,8 +131,11 @@ Every user-visible string lives in `src/strings.ts` so the app can be localised 
   which fetches the untruncated block with `session.block`.
 - **Close codes** — 4401 and 4403 end the session and return to login (amendment A4); 1012
   retries every second for 30 s; every other close code reconnects with backoff.
-- **Failed actions** — stop, approve, answer, expand, dequeue and setting changes all report
-  their failure in a dismissible banner above the composer instead of rejecting silently.
+- **Failed actions** — stop, approve, answer, expand, dequeue and setting changes all say why they
+  failed in a strip over the composer instead of rejecting silently. The reason stays with the
+  conversation the action was for and is shown in no other. It goes when it is dismissed, when
+  something else is asked for there, or when it is over: the request was settled, or the connection
+  or the computer is back.
 
 ## Voice
 

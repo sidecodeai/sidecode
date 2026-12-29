@@ -1,5 +1,5 @@
 /** Maps a rejected gateway request to a sentence the user can act on. */
-import { strings } from '../strings';
+import { strings, stringTables } from '../strings';
 import { RequestError } from './ws';
 
 /**
@@ -10,6 +10,7 @@ function byCode(code: string): string | undefined {
   const sentences: Record<string, string> = {
     not_found: strings.errors.notFound,
     device_offline: strings.errors.deviceOffline,
+    disconnected: strings.errors.disconnected,
     conflict: strings.errors.conflictTerminal,
     timeout: strings.errors.timeout,
     unsupported: strings.errors.unsupported,
@@ -19,16 +20,29 @@ function byCode(code: string): string | undefined {
 }
 
 /**
- * The code decides the sentence. A locally minted failure — the app socket is
- * not open, the gateway never answered — carries no message at all, so an empty
- * one falls through to the caller's own fallback rather than reaching the
- * screen as an empty line.
+ * The code decides the sentence. A locally minted failure carries no message at
+ * all, so one the table has no sentence for — the connection went before the
+ * answer came — falls through to the caller's own fallback rather than reaching
+ * the screen as an empty line.
  */
 export function errorText(error: unknown, fallback: string = strings.errors.generic): string {
   if (error instanceof RequestError) return byCode(error.code) || error.message || fallback;
   if (error instanceof Error && error.message) return error.message;
   return fallback;
 }
+
+/** Whether a sentence on screen is this one of the app's own, in whichever language it was said. */
+const says = (sentence: string, failure: 'disconnected' | 'deviceOffline'): boolean =>
+  Object.values(stringTables).some(({ errors }) => errors[failure] === sentence);
+
+/**
+ * That there is no connection is over as soon as there is one, so the sentence
+ * goes by itself then, where every other failure waits to be read.
+ */
+export const saysNoConnection = (sentence: string): boolean => says(sentence, 'disconnected');
+
+/** So does the one that a computer is offline, at the moment that computer is back. */
+export const saysOffline = (sentence: string): boolean => says(sentence, 'deviceOffline');
 
 /**
  * A40: what `session.set` and `session.command` say when they are refused.
@@ -43,6 +57,16 @@ export function refusalText(error: unknown, fallback: string): string {
     return error.message;
   }
   return errorText(error, fallback);
+}
+
+/**
+ * What a refused `session.answer` says, or null for nothing. F1: `not_found` is
+ * a question that ended before the answer reached it, answered in the terminal
+ * or another app, and its card says how.
+ */
+export function answerRefusal(error: unknown): string | null {
+  if (error instanceof RequestError && error.code === 'not_found') return null;
+  return errorText(error, strings.errors.answerFailed);
 }
 
 /**

@@ -1,13 +1,13 @@
 /**
  * What a menu owes the keyboard, for every panel of `role="menu"` the app
- * draws (`ContextMenu`, the account menu): it opens with focus on its first
- * item, the arrow keys move between the enabled items and round the ends, and
- * Home and End go to the first and the last. Leaving it — Escape, Tab — is the
- * owner's, which knows where focus goes back to.
+ * draws (`ContextMenu`, the account menu, a conversation's): it opens with
+ * focus on its first item, the arrow keys move between the enabled items and
+ * round the ends, and Home and End go to the first and the last. Leaving it —
+ * Escape, Tab — is the owner's, which knows where focus goes back to.
  */
 
-/** A menu's items that can take focus, links included. */
-const MENU_ITEM = '[role="menuitem"]:not(:disabled)';
+/** A menu's items that can take focus: links, and the ones that are switched on and off, included. */
+const MENU_ITEM = '[role^="menuitem"]:not(:disabled)';
 
 /** Puts focus on a menu's first item. */
 export function focusFirstItem(panel: HTMLElement | null): void {

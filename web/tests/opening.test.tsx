@@ -139,6 +139,7 @@ function show(
     onLoadOlder,
     view,
     becomeCurrent: () => act(() => view.rerender(element(timeline, true))),
+    goesOn: (next: TimelineState) => act(() => view.rerender(element(next))),
   };
 }
 
@@ -174,6 +175,14 @@ describe('where a conversation opens', () => {
     h.becomeCurrent();
 
     expect(scroller()?.scrollTop).toBe(488);
+  });
+
+  it('counts what comes from then on, and nothing of what was there', () => {
+    const { goesOn } = show(conversation());
+    expect(backToLatest()?.textContent).toBe('');
+
+    goesOn(applyEvent(conversation(), said(13)));
+    expect(backToLatest()).toHaveTextContent('1 new');
   });
 
   it('looks in an older page when none of the person’s messages is held', () => {

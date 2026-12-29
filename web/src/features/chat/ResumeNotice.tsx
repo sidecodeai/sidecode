@@ -1,15 +1,16 @@
 /**
- * A35 — the notice a session with a pending resume carries above its
- * transcript: what happened, when it resumes, and the two actions the ruling
- * allows and no more (`docs/DESIGN.md` § "Paused by the usage limit").
+ * A35 — the notice a session with a pending resume carries over its composer:
+ * what happened, when it resumes, and the two actions the ruling allows and no
+ * more (`docs/DESIGN.md` § "Paused by the usage limit").
  *
- * The status dot is not touched: the session is idle and the dot says so; this
- * bar is what carries the pause.
+ * The ring of its mark is not touched: the session is idle, which has none; this
+ * strip is what carries the pause.
  */
 import { useId, useState } from 'react';
 import { Popover } from '../../components/Popover';
 import { strings } from '../../strings';
 import type { SessionResume } from '../../protocol/types';
+import { DockNotice } from './DockNotice';
 import {
   RESUME_MAX_AHEAD_MS,
   RESUME_MIN_AHEAD_MS,
@@ -28,20 +29,29 @@ interface Props {
 
 export function ResumeNotice({ resume, onSet, onCancel }: Props) {
   return (
-    <div className="resume-notice" role="status">
-      <span>{resumeNoticeText(resume)}</span>
-      <Popover
-        label={strings.chat.resumeChange}
-        ariaLabel={strings.chat.resumeChange}
-        align="end"
-        chevron={false}
-      >
-        {(close) => <ChangeForm resume={resume} onSet={onSet} onDone={close} />}
-      </Popover>
-      <button type="button" className="btn small ghost" onClick={onCancel}>
-        {strings.chat.resumeCancel}
-      </button>
-    </div>
+    <DockNotice
+      tone="pause"
+      className="resume-notice"
+      actions={
+        <>
+          <Popover
+            label={strings.chat.resumeChange}
+            ariaLabel={strings.chat.resumeChange}
+            align="end"
+            side="top"
+            chevron={false}
+            triggerClassName="dock-btn"
+          >
+            {(close) => <ChangeForm resume={resume} onSet={onSet} onDone={close} />}
+          </Popover>
+          <button type="button" className="dock-btn quiet" onClick={onCancel}>
+            {strings.chat.resumeCancel}
+          </button>
+        </>
+      }
+    >
+      {resumeNoticeText(resume)}
+    </DockNotice>
   );
 }
 
@@ -109,7 +119,7 @@ function ChangeForm({
         }}
       />
       {error ? <p className="resume-form-error">{error}</p> : null}
-      <button type="submit" className="btn small primary" disabled={busy}>
+      <button type="submit" className="btn small ink-glass" disabled={busy}>
         {strings.chat.resumeSet}
       </button>
     </form>

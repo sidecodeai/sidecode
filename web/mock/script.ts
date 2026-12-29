@@ -2,7 +2,9 @@
  * The scripted live turn the mock gateway plays back: thinking, streamed text,
  * tool calls with live output, an approval and a question.
  */
-import type { SessionEvent } from '../src/protocol/types';
+import type { ApprovalEvent, SessionEvent } from '../src/protocol/types';
+import { ONCE_ONLY, ONCE_OR_SESSION, ONCE_SESSION_OR_ALWAYS } from './approvalOptions';
+import { shellCall } from './shellCall';
 
 export interface Step {
   after: number;
@@ -54,6 +56,13 @@ export function turnIds(run: string) {
   };
 }
 
+/** A tool call as the device reported it while it ran, before anything was known of its end. */
+export function whileRunning(event: SessionEvent): SessionEvent {
+  if (event.kind !== 'tool_call') return event;
+  const { seq, ts, kind, block_id, tool, tool_kind, title, input } = event;
+  return { seq, ts, kind, block_id, tool, tool_kind, title, input, status: 'running', started_at: ts };
+}
+
 export function turnScript(prompt: string, run: string, blockId?: string): Step[] {
   const ids = turnIds(run);
   const steps: Step[] = [];
@@ -61,6 +70,11 @@ export function turnScript(prompt: string, run: string, blockId?: string): Step[
   const push = (delay: number, event: Step['event']) => {
     at += delay;
     steps.push({ after: at, event });
+  };
+  /** A call that is seen running for `ms` before `ended` says how it went. */
+  const call = (ms: number, ended: Step['event']) => {
+    push(100, (seq, ts) => whileRunning(ended(seq, ts)));
+    push(ms, ended);
   };
 
   push(0, (seq, ts) => ({ seq, ts, kind: 'turn_started', turn_id: ids.turn, trigger: 'remote' }));
@@ -112,7 +126,7 @@ export function turnScript(prompt: string, run: string, blockId?: string): Step[
     ],
   }));
 
-  push(300, (seq, ts) => ({
+  call(400, (seq, ts) => ({
     seq,
     ts,
     kind: 'tool_call',
@@ -128,7 +142,7 @@ export function turnScript(prompt: string, run: string, blockId?: string): Step[
     output: 'tests/test_auth.py (218 lines)\ntests/conftest.py (44 lines)\nauth/session.py (312 lines)\nauth/clock.py (27 lines)',
   }));
 
-  push(320, (seq, ts) => ({
+  call(900, (seq, ts) => ({
     seq,
     ts,
     kind: 'tool_call',
@@ -146,7 +160,7 @@ export function turnScript(prompt: string, run: string, blockId?: string): Step[
       'FAILED tests/test_auth.py::test_refresh_flow - AssertionError: token expired\nFAILED tests/test_auth.py::test_refresh_flow - AssertionError: token expired\n2 failed, 18 passed in 6.40s',
   }));
 
-  push(280, (seq, ts) => ({
+  call(500, (seq, ts) => ({
     seq,
     ts,
     kind: 'tool_call',
@@ -182,7 +196,7 @@ export function turnScript(prompt: string, run: string, blockId?: string): Step[
     },
   }));
 
-  push(240, (seq, ts) => ({
+  call(300, (seq, ts) => ({
     seq,
     ts,
     kind: 'tool_call',
@@ -270,18 +284,14 @@ export function turnScript(prompt: string, run: string, blockId?: string): Step[
     title: 'git commit -am "fix: isolate the auth clock"',
     status: 'pending',
     input: { command: 'git commit -am "fix: isolate the auth clock"' },
-    options: [
-      { id: 'allow', label: 'Allow once', style: 'primary' },
-      { id: 'allow_session', label: 'Allow for session', style: 'secondary' },
-      { id: 'deny', label: 'Deny', style: 'danger' },
-    ],
+    options: ONCE_OR_SESSION,
   }));
   push(20, (seq, ts) => ({ seq, ts, kind: 'status', state: 'needs_approval' }));
 
   return steps;
 }
 
-/** Emitted once the approval of run `run` is answered. */
+/** Emitted once the approval of run `run` is allowed. */
 export function afterApproval(run: string): Step[] {
   const ids = turnIds(run);
   const steps: Step[] = [];
@@ -360,7 +370,7 @@ export function afterAnswer(run: string): Step[] {
     kind: 'assistant_text',
     block_id: ids.block('text-3'),
     done: true,
-    text: 'Done. `auth/session.py` now takes an injectable clock and the refresh path holds the session lock:\n\n```python\nwith self._lock:\n    if self._expired(token):\n        raise TokenExpired(token)\n    return self._rotate(token)\n```\n\n100 consecutive runs are green.',
+    text: 'Done. `auth/session.py` now takes an injectable clock and the refresh path holds the session lock:\n\n```python\nwith self._lock:\n    if self._expired(token):\n        raise TokenExpired(token)\n    return self._rotate(token)\n```\n\n100 consecutive runs are green, and `docs/flake-rate.png` shows the way there; `logs/tests.log` has every test of them.',
   }));
   push(200, (seq, ts) => ({
     seq,
@@ -381,6 +391,78 @@ export function afterAnswer(run: string): Step[] {
   push(20, (seq, ts) => ({ seq, ts, kind: 'status', state: 'idle' }));
 
   return steps;
+}
+
+/** What an agent says that was not allowed to do something. */
+const LEFT_AS_IT_WAS = 'I left everything as it was. Tell me how you want to go on.';
+
+const backToWork: Step = {
+  after: 100,
+  event: (seq, ts) => ({ seq, ts, kind: 'status', state: 'running' }),
+};
+
+/** The agent's last words of a turn, `after` that long, and the end of it. */
+const lastWords = (text: string, block_id: string, turn_id: string, after: number): Step[] => [
+  { after, event: (seq, ts) => ({ seq, ts, kind: 'assistant_text', block_id, done: true, text }) },
+  {
+    after: after + 200,
+    event: (seq, ts) => ({
+      seq,
+      ts,
+      kind: 'turn_completed',
+      turn_id,
+      stop_reason: 'completed',
+      duration_ms: after + 200,
+    }),
+  },
+  { after: after + 220, event: (seq, ts) => ({ seq, ts, kind: 'status', state: 'idle' }) },
+];
+
+/** Emitted once the approval of run `run` is refused: the turn ends without the command. */
+export function afterRefusal(run: string): Step[] {
+  const ids = turnIds(run);
+  return [backToWork, ...lastWords(LEFT_AS_IT_WAS, ids.block('text-refused'), ids.turn, 800)];
+}
+
+/** The call that an allowed request was for, while it runs and once it has ended. */
+function allowedCall({ block_id, tool, tool_kind, title, input, diff }: ApprovalEvent): Step[] {
+  // Access is given and not used up: what the agent does with it are calls of their own.
+  if (input?.permissions !== undefined) return [];
+  const ended = (seq: number, ts: number): SessionEvent => ({
+    seq,
+    ts,
+    kind: 'tool_call',
+    block_id: `${block_id}-run`,
+    tool,
+    tool_kind,
+    title,
+    input,
+    diff,
+    status: 'succeeded',
+    started_at: ts - 4_000,
+    ended_at: ts,
+    duration_ms: 4_000,
+  });
+  return [
+    { after: 300, event: (seq, ts) => whileRunning(ended(seq, ts)) },
+    { after: 4_300, event: ended },
+  ];
+}
+
+/**
+ * What follows the decision on an approval no scripted turn waits at, one a
+ * session holds when the mock starts: the call runs and its turn ends, or the
+ * turn ends without it. While the turn waits at another card, `waits`, only the
+ * call runs, and that card's decision ends the turn.
+ */
+export function afterDecision(asked: ApprovalEvent, turnId: string, allowed: boolean, waits = false): Step[] {
+  const call = allowed ? allowedCall(asked) : [];
+  if (waits) return call;
+  const then = `${asked.block_id}-then`;
+  const end = allowed
+    ? lastWords('That went through, and nothing else had to change.', then, turnId, 5_000)
+    : lastWords(LEFT_AS_IT_WAS, then, turnId, 800);
+  return [backToWork, ...call, ...end];
 }
 
 /**
@@ -411,21 +493,22 @@ export function sharedTurn(prompt: string, nonce: string, withApproval: boolean)
     turn_id: `shared-${nonce}`,
     trigger: 'remote',
   }));
+  const opening = 'Reading the channel registration on the running CLI';
   push(700, (seq, ts) => ({
     seq,
     ts,
     kind: 'assistant_text',
     block_id: `sh-a-${nonce}`,
     done: false,
-    delta: 'Reading the channel registration on the running CLI',
+    delta: opening,
   }));
   push(600, (seq, ts) => ({
     seq,
     ts,
     kind: 'assistant_text',
     block_id: `sh-a-${nonce}`,
-    done: !withApproval,
-    delta: ` — the session id matches, so ${words(prompt, 6)} arrived as a prompt.`,
+    done: true,
+    text: `${opening} — the session id matches, so ${words(prompt, 6)} arrived as a prompt.`,
   }));
 
   if (withApproval) {
@@ -438,6 +521,8 @@ export function sharedTurn(prompt: string, nonce: string, withApproval: boolean)
       tool: 'Bash',
       tool_kind: 'shell',
       title: 'rc-client channel --status',
+      // A73: the relay's description, which says why it asks.
+      reason: 'Print the channel attachment status',
       // A10 §5.7: the relay hands over exactly these three fields, no diff.
       input: {
         tool_name: 'Bash',
@@ -445,10 +530,7 @@ export function sharedTurn(prompt: string, nonce: string, withApproval: boolean)
         input_preview: 'rc-client channel --status',
       },
       status: 'pending',
-      options: [
-        { id: 'allow', label: 'Allow', style: 'primary' },
-        { id: 'deny', label: 'Deny', style: 'danger' },
-      ],
+      options: ONCE_ONLY,
     }));
     push(20, (seq, ts) => ({ seq, ts, kind: 'status', state: 'needs_approval' }));
     return steps;
@@ -500,14 +582,6 @@ export function sharedAfterApproval(nonce: string, allowed: boolean): Step[] {
 
 /* ------------------------------------------------------ A11 shared Codex */
 
-/** The four decisions the Codex daemon offers for a command (A11 §5.7). */
-const CODEX_DECISIONS = [
-  { id: 'allow', label: 'Allow', style: 'primary' as const },
-  { id: 'allow_session', label: 'Allow for this session', style: 'secondary' as const },
-  { id: 'allow_always', label: 'Always allow commands like this', style: 'secondary' as const },
-  { id: 'deny', label: 'Deny', style: 'danger' as const },
-];
-
 export interface CodexTurnOptions {
   /** The turn the events belong to: the live one when steering, a new one otherwise. */
   turnId: string;
@@ -542,23 +616,24 @@ export function codexSharedTurn(prompt: string, nonce: string, options: CodexTur
   }
 
   const block = `cx-a-${nonce}`;
+  const opening = options.steered
+    ? 'Folding that into the running turn'
+    : 'Resuming the thread on the daemon';
   push(600, (seq, ts) => ({
     seq,
     ts,
     kind: 'assistant_text',
     block_id: block,
     done: false,
-    delta: options.steered
-      ? 'Folding that into the running turn'
-      : 'Resuming the thread on the daemon',
+    delta: opening,
   }));
   push(500, (seq, ts) => ({
     seq,
     ts,
     kind: 'assistant_text',
     block_id: block,
-    done: !options.withApproval,
-    delta: ` — the TUI sees the same stream, so ${words(prompt, 6)} is on the transcript there too.`,
+    done: true,
+    text: `${opening} — the TUI sees the same stream, so ${words(prompt, 6)} is on the transcript there too.`,
   }));
 
   if (options.withApproval) {
@@ -570,15 +645,15 @@ export function codexSharedTurn(prompt: string, nonce: string, options: CodexTur
       request_id: `req-codex-${nonce}`,
       tool: 'shell',
       tool_kind: 'shell',
-      title: 'npm run typecheck',
+      title: shellCall('npm run typecheck'),
       // A11 §5.7: commands carry the daemon's own command payload.
       input: {
-        command: "/bin/zsh -lc 'npm run typecheck'",
+        command: shellCall('npm run typecheck'),
         cwd: '/Users/me/dev/remote-control/web',
         command_actions: [{ type: 'unknown', command: 'npm run typecheck' }],
       },
       status: 'pending',
-      options: CODEX_DECISIONS,
+      options: ONCE_SESSION_OR_ALWAYS,
     }));
     push(20, (seq, ts) => ({ seq, ts, kind: 'status', state: 'needs_approval' }));
     return steps;
@@ -617,12 +692,12 @@ export function codexSharedAfterApproval(
     block_id: `cx-t-${nonce}`,
     tool: 'shell',
     tool_kind: 'shell',
-    title: 'npm run typecheck',
+    title: shellCall('npm run typecheck'),
     status: allowed ? 'succeeded' : 'cancelled',
     started_at: ts - 4_200,
     ended_at: ts,
     duration_ms: 4_200,
-    input: { command: 'npm run typecheck' },
+    input: { command: shellCall('npm run typecheck'), cwd: '/Users/me/dev/remote-control/web' },
     output: allowed ? '> tsc --noEmit\n\nFound 0 errors.\n' : '',
   }));
   push(500, (seq, ts) => ({
@@ -649,13 +724,19 @@ export function codexSharedAfterApproval(
 
 /* ------------------------------------------------------- slash commands (A27) */
 
+/** What a command printed, and the few words of it that stand beside its name. */
+interface Printed {
+  output: string;
+  summary?: string;
+}
+
 /**
  * What a terminal would have printed for the read-only commands. The device
  * turns each into a `tool_call` block — `tool_kind: "other"`, `tool` and
  * `title` the command itself — because that is where long output belongs
  * (PROTOCOL.md §6.3, `fixtures/events/tool_call.command.json`).
  */
-const COMMAND_OUTPUT: Record<string, { output: string; summary?: string }> = {
+const COMMAND_OUTPUT: Record<string, Printed> = {
   status: {
     output: [
       'Model: gpt-5.4-codex · reasoning high · speed Fast',

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { duration } from '../../lib/format';
 import { strings } from '../../strings';
@@ -70,8 +70,16 @@ function CallList({ records, shown, onOpen }: ListProps) {
   );
 }
 
+/**
+ * Clearing asks once more in its own place, and takes more room than the words that were pressed. In
+ * a window too short for the panel it would open below what is seen, so all of it comes into sight.
+ */
 function ClearHistory() {
   const [asking, setAsking] = useState(false);
+  const question = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    question.current?.scrollIntoView({ block: 'nearest' });
+  }, [asking]);
   if (!asking) {
     return (
       <button type="button" className="live-clear" onClick={() => setAsking(true)}>
@@ -80,7 +88,7 @@ function ClearHistory() {
     );
   }
   return (
-    <div className="live-clear-ask" role="group" aria-label={t.clearHistory}>
+    <div ref={question} className="live-clear-ask" role="group" aria-label={t.clearHistory}>
       <span>{t.clearAsk}</span>
       <Button small onClick={() => setAsking(false)}>
         {t.cancel}

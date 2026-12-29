@@ -2,11 +2,16 @@ import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router';
 import { Plus } from 'lucide-react';
 import { Button } from '../../components/Button';
+import { FormError } from '../../components/Field';
+import { Loading } from '../../components/Loading';
 import { Switch } from '../../components/Switch';
 import type { UserRecord } from '../../protocol/types';
 import { strings } from '../../strings';
 import { useAuth } from '../../stores/auth';
 import { useUsers } from '../../stores/users';
+import { SettingsGroup } from '../settings/SettingsGroup';
+import { SettingsRow } from '../settings/SettingsRow';
+import '../settings/settings.css';
 import { AddUserModal } from './AddUserModal';
 import { DeleteUserModal } from './DeleteUserModal';
 import { ResetPasswordModal } from './ResetPasswordModal';
@@ -52,37 +57,39 @@ function Users() {
       </div>
 
       <div className="users">
-        <div className="users-registration surface">
-          <div className="users-registration-row">
-            <span>{strings.users.registration}</span>
-            <Switch
-              checked={registrationOpen}
-              onChange={(next) => void openRegistration(next)}
-              label={strings.users.registration}
-            />
-          </div>
-          <p className="users-registration-caption">{strings.users.registrationCaption}</p>
-        </div>
+        <SettingsGroup>
+          <SettingsRow
+            title={strings.users.registration}
+            sentence={strings.users.registrationCaption}
+            target
+            control={
+              <Switch
+                checked={registrationOpen ?? false}
+                disabled={registrationOpen === null}
+                onChange={(next) => void openRegistration(next)}
+                label={strings.users.registration}
+              />
+            }
+          />
+        </SettingsGroup>
 
-        {error ? (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        ) : null}
+        <FormError text={error} />
 
         {loaded ? (
-          <ul className="account-list surface">
+          <ul className="account-list group-card glass-flat squircle">
             {users.map((user) => (
               <UserRow
                 key={user.username}
                 user={user}
-                actionable={user.username !== 'admin'}
+                isOperator={user.username === 'admin'}
                 onResetPassword={() => setResetting(user.username)}
                 onToggleState={() => void toggleState(user)}
                 onDelete={() => setDeleting(user)}
               />
             ))}
           </ul>
+        ) : error === null ? (
+          <Loading />
         ) : null}
       </div>
 

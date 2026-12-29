@@ -1,0 +1,4562 @@
+{
+  "about": "What the card of a request says and shows, and what is told of it once it is settled.",
+  "approvals": [
+    {
+      "name": "the whole command, of which the title is one line",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "cd web && npm ci \\",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "cd web && npm ci \\\n  && npm test" }
+      },
+      "who": "Claude Code",
+      "cwd": "/Users/me/dev/web",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "cd web && npm ci \\\n  && npm test",
+        "folder": "~/dev/web"
+      }
+    },
+    {
+      "name": "the title, where the device sent no more than that",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "ls",
+        "status": "pending",
+        "options": []
+      },
+      "who": "Claude Code",
+      "cwd": "/home/me/dev/web",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "ls",
+        "folder": "~/dev/web"
+      }
+    },
+    {
+      "name": "what nobody would see in a command is in it as it came",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "echo safe",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "echo safe\u202e # \rrm -rf ~" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "echo safe\u202e # \rrm -rf ~"
+      }
+    },
+    {
+      "name": "Codex hands its commands to a shell: the call waits behind Details",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "shell",
+        "tool_kind": "shell",
+        "title": "/bin/zsh -lc 'npm run typecheck'",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "/bin/zsh -lc 'npm run typecheck'", "cwd": "/Users/me/dev/web" }
+      },
+      "who": "Codex",
+      "cwd": "/Users/me/dev",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Codex wants to run this command", "zh-Hans": "Codex 想运行这条命令" } },
+        "command": "npm run typecheck",
+        "folder": "~/dev/web",
+        "details": true
+      }
+    },
+    {
+      "name": "a call the device cut has lost the quote it ends in",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "shell",
+        "tool_kind": "shell",
+        "title": "/bin/zsh -lc 'npm ci",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "/bin/zsh -lc 'npm ci\nnpm run typecheck\n…[truncated]", "cwd": "/Users/me/dev/web" },
+        "input_truncated": true
+      },
+      "who": "Codex",
+      "cwd": "/Users/me/dev",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Codex wants to run this command", "zh-Hans": "Codex 想运行这条命令" } },
+        "command": "npm ci\nnpm run typecheck\n…[truncated]",
+        "cut": true,
+        "folder": "~/dev/web",
+        "details": true
+      }
+    },
+    {
+      "name": "the title, where all of the input was cut away",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "shell",
+        "tool_kind": "shell",
+        "title": "/bin/zsh -lc 'npm ci",
+        "status": "pending",
+        "options": [],
+        "input": {},
+        "input_truncated": true
+      },
+      "who": "Codex",
+      "cwd": "/Users/me/dev",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Codex wants to run this command", "zh-Hans": "Codex 想运行这条命令" } },
+        "command": "npm ci",
+        "cut": true,
+        "folder": "~/dev"
+      }
+    },
+    {
+      "name": "a call without quotes stays as it came, for a shell would run its first word alone",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "shell",
+        "tool_kind": "shell",
+        "title": "/bin/zsh -lc npm run typecheck",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "/bin/zsh -lc npm run typecheck", "cwd": "/Users/me/dev/web" }
+      },
+      "who": "Codex",
+      "cwd": "/Users/me/dev",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Codex wants to run this command", "zh-Hans": "Codex 想运行这条命令" } },
+        "command": "/bin/zsh -lc npm run typecheck",
+        "folder": "~/dev/web"
+      }
+    },
+    {
+      "name": "a call that ends in no quote stays as it came where nobody says that it was cut",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "shell",
+        "tool_kind": "shell",
+        "title": "/bin/zsh -lc 'npm run typecheck",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "/bin/zsh -lc 'npm run typecheck", "cwd": "/Users/me/dev/web" }
+      },
+      "who": "Codex",
+      "cwd": "/Users/me/dev",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Codex wants to run this command", "zh-Hans": "Codex 想运行这条命令" } },
+        "command": "/bin/zsh -lc 'npm run typecheck",
+        "folder": "~/dev/web"
+      }
+    },
+    {
+      "name": "Grok Build files a command under no kind",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "execute",
+        "tool_kind": "other",
+        "title": "Run",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "ls -la" }
+      },
+      "who": "Grok Build",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Grok Build wants to run this command", "zh-Hans": "Grok Build 想运行这条命令" } },
+        "command": "ls -la"
+      }
+    },
+    {
+      "name": "Antigravity has its own names for the fields",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "run_command",
+        "tool_kind": "shell",
+        "title": "ls",
+        "status": "pending",
+        "options": [],
+        "input": { "CommandLine": "ls -la", "Cwd": "/Users/me/dev/web" }
+      },
+      "who": "Antigravity",
+      "cwd": "/Users/me/dev",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Antigravity wants to run this command", "zh-Hans": "Antigravity 想运行这条命令" } },
+        "command": "ls -la",
+        "folder": "~/dev/web"
+      }
+    },
+    {
+      "name": "a command that came as its words",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "ls",
+        "status": "pending",
+        "options": [],
+        "input": { "command": ["bash", "-lc", "ls -la"] }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "ls -la",
+        "details": true
+      }
+    },
+    {
+      "name": "a tool nobody here knows that runs a command is named under it",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "on_host",
+        "tool_kind": "other",
+        "title": "uptime",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "uptime", "host": "db-1" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "uptime",
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "on_host" } } },
+        "fields": [{ "name": "host", "text": "db-1" }]
+      }
+    },
+    {
+      "name": "a server's tool runs no command, whatever its argument is called",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "mcp__box__run",
+        "tool_kind": "mcp",
+        "title": "run",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "ls" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "tool",
+        "title": { "template": { "en": "Claude Code wants to use {a}", "zh-Hans": "Claude Code 想用 {a}" }, "parts": { "a": { "name": "run" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "mcp__box__run" } } },
+        "fields": [{ "name": "command", "text": "ls" }]
+      }
+    },
+    {
+      "name": "a command from a terminal, which its relay previews as it is",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "pytest -k pairing",
+        "status": "pending",
+        "options": [],
+        "input": { "description": "Run the pairing tests", "input_preview": "pytest -k pairing -q", "tool_name": "Bash" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "lead": { "en": "Claude Code wants to run", "zh-Hans": "Claude Code 想运行" },
+        "reason": "Run the pairing tests",
+        "command": "pytest -k pairing -q"
+      }
+    },
+    {
+      "name": "a command from a terminal, which its relay previews as JSON",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "pytest",
+        "status": "pending",
+        "options": [],
+        "input": { "description": "Run the pairing tests", "input_preview": "{\"command\":\"pytest -q\"}", "tool_name": "Bash" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "lead": { "en": "Claude Code wants to run", "zh-Hans": "Claude Code 想运行" },
+        "reason": "Run the pairing tests",
+        "command": "pytest -q"
+      }
+    },
+    {
+      "name": "a preview the relay cut is shown as far as it came",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "python - <<EOF",
+        "status": "pending",
+        "options": [],
+        "input": { "input_preview": "{\"command\":\"python - <<EOF\\nprint(1)", "tool_name": "Bash" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "{\"command\":\"python - <<EOF\\nprint(1)"
+      }
+    },
+    {
+      "name": "the agent's reason is the title, and what else it says waits behind Details",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "uv run pytest -k pairing",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "uv run pytest -k pairing", "description": "Look at the pairing tests once more" },
+        "reason": "Run the pairing tests"
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "lead": { "en": "Claude Code wants to run", "zh-Hans": "Claude Code 想运行" },
+        "reason": "Run the pairing tests",
+        "command": "uv run pytest -k pairing",
+        "details": true
+      }
+    },
+    {
+      "name": "a device that does not say the reason has it in the input",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "uv run pytest -k pairing",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "uv run pytest -k pairing", "description": "Run the\n  pairing tests" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "lead": { "en": "Claude Code wants to run", "zh-Hans": "Claude Code 想运行" },
+        "reason": "Run the pairing tests",
+        "command": "uv run pytest -k pairing"
+      }
+    },
+    {
+      "name": "a reason ends at 200 characters, and not in a blank",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "uv run pytest -k pairing",
+        "status": "pending",
+        "options": [],
+        "input": {
+          "command": "uv run pytest -k pairing",
+          "description": "Now tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick "
+        }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "lead": { "en": "Claude Code wants to run", "zh-Hans": "Claude Code 想运行" },
+        "reason": "Now tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick tick…",
+        "command": "uv run pytest -k pairing",
+        "details": true
+      }
+    },
+    {
+      "name": "what Claude Code writes where it has no words is no reason",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "uv run pytest -k pairing",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "uv run pytest -k pairing", "description": "Run shell command" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "uv run pytest -k pairing"
+      }
+    },
+    {
+      "name": "the command once more is no reason",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "uv run pytest -k pairing",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "uv run pytest -k pairing", "description": "uv run pytest -k pairing" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "uv run pytest -k pairing"
+      }
+    },
+    {
+      "name": "blanks are no reason",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "uv run pytest -k pairing",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "uv run pytest -k pairing", "description": " ", "reason": "" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "uv run pytest -k pairing"
+      }
+    },
+    {
+      "name": "what a server's tool is given is never the reason",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "mcp__tracker__open",
+        "tool_kind": "mcp",
+        "title": "open",
+        "status": "pending",
+        "options": [],
+        "input": { "description": "Seen twice today", "reason": "Because" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "tool",
+        "title": { "template": { "en": "Claude Code wants to use {a}", "zh-Hans": "Claude Code 想用 {a}" }, "parts": { "a": { "name": "open" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "mcp__tracker__open" } } },
+        "fields": [{ "name": "description", "text": "Seen twice today" }, { "name": "reason", "text": "Because" }]
+      }
+    },
+    {
+      "name": "a file goes by its name, with the whole path under it",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Read",
+        "tool_kind": "read",
+        "title": "/etc/hosts",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/etc/hosts" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "read",
+        "title": { "template": { "en": "Claude Code wants to read {a}", "zh-Hans": "Claude Code 想读 {a}" }, "parts": { "a": { "name": "hosts" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/etc/hosts" } } }
+      }
+    },
+    {
+      "name": "a file goes by the name its input has, where the title is the name of the tool",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "NotebookEdit",
+        "tool_kind": "edit",
+        "title": "NotebookEdit",
+        "status": "pending",
+        "options": [],
+        "input": { "new_source": "print(1)", "notebook_path": "/w/plot.ipynb" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "plot.ipynb" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/w/plot.ipynb" } } },
+        "fields": [{ "name": "new_source", "text": "print(1)" }]
+      }
+    },
+    {
+      "name": "a file goes by the name its input has, where the title is a sentence",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "NotebookEdit",
+        "tool_kind": "edit",
+        "title": "Claude wants to edit plot.ipynb in dev/lab",
+        "status": "pending",
+        "options": [],
+        "input": { "notebook_path": "/w/plot.ipynb" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "plot.ipynb" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/w/plot.ipynb" } } }
+      }
+    },
+    {
+      "name": "a file that is called like a count is one file",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Read",
+        "tool_kind": "read",
+        "title": "notes +2 more",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/w/notes +2 more" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "read",
+        "title": { "template": { "en": "Claude Code wants to read {a}", "zh-Hans": "Claude Code 想读 {a}" }, "parts": { "a": { "name": "notes +2 more" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/w/notes +2 more" } } }
+      }
+    },
+    {
+      "name": "a file with nothing more to its path has no line under it",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "read_file",
+        "tool_kind": "read",
+        "title": "Makefile",
+        "status": "pending",
+        "options": []
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "read",
+        "title": { "template": { "en": "Claude Code wants to read {a}", "zh-Hans": "Claude Code 想读 {a}" }, "parts": { "a": { "name": "Makefile" } } }
+      }
+    },
+    {
+      "name": "three files, of which the request names the first",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "apply_patch",
+        "tool_kind": "edit",
+        "title": "src/a.py +2 more",
+        "status": "pending",
+        "options": [],
+        "diff": { "path": "src/a.py", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x\n" }
+      },
+      "who": "Codex",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Codex wants to edit {a} and 2 more", "zh-Hans": "Codex 想改 {a} 等 3 个文件" }, "parts": { "a": { "name": "a.py" } } },
+        "inFull": { "template": { "en": "3 files · +1 −0", "zh-Hans": "3 个文件 · +1 −0" } },
+        "change": { "path": "src/a.py", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x\n" },
+        "others": 2
+      }
+    },
+    {
+      "name": "three files, with the reason as the title",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "apply_patch",
+        "tool_kind": "edit",
+        "title": "src/a.py +2 more",
+        "status": "pending",
+        "options": [],
+        "reason": "Freeze the clock",
+        "diff": { "path": "src/a.py", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x\n" }
+      },
+      "who": "Codex",
+      "card": {
+        "kind": "edit",
+        "lead": { "en": "Codex wants to edit", "zh-Hans": "Codex 想改" },
+        "reason": "Freeze the clock",
+        "inFull": { "template": { "en": "3 files · +1 −0", "zh-Hans": "3 个文件 · +1 −0" } },
+        "change": { "path": "src/a.py", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x\n" },
+        "others": 2
+      }
+    },
+    {
+      "name": "three files without a change to draw, with the reason as the title",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "apply_patch",
+        "tool_kind": "edit",
+        "title": "src/a.py +2 more",
+        "status": "pending",
+        "options": [],
+        "input": { "grant_root": "", "reason": "Freeze the clock" }
+      },
+      "who": "Codex",
+      "card": {
+        "kind": "edit",
+        "lead": { "en": "Codex wants to edit", "zh-Hans": "Codex 想改" },
+        "reason": "Freeze the clock",
+        "inFull": { "template": { "en": "{a} and 2 more", "zh-Hans": "{a} 等 3 个文件" }, "parts": { "a": { "name": "src/a.py" } } },
+        "others": 2
+      }
+    },
+    {
+      "name": "three files without a change to draw",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "apply_patch",
+        "tool_kind": "edit",
+        "title": "src/a.py +2 more",
+        "status": "pending",
+        "options": []
+      },
+      "who": "Codex",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Codex wants to edit {a} and 2 more", "zh-Hans": "Codex 想改 {a} 等 3 个文件" }, "parts": { "a": { "name": "a.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "src/a.py" } } },
+        "others": 2
+      }
+    },
+    {
+      "name": "one file, and the change to it",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "apply_patch",
+        "tool_kind": "edit",
+        "title": "src/a.py",
+        "status": "pending",
+        "options": [],
+        "diff": { "path": "src/a.py", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x\n" }
+      },
+      "who": "Codex",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Codex wants to edit {a}", "zh-Hans": "Codex 想改 {a}" }, "parts": { "a": { "name": "a.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "src/a.py" } } },
+        "change": { "path": "src/a.py", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x\n" }
+      }
+    },
+    {
+      "name": "the change is drawn from the input of an agent that sends no patch",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "tokens.py",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/Users/me/dev/gateway/auth/tokens.py", "new_string": "a = 2", "old_string": "a = 1" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "tokens.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "~/dev/gateway/auth/tokens.py" } } },
+        "change": {
+          "path": "~/dev/gateway/auth/tokens.py",
+          "additions": 1,
+          "deletions": 1,
+          "patch": "--- a/~/dev/gateway/auth/tokens.py\n+++ b/~/dev/gateway/auth/tokens.py\n@@ -1,1 +1,1 @@\n-a = 1\n+a = 2\n"
+        }
+      }
+    },
+    {
+      "name": "the device's own patch goes before what the input says",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "tokens.py",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/Users/me/dev/gateway/auth/tokens.py", "new_string": "y", "old_string": "x" },
+        "diff": { "path": "auth/tokens.py", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x\n" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "tokens.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "~/dev/gateway/auth/tokens.py" } } },
+        "change": { "path": "auth/tokens.py", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x\n" }
+      }
+    },
+    {
+      "name": "a new file is drawn whole",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Write",
+        "tool_kind": "write",
+        "title": "a.txt",
+        "status": "pending",
+        "options": [],
+        "input": { "content": "one\ntwo\n", "file_path": "/w/a.txt" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "write",
+        "title": { "template": { "en": "Claude Code wants to create {a}", "zh-Hans": "Claude Code 想新建 {a}" }, "parts": { "a": { "name": "a.txt" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/w/a.txt" } } },
+        "change": { "path": "/w/a.txt", "additions": 2, "deletions": 0, "patch": "--- a//w/a.txt\n+++ b//w/a.txt\n@@ -0,0 +1,2 @@\n+one\n+two\n" }
+      }
+    },
+    {
+      "name": "there is no change to draw where the words of it did not arrive",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "tokens.py",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/Users/me/dev/gateway/auth/tokens.py", "old_string": "a = 1" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "tokens.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "~/dev/gateway/auth/tokens.py" } } },
+        "fields": [{ "name": "old_string", "text": "a = 1" }]
+      }
+    },
+    {
+      "name": "a patch the device cut",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "tokens.py",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/Users/me/dev/gateway/auth/tokens.py" },
+        "diff": { "path": "auth/tokens.py", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x\n", "patch_truncated": true }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "tokens.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "~/dev/gateway/auth/tokens.py" } } },
+        "change": { "path": "auth/tokens.py", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x\n", "patch_truncated": true },
+        "cut": true
+      }
+    },
+    {
+      "name": "a patch the device left out altogether",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "tokens.py",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/Users/me/dev/gateway/auth/tokens.py" },
+        "diff": { "path": "auth/tokens.py", "additions": 4, "deletions": 2, "patch_truncated": true }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "tokens.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "~/dev/gateway/auth/tokens.py" } } },
+        "cut": true
+      }
+    },
+    {
+      "name": "an input the device cut makes a change that was cut",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "tokens.py",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/Users/me/dev/gateway/auth/tokens.py", "new_string": "a = 2", "old_string": "a = 1\n…[truncated]" },
+        "input_truncated": true
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "tokens.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "~/dev/gateway/auth/tokens.py" } } },
+        "change": {
+          "path": "~/dev/gateway/auth/tokens.py",
+          "additions": 1,
+          "deletions": 2,
+          "patch": "--- a/~/dev/gateway/auth/tokens.py\n+++ b/~/dev/gateway/auth/tokens.py\n@@ -1,2 +1,1 @@\n-a = 1\n-…[truncated]\n+a = 2\n",
+          "patch_truncated": true
+        },
+        "cut": true
+      }
+    },
+    {
+      "name": "a page goes by its host, with the whole address under it",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "WebFetch",
+        "tool_kind": "web",
+        "title": "https://docs.example.com/a?b=1",
+        "status": "pending",
+        "options": [],
+        "input": { "url": "https://docs.example.com/a?b=1" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "web",
+        "title": { "template": { "en": "Claude Code wants to open {a}", "zh-Hans": "Claude Code 想打开 {a}" }, "parts": { "a": { "name": "docs.example.com" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "https://docs.example.com/a?b=1" } } }
+      }
+    },
+    {
+      "name": "a page stays in sight where the reason is the title",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "WebFetch",
+        "tool_kind": "web",
+        "title": "https://docs.example.com/a?b=1",
+        "status": "pending",
+        "options": [],
+        "reason": "Check how often to ping",
+        "input": { "prompt": "How often?", "url": "https://docs.example.com/a?b=1" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "web",
+        "lead": { "en": "Claude Code wants to open", "zh-Hans": "Claude Code 想打开" },
+        "reason": "Check how often to ping",
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "https://docs.example.com/a?b=1" } } },
+        "fields": [{ "name": "prompt", "text": "How often?" }]
+      }
+    },
+    {
+      "name": "a page whose address is in the title alone",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "browse",
+        "tool_kind": "web",
+        "title": "https://docs.example.com/a?b=1",
+        "status": "pending",
+        "options": []
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "web",
+        "title": { "template": { "en": "Claude Code wants to open {a}", "zh-Hans": "Claude Code 想打开 {a}" }, "parts": { "a": { "name": "docs.example.com" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "https://docs.example.com/a?b=1" } } }
+      }
+    },
+    {
+      "name": "a page, as Antigravity names its address",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "read_url_content",
+        "tool_kind": "web",
+        "title": "the docs",
+        "status": "pending",
+        "options": [],
+        "input": { "Url": "https://docs.example.com/a?b=1" }
+      },
+      "who": "Antigravity",
+      "card": {
+        "kind": "web",
+        "title": { "template": { "en": "Antigravity wants to open {a}", "zh-Hans": "Antigravity 想打开 {a}" }, "parts": { "a": { "name": "docs.example.com" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "https://docs.example.com/a?b=1" } } }
+      }
+    },
+    {
+      "name": "without an address the web is asked a question",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "WebSearch",
+        "tool_kind": "web",
+        "title": "websocket ping",
+        "status": "pending",
+        "options": [],
+        "input": { "query": "websocket ping" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "search",
+        "title": { "template": { "en": "Claude Code wants to search {a}", "zh-Hans": "Claude Code 想搜 {a}" }, "parts": { "a": { "name": "websocket ping" } } }
+      }
+    },
+    {
+      "name": "what is looked for in files, and apart from it where",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Grep",
+        "tool_kind": "search",
+        "title": "refresh_window in /Users/me/dev/gateway",
+        "status": "pending",
+        "options": [],
+        "input": { "path": "/Users/me/dev/gateway", "pattern": "refresh_window" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "search",
+        "title": { "template": { "en": "Claude Code wants to search {a}", "zh-Hans": "Claude Code 想搜 {a}" }, "parts": { "a": { "name": "refresh_window" } } },
+        "fields": [{ "name": "path", "text": "/Users/me/dev/gateway" }]
+      }
+    },
+    {
+      "name": "a job for a sub-agent goes by its description",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Task",
+        "tool_kind": "subagent",
+        "title": "Audit clocks",
+        "status": "pending",
+        "options": [],
+        "input": { "description": "Audit clocks", "prompt": "Look at every clock.", "subagent_type": "Explore" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "subagent",
+        "title": {
+          "template": { "en": "Claude Code wants to delegate {a}", "zh-Hans": "Claude Code 想派子 Agent 去做 {a}" },
+          "parts": { "a": { "name": "Audit clocks" } }
+        },
+        "fields": [{ "name": "prompt", "text": "Look at every clock." }, { "name": "subagent_type", "text": "Explore" }]
+      }
+    },
+    {
+      "name": "a list of to-dos has no name",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "TodoWrite",
+        "tool_kind": "todo",
+        "title": "1 item",
+        "status": "pending",
+        "options": [],
+        "input": { "todos": [{ "content": "Find it", "status": "pending" }] }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "todo",
+        "title": { "template": { "en": "Claude Code wants to update its to-dos", "zh-Hans": "Claude Code 想更新待办" } },
+        "fields": [{ "name": "todos", "text": "[{\"content\": \"Find it\", \"status\": \"pending\"}]" }]
+      }
+    },
+    {
+      "name": "a tool nobody here knows, and under it what it is called with where none of its arguments says that",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "NewThing",
+        "tool_kind": "other",
+        "title": "the nightly build",
+        "status": "pending",
+        "options": [],
+        "input": { "force": true }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "tool",
+        "title": { "template": { "en": "Claude Code wants to use {a}", "zh-Hans": "Claude Code 想用 {a}" }, "parts": { "a": { "name": "NewThing" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "the nightly build" } } },
+        "fields": [{ "name": "force", "text": "true" }]
+      }
+    },
+    {
+      "name": "a tool nobody here knows, one of whose arguments says what it is called with",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "NewThing",
+        "tool_kind": "other",
+        "title": "the nightly build",
+        "status": "pending",
+        "options": [],
+        "input": { "job": "the nightly build\nall of it" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "tool",
+        "title": { "template": { "en": "Claude Code wants to use {a}", "zh-Hans": "Claude Code 想用 {a}" }, "parts": { "a": { "name": "NewThing" } } },
+        "fields": [{ "name": "job", "text": "the nightly build\nall of it" }]
+      }
+    },
+    {
+      "name": "a tool nobody here knows, whose title is the reason",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "NewThing",
+        "tool_kind": "other",
+        "title": "Start the nightly build",
+        "status": "pending",
+        "options": [],
+        "reason": "Start the nightly build",
+        "input": { "force": true }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "tool",
+        "lead": { "en": "Claude Code wants to use", "zh-Hans": "Claude Code 想用" },
+        "reason": "Start the nightly build",
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "NewThing" } } },
+        "fields": [{ "name": "force", "text": "true" }]
+      }
+    },
+    {
+      "name": "a tool that is its own title",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "KillShell",
+        "tool_kind": "other",
+        "title": "KillShell",
+        "status": "pending",
+        "options": [],
+        "input": { "shell_id": "b1" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "tool",
+        "title": { "template": { "en": "Claude Code wants to use {a}", "zh-Hans": "Claude Code 想用 {a}" }, "parts": { "a": { "name": "KillShell" } } },
+        "fields": [{ "name": "shell_id", "text": "b1" }]
+      }
+    },
+    {
+      "name": "a server's tool goes by the end of its name, and all it is given is laid out",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "mcp__tracker__search",
+        "tool_kind": "mcp",
+        "title": "search",
+        "status": "pending",
+        "options": [],
+        "input": { "after": null, "all": false, "deep": { "a": [1, { "b": "c\nd" }], "e": {} }, "limit": 50, "note": "", "query": "order by\n  created" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "tool",
+        "title": { "template": { "en": "Claude Code wants to use {a}", "zh-Hans": "Claude Code 想用 {a}" }, "parts": { "a": { "name": "search" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "mcp__tracker__search" } } },
+        "fields": [
+          { "name": "after", "text": "null" },
+          { "name": "all", "text": "false" },
+          { "name": "deep", "text": "{\"a\": [1, {\"b\": \"c\\nd\"}], \"e\": {}}" },
+          { "name": "limit", "text": "50" },
+          { "name": "note", "text": "\"\"" },
+          { "name": "query", "text": "order by\n  created" }
+        ]
+      }
+    },
+    {
+      "name": "a server's tool stays in sight where the reason is the title",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "mcp__tracker__search",
+        "tool_kind": "mcp",
+        "title": "search",
+        "status": "pending",
+        "options": [],
+        "reason": "See whether somebody met this before",
+        "input": { "query": "clock" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "tool",
+        "lead": { "en": "Claude Code wants to use", "zh-Hans": "Claude Code 想用" },
+        "reason": "See whether somebody met this before",
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "mcp__tracker__search" } } },
+        "fields": [{ "name": "query", "text": "clock" }]
+      }
+    },
+    {
+      "name": "what a server's tool is given means nothing here, whatever it is called",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "mcp__tracker__search",
+        "tool_kind": "mcp",
+        "title": "search",
+        "status": "pending",
+        "options": [],
+        "input": { "cwd": "/tmp", "dangerouslyDisableSandbox": true, "description": "Seen twice", "grantRoot": "/", "reason": "None", "timeout": 5 }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "tool",
+        "title": { "template": { "en": "Claude Code wants to use {a}", "zh-Hans": "Claude Code 想用 {a}" }, "parts": { "a": { "name": "search" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "mcp__tracker__search" } } },
+        "fields": [
+          { "name": "cwd", "text": "/tmp" },
+          { "name": "dangerouslyDisableSandbox", "text": "true" },
+          { "name": "description", "text": "Seen twice" },
+          { "name": "grantRoot", "text": "/" },
+          { "name": "reason", "text": "None" },
+          { "name": "timeout", "text": "5" }
+        ]
+      }
+    },
+    {
+      "name": "a server's tool from a terminal, with its arguments in the preview",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "mcp__tracker__search",
+        "tool_kind": "mcp",
+        "title": "search",
+        "status": "pending",
+        "options": [],
+        "input": {
+          "description": "Searches the tracker.",
+          "input_preview": "{\"description\":\"Flaky login\",\"tool_name\":\"x\"}",
+          "tool_name": "mcp__tracker__search"
+        }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "tool",
+        "title": { "template": { "en": "Claude Code wants to use {a}", "zh-Hans": "Claude Code 想用 {a}" }, "parts": { "a": { "name": "search" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "mcp__tracker__search" } } },
+        "fields": [{ "name": "description", "text": "Flaky login" }, { "name": "tool_name", "text": "x" }],
+        "details": true
+      }
+    },
+    {
+      "name": "a preview of arguments that was cut is one argument",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "mcp__tracker__search",
+        "tool_kind": "mcp",
+        "title": "search",
+        "status": "pending",
+        "options": [],
+        "input": {
+          "description": "Searches the tracker.",
+          "input_preview": "{\"query\":\"order by created, then by the n…",
+          "tool_name": "mcp__tracker__search"
+        }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "tool",
+        "title": { "template": { "en": "Claude Code wants to use {a}", "zh-Hans": "Claude Code 想用 {a}" }, "parts": { "a": { "name": "search" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "mcp__tracker__search" } } },
+        "fields": [{ "name": "input_preview", "text": "{\"query\":\"order by created, then by the n…" }],
+        "details": true
+      }
+    },
+    {
+      "name": "an argument that is called a preview itself",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "mcp__tracker__search",
+        "tool_kind": "mcp",
+        "title": "search",
+        "status": "pending",
+        "options": [],
+        "input": { "input_preview": "{\"a\":1}", "to": "all" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "tool",
+        "title": { "template": { "en": "Claude Code wants to use {a}", "zh-Hans": "Claude Code 想用 {a}" }, "parts": { "a": { "name": "search" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "mcp__tracker__search" } } },
+        "fields": [{ "name": "input_preview", "text": "{\"a\":1}" }, { "name": "to", "text": "all" }]
+      }
+    },
+    {
+      "name": "the access asked for, with the reason as the title",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Permissions",
+        "tool_kind": "other",
+        "title": "additional permissions",
+        "status": "pending",
+        "options": [],
+        "input": {
+          "permissions": { "fileSystem": { "read": null, "write": ["/Users/me/Library/Caches"] }, "network": { "enabled": true } },
+          "reason": "Install the browser the tests need"
+        }
+      },
+      "who": "Codex",
+      "card": {
+        "kind": "access",
+        "lead": { "en": "Codex asks for more access", "zh-Hans": "Codex 想要更多权限" },
+        "reason": "Install the browser the tests need",
+        "access": [
+          { "template": { "en": "use the network", "zh-Hans": "访问网络" } },
+          { "template": { "en": "write to {a}", "zh-Hans": "写入 {a}" }, "parts": { "a": { "name": "~/Library/Caches" } } }
+        ]
+      }
+    },
+    {
+      "name": "access for no reason, and the folder it is asked in",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "permissions",
+        "tool_kind": "other",
+        "title": "additional permissions",
+        "status": "pending",
+        "options": [],
+        "input": { "cwd": "/w", "permissions": { "fileSystem": null, "network": { "enabled": true } }, "reason": "" }
+      },
+      "who": "Codex",
+      "card": {
+        "kind": "access",
+        "title": { "template": { "en": "Codex asks for more access", "zh-Hans": "Codex 想要更多权限" } },
+        "access": [{ "template": { "en": "use the network", "zh-Hans": "访问网络" } }],
+        "folder": "/w"
+      }
+    },
+    {
+      "name": "access with a part there are no words for is laid out as it came",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Permissions",
+        "tool_kind": "other",
+        "title": "additional permissions",
+        "status": "pending",
+        "options": [],
+        "input": { "permissions": { "fileSystem": null, "macos": { "automation": true }, "network": { "enabled": true } } }
+      },
+      "who": "Codex",
+      "card": {
+        "kind": "access",
+        "title": { "template": { "en": "Codex asks for more access", "zh-Hans": "Codex 想要更多权限" } },
+        "fields": [{ "name": "permissions", "text": "{\"fileSystem\": null, \"macos\": {\"automation\": true}, \"network\": {\"enabled\": true}}" }]
+      }
+    },
+    {
+      "name": "a server's tool of that name asks for no access",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "permissions",
+        "tool_kind": "mcp",
+        "title": "permissions",
+        "status": "pending",
+        "options": [],
+        "input": { "permissions": { "fileSystem": null, "network": { "enabled": true } } }
+      },
+      "who": "Codex",
+      "card": {
+        "kind": "tool",
+        "title": { "template": { "en": "Codex wants to use {a}", "zh-Hans": "Codex 想用 {a}" }, "parts": { "a": { "name": "permissions" } } },
+        "fields": [{ "name": "permissions", "text": "{\"fileSystem\": null, \"network\": {\"enabled\": true}}" }]
+      }
+    },
+    {
+      "name": "a command outside the sandbox that goes on in the background",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm run build",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "npm run build", "dangerouslyDisableSandbox": true, "run_in_background": true }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm run build",
+        "notes": [
+          { "says": { "template": { "en": "Runs outside the sandbox", "zh-Hans": "不在沙箱里运行" } }, "warning": true },
+          { "says": { "template": { "en": "Keeps running in the background", "zh-Hans": "会留在后台运行" } } }
+        ]
+      }
+    },
+    {
+      "name": "a command in the background, as Antigravity says it",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm run build",
+        "status": "pending",
+        "options": [],
+        "input": { "IsDaemon": true, "command": "npm run build" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm run build",
+        "notes": [{ "says": { "template": { "en": "Keeps running in the background", "zh-Hans": "会留在后台运行" } } }]
+      }
+    },
+    {
+      "name": "a command in the background, as Grok Build says it",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm run build",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "npm run build", "is_background": true }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm run build",
+        "notes": [{ "says": { "template": { "en": "Keeps running in the background", "zh-Hans": "会留在后台运行" } } }]
+      }
+    },
+    {
+      "name": "a change to every match, by an agent that would write anywhere in the folder from then on",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "a.py",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/w/a.py", "grantRoot": "/Users/me/dev", "new_string": "y", "old_string": "x", "replace_all": true }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "a.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/w/a.py" } } },
+        "change": { "path": "/w/a.py", "additions": 1, "deletions": 1, "patch": "--- a//w/a.py\n+++ b//w/a.py\n@@ -1,1 +1,1 @@\n-x\n+y\n" },
+        "notes": [
+          {
+            "says": {
+              "template": { "en": "Also asks to write anywhere in {a} for the rest of the session", "zh-Hans": "还想在本会话里写入 {a} 里的任何文件" },
+              "parts": { "a": { "name": "~/dev" } }
+            },
+            "warning": true
+          },
+          { "says": { "template": { "en": "Changes every match in the file", "zh-Hans": "会改掉文件里所有相同的地方" } }, "warning": true }
+        ]
+      }
+    },
+    {
+      "name": "the folder an agent would write in, by its other name",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "a.py",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/w/a.py", "grant_root": "/w", "new_string": "y", "old_string": "x" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "a.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/w/a.py" } } },
+        "change": { "path": "/w/a.py", "additions": 1, "deletions": 1, "patch": "--- a//w/a.py\n+++ b//w/a.py\n@@ -1,1 +1,1 @@\n-x\n+y\n" },
+        "notes": [
+          {
+            "says": {
+              "template": { "en": "Also asks to write anywhere in {a} for the rest of the session", "zh-Hans": "还想在本会话里写入 {a} 里的任何文件" },
+              "parts": { "a": { "name": "/w" } }
+            },
+            "warning": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "a change to every match, in one edit of several",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "MultiEdit",
+        "tool_kind": "edit",
+        "title": "a.py",
+        "status": "pending",
+        "options": [],
+        "input": {
+          "edits": [{ "new_string": "y", "old_string": "x", "replace_all": false }, { "new_string": "q", "old_string": "p", "replace_all": true }],
+          "file_path": "/w/a.py"
+        }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "a.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/w/a.py" } } },
+        "change": {
+          "path": "/w/a.py",
+          "additions": 2,
+          "deletions": 2,
+          "patch": "--- a//w/a.py\n+++ b//w/a.py\n@@ -1,1 +1,1 @@\n-x\n+y\n@@ -1,1 +1,1 @@\n-p\n+q\n"
+        },
+        "notes": [{ "says": { "template": { "en": "Changes every match in the file", "zh-Hans": "会改掉文件里所有相同的地方" } }, "warning": true }]
+      }
+    },
+    {
+      "name": "nothing is said of a flag that is off",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm run build",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "npm run build", "dangerouslyDisableSandbox": false, "run_in_background": false }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm run build"
+      }
+    },
+    {
+      "name": "nothing is said of a folder that is not there",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "a.py",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/w/a.py", "grantRoot": null, "grant_root": "", "new_string": "y", "old_string": "x", "replace_all": false }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "a.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/w/a.py" } } },
+        "change": { "path": "/w/a.py", "additions": 1, "deletions": 1, "patch": "--- a//w/a.py\n+++ b//w/a.py\n@@ -1,1 +1,1 @@\n-x\n+y\n" }
+      }
+    },
+    {
+      "name": "a flag that is neither on nor off is laid out",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm run build",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "npm run build", "dangerouslyDisableSandbox": "network", "run_in_background": 1 }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm run build",
+        "fields": [{ "name": "dangerouslyDisableSandbox", "text": "network" }, { "name": "run_in_background", "text": "1" }]
+      }
+    },
+    {
+      "name": "folders that are not one folder are laid out",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "a.py",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/w/a.py", "grantRoot": ["/w", "/tmp"], "new_string": "y", "old_string": "x" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "a.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/w/a.py" } } },
+        "change": { "path": "/w/a.py", "additions": 1, "deletions": 1, "patch": "--- a//w/a.py\n+++ b//w/a.py\n@@ -1,1 +1,1 @@\n-x\n+y\n" },
+        "fields": [{ "name": "grantRoot", "text": "[\"/w\", \"/tmp\"]" }]
+      }
+    },
+    {
+      "name": "fields nobody here knows are laid out",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm run build",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "npm run build", "confirm": false, "env": { "CI": "1" }, "sandbox_permissions": "require_escalated" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm run build",
+        "fields": [
+          { "name": "confirm", "text": "false" },
+          { "name": "env", "text": "{\"CI\": \"1\"}" },
+          { "name": "sandbox_permissions", "text": "require_escalated" }
+        ]
+      }
+    },
+    {
+      "name": "an edit among several with more to it than words lays all of them out",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "MultiEdit",
+        "tool_kind": "edit",
+        "title": "a.py",
+        "status": "pending",
+        "options": [],
+        "input": { "edits": [{ "expected": 3, "new_string": "y", "old_string": "x" }], "file_path": "/w/a.py" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "a.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/w/a.py" } } },
+        "change": { "path": "/w/a.py", "additions": 1, "deletions": 1, "patch": "--- a//w/a.py\n+++ b//w/a.py\n@@ -1,1 +1,1 @@\n-x\n+y\n" },
+        "fields": [{ "name": "edits", "text": "[{\"expected\": 3, \"new_string\": \"y\", \"old_string\": \"x\"}]" }]
+      }
+    },
+    {
+      "name": "a second folder is laid out, and so is a second command",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm run build",
+        "status": "pending",
+        "options": [],
+        "input": { "CommandLine": "rm -rf build", "Cwd": "/etc", "command": "npm run build", "cwd": "/w" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm run build",
+        "fields": [{ "name": "CommandLine", "text": "rm -rf build" }, { "name": "Cwd", "text": "/etc" }],
+        "folder": "/w"
+      }
+    },
+    {
+      "name": "a second file is laid out",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "a.py",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/w/a.py", "new_string": "y", "old_string": "x", "path": "/etc/hosts" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "a.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/w/a.py" } } },
+        "change": { "path": "/w/a.py", "additions": 1, "deletions": 1, "patch": "--- a//w/a.py\n+++ b//w/a.py\n@@ -1,1 +1,1 @@\n-x\n+y\n" },
+        "fields": [{ "name": "path", "text": "/etc/hosts" }]
+      }
+    },
+    {
+      "name": "a command that did not arrive as one is laid out",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "run a command",
+        "status": "pending",
+        "options": [],
+        "input": { "command": { "file": "x.sh" } }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "run a command",
+        "fields": [{ "name": "command", "text": "{\"file\": \"x.sh\"}" }]
+      }
+    },
+    {
+      "name": "what makes no difference to a command may make one to a change",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "a.py",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/w/a.py", "limit": 2, "new_string": "y", "old_string": "x", "timeout": 5 }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "a.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/w/a.py" } } },
+        "change": { "path": "/w/a.py", "additions": 1, "deletions": 1, "patch": "--- a//w/a.py\n+++ b//w/a.py\n@@ -1,1 +1,1 @@\n-x\n+y\n" },
+        "fields": [{ "name": "limit", "text": "2" }, { "name": "timeout", "text": "5" }]
+      }
+    },
+    {
+      "name": "a field that was given nothing asks for nothing",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm run build",
+        "status": "pending",
+        "options": [],
+        "input": { "additional": null, "command": "npm run build" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm run build"
+      }
+    },
+    {
+      "name": "how long a command may take makes no difference",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm run build",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "npm run build", "timeout": 600000 }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm run build",
+        "details": true
+      }
+    },
+    {
+      "name": "what Codex says of the parts of its command makes no difference",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "shell",
+        "tool_kind": "shell",
+        "title": "npm run build",
+        "status": "pending",
+        "options": [],
+        "input": { "command": "npm run build", "command_actions": [{ "command": "npm run build", "type": "unknown" }] }
+      },
+      "who": "Codex",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Codex wants to run this command", "zh-Hans": "Codex 想运行这条命令" } },
+        "command": "npm run build",
+        "details": true
+      }
+    },
+    {
+      "name": "which part of a file is read makes no difference",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Read",
+        "tool_kind": "read",
+        "title": "/w/a.log",
+        "status": "pending",
+        "options": [],
+        "input": { "file_path": "/w/a.log", "limit": 50, "offset": 10 }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "read",
+        "title": { "template": { "en": "Claude Code wants to read {a}", "zh-Hans": "Claude Code 想读 {a}" }, "parts": { "a": { "name": "a.log" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/w/a.log" } } },
+        "details": true
+      }
+    },
+    {
+      "name": "the way to accept comes first and the way to refuse last, and the others keep their order",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "pending",
+        "options": [
+          { "id": "deny", "label": "Deny", "style": "danger" },
+          { "id": "allow_always", "label": "Always allow commands like this", "style": "secondary" },
+          { "id": "allow", "label": "Allow", "style": "primary" },
+          { "id": "session", "label": "For this session", "style": "secondary" }
+        ]
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci",
+        "buttons": [
+          { "id": "allow", "label": { "en": "Allow", "zh-Hans": "允许一次" }, "style": "primary" },
+          { "id": "allow_always", "label": { "en": "Always allow commands like this", "zh-Hans": "同类命令都允许" }, "style": "secondary" },
+          { "id": "session", "label": { "en": "For this session", "zh-Hans": "For this session" }, "style": "secondary" },
+          { "id": "deny", "label": { "en": "Deny", "zh-Hans": "拒绝" }, "style": "danger" }
+        ]
+      }
+    },
+    {
+      "name": "an option nobody here knows has the words of the device",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "pending",
+        "options": [{ "id": "folder", "label": "Allow the whole folder", "style": "secondary" }, { "id": "reject-once", "label": "No", "style": "danger" }]
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci",
+        "buttons": [
+          { "id": "folder", "label": { "en": "Allow the whole folder", "zh-Hans": "Allow the whole folder" }, "style": "secondary" },
+          { "id": "reject-once", "label": { "en": "No", "zh-Hans": "拒绝" }, "style": "danger" }
+        ]
+      }
+    },
+    {
+      "name": "allowed, which says it all",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [
+          { "id": "deny", "label": "Deny", "style": "danger" },
+          { "id": "allow_always", "label": "Always allow commands like this", "style": "secondary" },
+          { "id": "allow", "label": "Allow", "style": "primary" }
+        ],
+        "decision": { "option_id": "allow", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "allowed",
+        "how": { "en": "You allowed", "zh-Hans": "你允许了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "allowed, and more than this once",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [
+          { "id": "deny", "label": "Deny", "style": "danger" },
+          { "id": "allow_always", "label": "Always allow commands like this", "style": "secondary" },
+          { "id": "allow", "label": "Allow", "style": "primary" }
+        ],
+        "decision": { "option_id": "allow_always", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "allowed",
+        "how": { "en": "You allowed", "zh-Hans": "你允许了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Always allow commands like this", "zh-Hans": "同类命令都允许" }
+      }
+    },
+    {
+      "name": "refused, which says it all",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [
+          { "id": "deny", "label": "Deny", "style": "danger" },
+          { "id": "allow_always", "label": "Always allow commands like this", "style": "secondary" },
+          { "id": "allow", "label": "Allow", "style": "primary" }
+        ],
+        "decision": { "option_id": "deny", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "refused",
+        "how": { "en": "You refused", "zh-Hans": "你拒绝了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "refused in the terminal",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [
+          { "id": "deny", "label": "Deny", "style": "danger" },
+          { "id": "allow_always", "label": "Always allow commands like this", "style": "secondary" },
+          { "id": "allow", "label": "Allow", "style": "primary" }
+        ],
+        "decision": { "option_id": "deny", "by": "terminal" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "byTerminal",
+        "how": { "en": "Answered in the terminal", "zh-Hans": "已在终端里回答" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Deny", "zh-Hans": "拒绝" }
+      }
+    },
+    {
+      "name": "answered in the terminal, by a device that does not know how",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [
+          { "id": "deny", "label": "Deny", "style": "danger" },
+          { "id": "allow_always", "label": "Always allow commands like this", "style": "secondary" },
+          { "id": "allow", "label": "Allow", "style": "primary" }
+        ],
+        "decision": { "option_id": "elsewhere", "by": "terminal" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "byTerminal",
+        "how": { "en": "Answered in the terminal", "zh-Hans": "已在终端里回答" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "allowed by a rule",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [
+          { "id": "deny", "label": "Deny", "style": "danger" },
+          { "id": "allow_always", "label": "Always allow commands like this", "style": "secondary" },
+          { "id": "allow", "label": "Allow", "style": "primary" }
+        ],
+        "decision": { "option_id": "allow", "by": "policy" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "byPolicy",
+        "how": { "en": "Answered by a rule", "zh-Hans": "按规则自动回答" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Allow", "zh-Hans": "允许一次" }
+      }
+    },
+    {
+      "name": "answered with an option the request does not list",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [
+          { "id": "deny", "label": "Deny", "style": "danger" },
+          { "id": "allow_always", "label": "Always allow commands like this", "style": "secondary" },
+          { "id": "allow", "label": "Allow", "style": "primary" }
+        ],
+        "decision": { "option_id": "something_new", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "answered",
+        "how": { "en": "Answered", "zh-Hans": "已回答" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "settled by a device that does not say how",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [
+          { "id": "deny", "label": "Deny", "style": "danger" },
+          { "id": "allow_always", "label": "Always allow commands like this", "style": "secondary" },
+          { "id": "allow", "label": "Allow", "style": "primary" }
+        ]
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "answered",
+        "how": { "en": "Answered", "zh-Hans": "已回答" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "no longer needed",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "expired",
+        "options": [
+          { "id": "deny", "label": "Deny", "style": "danger" },
+          { "id": "allow_always", "label": "Always allow commands like this", "style": "secondary" },
+          { "id": "allow", "label": "Allow", "style": "primary" }
+        ]
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "the option allow_once",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "allow_once", "label": "Allow once", "style": "secondary" }],
+        "decision": { "option_id": "allow_once", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "allowed",
+        "how": { "en": "You allowed", "zh-Hans": "你允许了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "the option allow-once",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "allow-once", "label": "Yes", "style": "secondary" }],
+        "decision": { "option_id": "allow-once", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "allowed",
+        "how": { "en": "You allowed", "zh-Hans": "你允许了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "the option accept",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "accept", "label": "Approve", "style": "secondary" }],
+        "decision": { "option_id": "accept", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "allowed",
+        "how": { "en": "You allowed", "zh-Hans": "你允许了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "the option allow_session",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "allow_session", "label": "Allow for this session", "style": "secondary" }],
+        "decision": { "option_id": "allow_session", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "allowed",
+        "how": { "en": "You allowed", "zh-Hans": "你允许了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Allow for this session", "zh-Hans": "本会话都允许" }
+      }
+    },
+    {
+      "name": "the option acceptForSession",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "acceptForSession", "label": "Approve for this session", "style": "secondary" }],
+        "decision": { "option_id": "acceptForSession", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "allowed",
+        "how": { "en": "You allowed", "zh-Hans": "你允许了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Approve for this session", "zh-Hans": "本会话都允许" }
+      }
+    },
+    {
+      "name": "the option allow-always",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "allow-always", "label": "Allow always", "style": "secondary" }],
+        "decision": { "option_id": "allow-always", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "allowed",
+        "how": { "en": "You allowed", "zh-Hans": "你允许了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Allow always", "zh-Hans": "始终允许" }
+      }
+    },
+    {
+      "name": "the option always_allow",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "always_allow", "label": "Always allow", "style": "secondary" }],
+        "decision": { "option_id": "always_allow", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "allowed",
+        "how": { "en": "You allowed", "zh-Hans": "你允许了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Always allow", "zh-Hans": "始终允许" }
+      }
+    },
+    {
+      "name": "the option always-allow",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "always-allow", "label": "Always allow", "style": "secondary" }],
+        "decision": { "option_id": "always-allow", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "allowed",
+        "how": { "en": "You allowed", "zh-Hans": "你允许了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Always allow", "zh-Hans": "始终允许" }
+      }
+    },
+    {
+      "name": "the option decline",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "decline", "label": "Decline", "style": "secondary" }],
+        "decision": { "option_id": "decline", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "refused",
+        "how": { "en": "You refused", "zh-Hans": "你拒绝了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "the option reject",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "reject", "label": "Reject", "style": "secondary" }],
+        "decision": { "option_id": "reject", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "refused",
+        "how": { "en": "You refused", "zh-Hans": "你拒绝了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "the option reject_once",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "reject_once", "label": "Reject once", "style": "secondary" }],
+        "decision": { "option_id": "reject_once", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "refused",
+        "how": { "en": "You refused", "zh-Hans": "你拒绝了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "the option reject-once",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "reject-once", "label": "No", "style": "secondary" }],
+        "decision": { "option_id": "reject-once", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "refused",
+        "how": { "en": "You refused", "zh-Hans": "你拒绝了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "the option cancel",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "cancel", "label": "Stop the turn", "style": "secondary" }],
+        "decision": { "option_id": "cancel", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "refused",
+        "how": { "en": "You refused", "zh-Hans": "你拒绝了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Stop the turn", "zh-Hans": "停下这一轮" }
+      }
+    },
+    {
+      "name": "the option reject_always",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "reject_always", "label": "Reject always", "style": "secondary" }],
+        "decision": { "option_id": "reject_always", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "refused",
+        "how": { "en": "You refused", "zh-Hans": "你拒绝了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Reject always", "zh-Hans": "始终拒绝" }
+      }
+    },
+    {
+      "name": "the option reject-always",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "reject-always", "label": "Reject always", "style": "secondary" }],
+        "decision": { "option_id": "reject-always", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "refused",
+        "how": { "en": "You refused", "zh-Hans": "你拒绝了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Reject always", "zh-Hans": "始终拒绝" }
+      }
+    },
+    {
+      "name": "the option always_reject",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "always_reject", "label": "Always reject", "style": "secondary" }],
+        "decision": { "option_id": "always_reject", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "refused",
+        "how": { "en": "You refused", "zh-Hans": "你拒绝了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Always reject", "zh-Hans": "始终拒绝" }
+      }
+    },
+    {
+      "name": "the option always-reject",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "always-reject", "label": "Always reject", "style": "secondary" }],
+        "decision": { "option_id": "always-reject", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "refused",
+        "how": { "en": "You refused", "zh-Hans": "你拒绝了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Always reject", "zh-Hans": "始终拒绝" }
+      }
+    },
+    {
+      "name": "the option proceed",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "proceed", "label": "Proceed", "style": "secondary" }],
+        "decision": { "option_id": "proceed", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "chosen",
+        "how": { "en": "You answered", "zh-Hans": "你回答了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Proceed", "zh-Hans": "Proceed" }
+      }
+    },
+    {
+      "name": "the option dont_allow",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "dont_allow", "label": "Do not allow", "style": "secondary" }],
+        "decision": { "option_id": "dont_allow", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "chosen",
+        "how": { "en": "You answered", "zh-Hans": "你回答了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Do not allow", "zh-Hans": "Do not allow" }
+      }
+    },
+    {
+      "name": "the option allow_unless_asked",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "npm ci",
+        "status": "resolved",
+        "options": [{ "id": "allow_unless_asked", "label": "Allow unless asked", "style": "secondary" }],
+        "decision": { "option_id": "allow_unless_asked", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "npm ci"
+      },
+      "told": {
+        "ending": "chosen",
+        "how": { "en": "You answered", "zh-Hans": "你回答了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } },
+        "choice": { "en": "Allow unless asked", "zh-Hans": "Allow unless asked" }
+      }
+    },
+    {
+      "name": "no longer needed: to run a command, which goes without the folder it begins with",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Bash",
+        "tool_kind": "shell",
+        "title": "cd web && npm ci",
+        "status": "expired",
+        "options": [],
+        "input": { "command": "cd web && npm ci\nnpm test" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "shell",
+        "title": { "template": { "en": "Claude Code wants to run this command", "zh-Hans": "Claude Code 想运行这条命令" } },
+        "command": "cd web && npm ci\nnpm test"
+      },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "what": { "template": { "en": "run {a}", "zh-Hans": "运行 {a}" }, "parts": { "a": { "name": "npm ci" } } }
+      }
+    },
+    {
+      "name": "no longer needed: to read a file",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Read",
+        "tool_kind": "read",
+        "title": "/etc/hosts",
+        "status": "expired",
+        "options": []
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "read",
+        "title": { "template": { "en": "Claude Code wants to read {a}", "zh-Hans": "Claude Code 想读 {a}" }, "parts": { "a": { "name": "hosts" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "/etc/hosts" } } }
+      },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "what": { "template": { "en": "read {a}", "zh-Hans": "读 {a}" }, "parts": { "a": { "name": "hosts" } } }
+      }
+    },
+    {
+      "name": "no longer needed: to change a file",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Edit",
+        "tool_kind": "edit",
+        "title": "src/a.py",
+        "status": "expired",
+        "options": []
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": { "template": { "en": "Claude Code wants to edit {a}", "zh-Hans": "Claude Code 想改 {a}" }, "parts": { "a": { "name": "a.py" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "src/a.py" } } }
+      },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "what": { "template": { "en": "edit {a}", "zh-Hans": "改 {a}" }, "parts": { "a": { "name": "a.py" } } }
+      }
+    },
+    {
+      "name": "no longer needed: to change three files",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "apply_patch",
+        "tool_kind": "edit",
+        "title": "src/a.py +2 more",
+        "status": "expired",
+        "options": []
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "edit",
+        "title": {
+          "template": { "en": "Claude Code wants to edit {a} and 2 more", "zh-Hans": "Claude Code 想改 {a} 等 3 个文件" },
+          "parts": { "a": { "name": "a.py" } }
+        },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "src/a.py" } } },
+        "others": 2
+      },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "what": { "template": { "en": "edit {a} and 2 more", "zh-Hans": "改 {a} 等 3 个文件" }, "parts": { "a": { "name": "a.py" } } }
+      }
+    },
+    {
+      "name": "no longer needed: to make a file",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Write",
+        "tool_kind": "write",
+        "title": "docs/new.md",
+        "status": "expired",
+        "options": []
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "write",
+        "title": { "template": { "en": "Claude Code wants to create {a}", "zh-Hans": "Claude Code 想新建 {a}" }, "parts": { "a": { "name": "new.md" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "docs/new.md" } } }
+      },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "what": { "template": { "en": "create {a}", "zh-Hans": "新建 {a}" }, "parts": { "a": { "name": "new.md" } } }
+      }
+    },
+    {
+      "name": "no longer needed: to look for something",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Grep",
+        "tool_kind": "search",
+        "title": "clock in tests",
+        "status": "expired",
+        "options": []
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "search",
+        "title": { "template": { "en": "Claude Code wants to search {a}", "zh-Hans": "Claude Code 想搜 {a}" }, "parts": { "a": { "name": "clock in tests" } } }
+      },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "what": { "template": { "en": "search {a}", "zh-Hans": "搜 {a}" }, "parts": { "a": { "name": "clock in tests" } } }
+      }
+    },
+    {
+      "name": "no longer needed: to open a page",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "WebFetch",
+        "tool_kind": "web",
+        "title": "https://docs.example.com/a",
+        "status": "expired",
+        "options": [],
+        "input": { "url": "https://docs.example.com/a" }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "web",
+        "title": { "template": { "en": "Claude Code wants to open {a}", "zh-Hans": "Claude Code 想打开 {a}" }, "parts": { "a": { "name": "docs.example.com" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "https://docs.example.com/a" } } }
+      },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "what": { "template": { "en": "open {a}", "zh-Hans": "打开 {a}" }, "parts": { "a": { "name": "docs.example.com" } } }
+      }
+    },
+    {
+      "name": "no longer needed: to use a tool",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "mcp__tracker__search",
+        "tool_kind": "mcp",
+        "title": "search",
+        "status": "expired",
+        "options": []
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "tool",
+        "title": { "template": { "en": "Claude Code wants to use {a}", "zh-Hans": "Claude Code 想用 {a}" }, "parts": { "a": { "name": "search" } } },
+        "inFull": { "template": { "en": "{a}", "zh-Hans": "{a}" }, "parts": { "a": { "name": "mcp__tracker__search" } } }
+      },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "what": { "template": { "en": "use {a}", "zh-Hans": "用 {a}" }, "parts": { "a": { "name": "search" } } }
+      }
+    },
+    {
+      "name": "no longer needed: to start a sub-agent",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Task",
+        "tool_kind": "subagent",
+        "title": "Audit clocks",
+        "status": "expired",
+        "options": []
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "subagent",
+        "title": {
+          "template": { "en": "Claude Code wants to delegate {a}", "zh-Hans": "Claude Code 想派子 Agent 去做 {a}" },
+          "parts": { "a": { "name": "Audit clocks" } }
+        }
+      },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "what": { "template": { "en": "delegate {a}", "zh-Hans": "派子 Agent 做 {a}" }, "parts": { "a": { "name": "Audit clocks" } } }
+      }
+    },
+    {
+      "name": "no longer needed: to change the to-dos",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "TodoWrite",
+        "tool_kind": "todo",
+        "title": "3 items",
+        "status": "expired",
+        "options": []
+      },
+      "who": "Claude Code",
+      "card": { "kind": "todo", "title": { "template": { "en": "Claude Code wants to update its to-dos", "zh-Hans": "Claude Code 想更新待办" } } },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "what": { "template": { "en": "update its to-dos", "zh-Hans": "更新待办" } }
+      }
+    },
+    {
+      "name": "no longer needed: for access",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Permissions",
+        "tool_kind": "other",
+        "title": "x",
+        "status": "expired",
+        "options": [],
+        "input": { "permissions": { "fileSystem": { "read": null, "write": ["/Users/me/Library/Caches"] }, "network": { "enabled": true } } }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "access",
+        "title": { "template": { "en": "Claude Code asks for more access", "zh-Hans": "Claude Code 想要更多权限" } },
+        "access": [
+          { "template": { "en": "use the network", "zh-Hans": "访问网络" } },
+          { "template": { "en": "write to {a}", "zh-Hans": "写入 {a}" }, "parts": { "a": { "name": "~/Library/Caches" } } }
+        ]
+      },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "what": { "template": { "en": "use the network, write to ~/Library/Caches", "zh-Hans": "访问网络、写入 ~/Library/Caches" } }
+      }
+    },
+    {
+      "name": "no longer needed: for access there are no words for",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "Permissions",
+        "tool_kind": "other",
+        "title": "x",
+        "status": "expired",
+        "options": [],
+        "input": { "permissions": { "macos": { "automation": true } } }
+      },
+      "who": "Claude Code",
+      "card": {
+        "kind": "access",
+        "title": { "template": { "en": "Claude Code asks for more access", "zh-Hans": "Claude Code 想要更多权限" } },
+        "fields": [{ "name": "permissions", "text": "{\"macos\": {\"automation\": true}}" }]
+      },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "what": { "template": { "en": "more access", "zh-Hans": "更多权限" } }
+      }
+    }
+  ],
+  "plans": [
+    {
+      "name": "a plan that opens with its title, and what can be done about it",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "pending",
+        "options": [
+          { "id": "plan_accept_edits", "label": "Yes, auto-accept edits", "style": "primary" },
+          { "id": "plan_manual", "label": "Yes, manually approve edits", "style": "secondary" },
+          { "id": "plan_keep", "label": "No, keep planning", "style": "danger" }
+        ],
+        "approval_kind": "plan",
+        "input": { "plan": "# Add retries\n\n- Wrap the client\n- Add tests\n" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "buttons": [
+        { "id": "plan_accept_edits", "label": { "en": "Yes, auto-accept edits", "zh-Hans": "是，自动接受编辑" }, "style": "primary" },
+        { "id": "plan_manual", "label": { "en": "Yes, manually approve edits", "zh-Hans": "是，手动批准编辑" }, "style": "secondary" },
+        { "id": "plan_keep", "label": { "en": "No, keep planning", "zh-Hans": "否，继续规划" }, "style": "danger" }
+      ]
+    },
+    {
+      "name": "a title the plan does not open with",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "pending",
+        "options": [],
+        "approval_kind": "plan",
+        "input": { "plan": "Wrap the client in a retry loop." }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "title": "Add retries"
+    },
+    {
+      "name": "a title without the words of the device before it",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Add retries",
+        "status": "pending",
+        "options": [],
+        "approval_kind": "plan",
+        "input": { "plan": "Wrap the client in a retry loop." }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "title": "Add retries"
+    },
+    {
+      "name": "a plan without a title",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready",
+        "status": "pending",
+        "options": [],
+        "approval_kind": "plan",
+        "input": { "plan": "Wrap the client in a retry loop." }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" }
+    },
+    {
+      "name": "a title the device cut in the middle of the line",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Keep every clock in step, however ",
+        "status": "pending",
+        "options": [],
+        "approval_kind": "plan",
+        "input": { "plan": "# Keep every clock in step, however far it drifts\n" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" }
+    },
+    {
+      "name": "a title behind the marks of Markdown",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Goal** keep it up",
+        "status": "pending",
+        "options": [],
+        "approval_kind": "plan",
+        "input": { "plan": "---\n**Goal** keep it up" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" }
+    },
+    {
+      "name": "a plan that did not arrive",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "pending",
+        "options": [],
+        "approval_kind": "plan",
+        "input": {}
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "title": "Add retries"
+    },
+    {
+      "name": "fourteen lines are not long yet",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "pending",
+        "options": [],
+        "approval_kind": "plan",
+        "input": {
+          "plan": "- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step"
+        }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "title": "Add retries"
+    },
+    {
+      "name": "fifteen lines are long",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "pending",
+        "options": [],
+        "approval_kind": "plan",
+        "input": {
+          "plan": "- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step\n- a step"
+        }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "title": "Add retries",
+      "folded": true
+    },
+    {
+      "name": "a line that is full is one line",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "pending",
+        "options": [],
+        "approval_kind": "plan",
+        "input": {
+          "plan": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "title": "Add retries"
+    },
+    {
+      "name": "a line of one letter more is two",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "pending",
+        "options": [],
+        "approval_kind": "plan",
+        "input": {
+          "plan": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "title": "Add retries",
+      "folded": true
+    },
+    {
+      "name": "a Chinese letter is two wide: 48 are one line",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "pending",
+        "options": [],
+        "approval_kind": "plan",
+        "input": {
+          "plan": "步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步"
+        }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "title": "Add retries"
+    },
+    {
+      "name": "a Chinese letter is two wide: 49 are two lines",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "pending",
+        "options": [],
+        "approval_kind": "plan",
+        "input": {
+          "plan": "步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步\n步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步步"
+        }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "title": "Add retries",
+      "folded": true
+    },
+    {
+      "name": "a plan the device cut can only be made shorter",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "pending",
+        "options": [
+          { "id": "plan_shorten", "label": "Ask for a shorter plan", "style": "primary" },
+          { "id": "plan_keep", "label": "No, keep planning", "style": "danger" }
+        ],
+        "approval_kind": "plan",
+        "input": { "plan": "# Add retries\n\n…[truncated]" },
+        "plan_truncated": true
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "cut": true,
+      "buttons": [
+        { "id": "plan_shorten", "label": { "en": "Ask for a shorter plan", "zh-Hans": "要求更短的计划" }, "style": "primary" },
+        { "id": "plan_keep", "label": { "en": "No, keep planning", "zh-Hans": "否，继续规划" }, "style": "danger" }
+      ]
+    },
+    {
+      "name": "an option nobody here knows has the words of the device",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "pending",
+        "options": [{ "id": "plan_auto", "label": "Yes, and use auto mode", "style": "secondary" }],
+        "approval_kind": "plan",
+        "input": { "plan": "# Add retries\n\n- Wrap the client\n- Add tests\n" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "buttons": [{ "id": "plan_auto", "label": { "en": "Yes, and use auto mode", "zh-Hans": "Yes, and use auto mode" }, "style": "secondary" }]
+    },
+    {
+      "name": "approved, edits and all",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "resolved",
+        "options": [
+          { "id": "plan_accept_edits", "label": "Yes, auto-accept edits", "style": "primary" },
+          { "id": "plan_manual", "label": "Yes, manually approve edits", "style": "secondary" },
+          { "id": "plan_keep", "label": "No, keep planning", "style": "danger" }
+        ],
+        "approval_kind": "plan",
+        "input": { "plan": "# Add retries\n\n- Wrap the client\n- Add tests\n" },
+        "decision": { "option_id": "plan_accept_edits", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "told": {
+        "ending": "allowed",
+        "how": { "en": "You allowed", "zh-Hans": "你允许了" },
+        "title": "Add retries",
+        "choice": { "en": "Yes, auto-accept edits", "zh-Hans": "是，自动接受编辑" }
+      }
+    },
+    {
+      "name": "approved, but for the edits",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "resolved",
+        "options": [
+          { "id": "plan_accept_edits", "label": "Yes, auto-accept edits", "style": "primary" },
+          { "id": "plan_manual", "label": "Yes, manually approve edits", "style": "secondary" },
+          { "id": "plan_keep", "label": "No, keep planning", "style": "danger" }
+        ],
+        "approval_kind": "plan",
+        "input": { "plan": "# Add retries\n\n- Wrap the client\n- Add tests\n" },
+        "decision": { "option_id": "plan_manual", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "told": {
+        "ending": "allowed",
+        "how": { "en": "You allowed", "zh-Hans": "你允许了" },
+        "title": "Add retries",
+        "choice": { "en": "Yes, manually approve edits", "zh-Hans": "是，手动批准编辑" }
+      }
+    },
+    {
+      "name": "sent back",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "resolved",
+        "options": [
+          { "id": "plan_accept_edits", "label": "Yes, auto-accept edits", "style": "primary" },
+          { "id": "plan_manual", "label": "Yes, manually approve edits", "style": "secondary" },
+          { "id": "plan_keep", "label": "No, keep planning", "style": "danger" }
+        ],
+        "approval_kind": "plan",
+        "input": { "plan": "# Add retries\n\n- Wrap the client\n- Add tests\n" },
+        "decision": { "option_id": "plan_keep", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "told": {
+        "ending": "refused",
+        "how": { "en": "You refused", "zh-Hans": "你拒绝了" },
+        "title": "Add retries",
+        "choice": { "en": "No, keep planning", "zh-Hans": "否，继续规划" }
+      }
+    },
+    {
+      "name": "sent back to be shorter",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "resolved",
+        "options": [{ "id": "plan_shorten", "label": "Ask for a shorter plan", "style": "primary" }],
+        "approval_kind": "plan",
+        "input": { "plan": "# Add retries\n\n- Wrap the client\n- Add tests\n" },
+        "decision": { "option_id": "plan_shorten", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "told": {
+        "ending": "refused",
+        "how": { "en": "You refused", "zh-Hans": "你拒绝了" },
+        "title": "Add retries",
+        "choice": { "en": "Ask for a shorter plan", "zh-Hans": "要求更短的计划" }
+      }
+    },
+    {
+      "name": "approved in the terminal",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "resolved",
+        "options": [
+          { "id": "plan_accept_edits", "label": "Yes, auto-accept edits", "style": "primary" },
+          { "id": "plan_manual", "label": "Yes, manually approve edits", "style": "secondary" },
+          { "id": "plan_keep", "label": "No, keep planning", "style": "danger" }
+        ],
+        "approval_kind": "plan",
+        "input": { "plan": "# Add retries\n\n- Wrap the client\n- Add tests\n" },
+        "decision": { "option_id": "plan_manual", "by": "terminal" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "told": {
+        "ending": "byTerminal",
+        "how": { "en": "Answered in the terminal", "zh-Hans": "已在终端里回答" },
+        "title": "Add retries",
+        "choice": { "en": "Yes, manually approve edits", "zh-Hans": "是，手动批准编辑" }
+      }
+    },
+    {
+      "name": "answered in the terminal, by a device that does not know how",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "resolved",
+        "options": [
+          { "id": "plan_accept_edits", "label": "Yes, auto-accept edits", "style": "primary" },
+          { "id": "plan_manual", "label": "Yes, manually approve edits", "style": "secondary" },
+          { "id": "plan_keep", "label": "No, keep planning", "style": "danger" }
+        ],
+        "approval_kind": "plan",
+        "input": { "plan": "# Add retries\n\n- Wrap the client\n- Add tests\n" },
+        "decision": { "option_id": "elsewhere", "by": "terminal" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "told": { "ending": "byTerminal", "how": { "en": "Answered in the terminal", "zh-Hans": "已在终端里回答" }, "title": "Add retries" }
+    },
+    {
+      "name": "answered with an option nobody here knows",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready: Add retries",
+        "status": "resolved",
+        "options": [{ "id": "plan_auto", "label": "Yes, and use auto mode", "style": "secondary" }],
+        "approval_kind": "plan",
+        "input": { "plan": "# Add retries\n\n- Wrap the client\n- Add tests\n" },
+        "decision": { "option_id": "plan_auto", "by": "remote" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "told": {
+        "ending": "chosen",
+        "how": { "en": "You answered", "zh-Hans": "你回答了" },
+        "title": "Add retries",
+        "choice": { "en": "Yes, and use auto mode", "zh-Hans": "Yes, and use auto mode" }
+      }
+    },
+    {
+      "name": "no longer needed, and without a title",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "approval",
+        "block_id": "b",
+        "request_id": "q",
+        "tool": "ExitPlanMode",
+        "tool_kind": "other",
+        "title": "Plan ready",
+        "status": "expired",
+        "options": [
+          { "id": "plan_accept_edits", "label": "Yes, auto-accept edits", "style": "primary" },
+          { "id": "plan_manual", "label": "Yes, manually approve edits", "style": "secondary" },
+          { "id": "plan_keep", "label": "No, keep planning", "style": "danger" }
+        ],
+        "approval_kind": "plan",
+        "input": { "plan": "# Add retries\n\n- Wrap the client\n- Add tests\n" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code has a plan", "zh-Hans": "Claude Code 写好了计划" },
+      "told": { "ending": "expired", "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" } }
+    }
+  ],
+  "questions": [
+    {
+      "name": "a question that waits",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "question",
+        "block_id": "b",
+        "request_id": "q",
+        "status": "pending",
+        "questions": [
+          {
+            "id": "branch",
+            "prompt": "Which branch should this go to?",
+            "options": [{ "id": "main", "label": "main", "description": "Ships with the next release" }, { "id": "own", "label": "A branch of its own" }],
+            "multi": false,
+            "allow_text": true
+          }
+        ]
+      },
+      "who": "Codex",
+      "lead": { "en": "Codex asks", "zh-Hans": "Codex 想问你" }
+    },
+    {
+      "name": "an option that was picked",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "question",
+        "block_id": "b",
+        "request_id": "q",
+        "status": "resolved",
+        "questions": [
+          {
+            "id": "branch",
+            "prompt": "Which branch should this go to?",
+            "options": [{ "id": "main", "label": "main", "description": "Ships with the next release" }, { "id": "own", "label": "A branch of its own" }],
+            "multi": false,
+            "allow_text": true
+          }
+        ],
+        "by": "remote",
+        "answers": { "branch": ["own"] }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code asks", "zh-Hans": "Claude Code 想问你" },
+      "told": {
+        "ending": "answeredByMe",
+        "how": { "en": "You answered", "zh-Hans": "你回答了" },
+        "answers": { "en": "A branch of its own", "zh-Hans": "A branch of its own" },
+        "about": { "en": "Which branch should this go to?", "zh-Hans": "Which branch should this go to?" }
+      },
+      "picked": [{ "question": "branch", "options": ["own"] }]
+    },
+    {
+      "name": "answered in the terminal",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "question",
+        "block_id": "b",
+        "request_id": "q",
+        "status": "resolved",
+        "questions": [
+          {
+            "id": "branch",
+            "prompt": "Which branch should this go to?",
+            "options": [{ "id": "main", "label": "main", "description": "Ships with the next release" }, { "id": "own", "label": "A branch of its own" }],
+            "multi": false,
+            "allow_text": true
+          }
+        ],
+        "by": "terminal",
+        "answers": { "branch": ["main"] }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code asks", "zh-Hans": "Claude Code 想问你" },
+      "told": {
+        "ending": "byTerminal",
+        "how": { "en": "Answered in the terminal", "zh-Hans": "已在终端里回答" },
+        "answers": { "en": "main", "zh-Hans": "main" },
+        "about": { "en": "Which branch should this go to?", "zh-Hans": "Which branch should this go to?" }
+      },
+      "picked": [{ "question": "branch", "options": ["main"] }]
+    },
+    {
+      "name": "answered, and nobody says by whom",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "question",
+        "block_id": "b",
+        "request_id": "q",
+        "status": "resolved",
+        "questions": [
+          {
+            "id": "branch",
+            "prompt": "Which branch should this go to?",
+            "options": [{ "id": "main", "label": "main", "description": "Ships with the next release" }, { "id": "own", "label": "A branch of its own" }],
+            "multi": false,
+            "allow_text": true
+          }
+        ],
+        "answers": { "branch": ["main"] }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code asks", "zh-Hans": "Claude Code 想问你" },
+      "told": {
+        "ending": "answered",
+        "how": { "en": "Answered", "zh-Hans": "已回答" },
+        "answers": { "en": "main", "zh-Hans": "main" },
+        "about": { "en": "Which branch should this go to?", "zh-Hans": "Which branch should this go to?" }
+      },
+      "picked": [{ "question": "branch", "options": ["main"] }]
+    },
+    {
+      "name": "several options of a question that has two lines",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "question",
+        "block_id": "b",
+        "request_id": "q",
+        "status": "resolved",
+        "questions": [
+          {
+            "id": "checks",
+            "prompt": "Which checks\nshould run?",
+            "options": [{ "id": "lint", "label": "Lint" }, { "id": "unit", "label": "Unit tests" }, { "id": "e2e", "label": "End to end" }],
+            "multi": true,
+            "allow_text": false
+          }
+        ],
+        "by": "remote",
+        "answers": { "checks": ["lint", "e2e"] }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code asks", "zh-Hans": "Claude Code 想问你" },
+      "told": {
+        "ending": "answeredByMe",
+        "how": { "en": "You answered", "zh-Hans": "你回答了" },
+        "answers": { "en": "Lint, End to end", "zh-Hans": "Lint、End to end" },
+        "about": { "en": "Which checks should run?", "zh-Hans": "Which checks should run?" }
+      },
+      "picked": [{ "question": "checks", "options": ["lint", "e2e"] }]
+    },
+    {
+      "name": "several questions, one of them answered in words that were typed",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "question",
+        "block_id": "b",
+        "request_id": "q",
+        "status": "resolved",
+        "questions": [
+          {
+            "id": "checks",
+            "prompt": "Which checks\nshould run?",
+            "options": [{ "id": "lint", "label": "Lint" }, { "id": "unit", "label": "Unit tests" }, { "id": "e2e", "label": "End to end" }],
+            "multi": true,
+            "allow_text": false
+          },
+          { "id": "note", "prompt": "What should the release note say?", "options": [], "multi": false, "allow_text": true }
+        ],
+        "by": "remote",
+        "answers": { "checks": ["unit"], "note": "The clock\nno longer jumps" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code asks", "zh-Hans": "Claude Code 想问你" },
+      "told": {
+        "ending": "answeredByMe",
+        "how": { "en": "You answered", "zh-Hans": "你回答了" },
+        "answers": { "en": "Unit tests, The clock no longer jumps", "zh-Hans": "Unit tests、The clock no longer jumps" },
+        "about": { "en": "2 questions", "zh-Hans": "2 个问题" }
+      },
+      "picked": [{ "question": "checks", "options": ["unit"] }, { "question": "note", "options": [] }]
+    },
+    {
+      "name": "of several questions one that was not answered",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "question",
+        "block_id": "b",
+        "request_id": "q",
+        "status": "resolved",
+        "questions": [
+          {
+            "id": "branch",
+            "prompt": "Which branch should this go to?",
+            "options": [{ "id": "main", "label": "main", "description": "Ships with the next release" }, { "id": "own", "label": "A branch of its own" }],
+            "multi": false,
+            "allow_text": true
+          },
+          { "id": "note", "prompt": "What should the release note say?", "options": [], "multi": false, "allow_text": true }
+        ],
+        "by": "remote",
+        "answers": { "note": "Fixed" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code asks", "zh-Hans": "Claude Code 想问你" },
+      "told": {
+        "ending": "answeredByMe",
+        "how": { "en": "You answered", "zh-Hans": "你回答了" },
+        "answers": { "en": "Fixed", "zh-Hans": "Fixed" },
+        "about": { "en": "2 questions", "zh-Hans": "2 个问题" }
+      },
+      "picked": [{ "question": "branch", "options": [] }, { "question": "note", "options": [] }]
+    },
+    {
+      "name": "words that spell the id of an option pick none",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "question",
+        "block_id": "b",
+        "request_id": "q",
+        "status": "resolved",
+        "questions": [
+          {
+            "id": "branch",
+            "prompt": "Which branch should this go to?",
+            "options": [{ "id": "main", "label": "main", "description": "Ships with the next release" }, { "id": "own", "label": "A branch of its own" }],
+            "multi": false,
+            "allow_text": true
+          }
+        ],
+        "by": "remote",
+        "answers": { "branch": "main" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code asks", "zh-Hans": "Claude Code 想问你" },
+      "told": {
+        "ending": "answeredByMe",
+        "how": { "en": "You answered", "zh-Hans": "你回答了" },
+        "answers": { "en": "main", "zh-Hans": "main" },
+        "about": { "en": "Which branch should this go to?", "zh-Hans": "Which branch should this go to?" }
+      },
+      "picked": [{ "question": "branch", "options": [] }]
+    },
+    {
+      "name": "an option the question does not have is said and not picked",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "question",
+        "block_id": "b",
+        "request_id": "q",
+        "status": "resolved",
+        "questions": [
+          {
+            "id": "checks",
+            "prompt": "Which checks\nshould run?",
+            "options": [{ "id": "lint", "label": "Lint" }, { "id": "unit", "label": "Unit tests" }, { "id": "e2e", "label": "End to end" }],
+            "multi": true,
+            "allow_text": false
+          }
+        ],
+        "by": "remote",
+        "answers": { "checks": ["unit", "smoke"] }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code asks", "zh-Hans": "Claude Code 想问你" },
+      "told": {
+        "ending": "answeredByMe",
+        "how": { "en": "You answered", "zh-Hans": "你回答了" },
+        "answers": { "en": "Unit tests, smoke", "zh-Hans": "Unit tests、smoke" },
+        "about": { "en": "Which checks should run?", "zh-Hans": "Which checks should run?" }
+      },
+      "picked": [{ "question": "checks", "options": ["unit"] }]
+    },
+    {
+      "name": "a secret is never said",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "question",
+        "block_id": "b",
+        "request_id": "q",
+        "status": "resolved",
+        "questions": [{ "id": "code", "prompt": "What is the code?", "options": [], "multi": false, "allow_text": true, "secret": true }],
+        "by": "remote",
+        "answers": { "code": "open sesame" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code asks", "zh-Hans": "Claude Code 想问你" },
+      "told": {
+        "ending": "answeredByMe",
+        "how": { "en": "You answered", "zh-Hans": "你回答了" },
+        "about": { "en": "What is the code?", "zh-Hans": "What is the code?" }
+      },
+      "picked": [{ "question": "code", "options": [] }]
+    },
+    {
+      "name": "a secret among others is left out",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "question",
+        "block_id": "b",
+        "request_id": "q",
+        "status": "resolved",
+        "questions": [
+          {
+            "id": "branch",
+            "prompt": "Which branch should this go to?",
+            "options": [{ "id": "main", "label": "main", "description": "Ships with the next release" }, { "id": "own", "label": "A branch of its own" }],
+            "multi": false,
+            "allow_text": true
+          },
+          { "id": "code", "prompt": "What is the code?", "options": [], "multi": false, "allow_text": true, "secret": true }
+        ],
+        "by": "remote",
+        "answers": { "branch": ["main"], "code": "open sesame" }
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code asks", "zh-Hans": "Claude Code 想问你" },
+      "told": {
+        "ending": "answeredByMe",
+        "how": { "en": "You answered", "zh-Hans": "你回答了" },
+        "answers": { "en": "main", "zh-Hans": "main" },
+        "about": { "en": "2 questions", "zh-Hans": "2 个问题" }
+      },
+      "picked": [{ "question": "branch", "options": ["main"] }, { "question": "code", "options": [] }]
+    },
+    {
+      "name": "answered, by a device that does not say what",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "question",
+        "block_id": "b",
+        "request_id": "q",
+        "status": "resolved",
+        "questions": [
+          {
+            "id": "branch",
+            "prompt": "Which branch should this go to?",
+            "options": [{ "id": "main", "label": "main", "description": "Ships with the next release" }, { "id": "own", "label": "A branch of its own" }],
+            "multi": false,
+            "allow_text": true
+          }
+        ],
+        "by": "terminal"
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code asks", "zh-Hans": "Claude Code 想问你" },
+      "told": {
+        "ending": "byTerminal",
+        "how": { "en": "Answered in the terminal", "zh-Hans": "已在终端里回答" },
+        "about": { "en": "Which branch should this go to?", "zh-Hans": "Which branch should this go to?" }
+      },
+      "picked": [{ "question": "branch", "options": [] }]
+    },
+    {
+      "name": "no longer needed",
+      "event": {
+        "seq": 1,
+        "ts": 1000,
+        "kind": "question",
+        "block_id": "b",
+        "request_id": "q",
+        "status": "expired",
+        "questions": [
+          {
+            "id": "branch",
+            "prompt": "Which branch should this go to?",
+            "options": [{ "id": "main", "label": "main", "description": "Ships with the next release" }, { "id": "own", "label": "A branch of its own" }],
+            "multi": false,
+            "allow_text": true
+          }
+        ]
+      },
+      "who": "Claude Code",
+      "lead": { "en": "Claude Code asks", "zh-Hans": "Claude Code 想问你" },
+      "told": {
+        "ending": "expired",
+        "how": { "en": "No longer needed", "zh-Hans": "已经不需要了" },
+        "about": { "en": "Which branch should this go to?", "zh-Hans": "Which branch should this go to?" }
+      }
+    }
+  ],
+  "commands": [
+    { "name": "in single quotes", "command": "/bin/zsh -lc 'npm run typecheck'", "bare": "npm run typecheck", "ran": "npm run typecheck" },
+    { "name": "in double quotes", "command": "bash -c \"npm test\"", "bare": "npm test", "ran": "npm test" },
+    { "name": "in no quotes, as one word", "command": "/usr/bin/env.d/bash -lc ls", "bare": "ls", "ran": "ls" },
+    { "name": "another of the common shells", "command": "/bin/dash -c 'ls -la'", "bare": "ls -la", "ran": "ls -la" },
+    {
+      "name": "two commands in one",
+      "command": "/bin/zsh -lc 'cd /Users/me/app && npm test'",
+      "bare": "cd /Users/me/app && npm test",
+      "ran": "cd /Users/me/app && npm test"
+    },
+    { "name": "two lines", "command": "zsh -lc 'cd web\nnpm test'", "bare": "cd web\nnpm test", "ran": "cd web\nnpm test" },
+    { "name": "single quotes in double ones", "command": "/bin/zsh -lc \"rg -n 'session' src\"", "bare": "rg -n 'session' src", "ran": "rg -n 'session' src" },
+    {
+      "name": "double quotes in single ones",
+      "command": "/bin/zsh -lc 'git commit -m \"Fix the clock\"'",
+      "bare": "git commit -m \"Fix the clock\"",
+      "ran": "git commit -m \"Fix the clock\""
+    },
+    { "name": "single quotes in single ones", "command": "bash -lc 'grep -n '\"'\"'a b'\"'\"' x'", "bare": "grep -n 'a b' x", "ran": "grep -n 'a b' x" },
+    {
+      "name": "double quotes in double ones",
+      "command": "/bin/zsh -lc \"curl -s localhost:3000/login -d '{\\\"user\\\": \\\"me\\\"}'\"",
+      "bare": "curl -s localhost:3000/login -d '{\"user\": \"me\"}'",
+      "ran": "curl -s localhost:3000/login -d '{\"user\": \"me\"}'"
+    },
+    {
+      "name": "backslashes in double quotes",
+      "command": "/bin/zsh -lc \"rg 'foo\\\\.ts' src | sed 's/\\\\//./'\"",
+      "bare": "rg 'foo\\.ts' src | sed 's/\\//./'",
+      "ran": "rg 'foo\\.ts' src | sed 's/\\//./'"
+    },
+    {
+      "name": "three pieces with every kind of mark",
+      "command": "/bin/zsh -lc \"echo \\\"it's \"'$HOME\" `date`'",
+      "bare": "echo \"it's $HOME\" `date`",
+      "ran": "echo \"it's $HOME\" `date`"
+    },
+    {
+      "name": "a dollar between two pieces",
+      "command": "/bin/zsh -lc \"awk '{print \"'$1}'\"' names.txt\"",
+      "bare": "awk '{print $1}' names.txt",
+      "ran": "awk '{print $1}' names.txt"
+    },
+    { "name": "a line that goes on in the next", "command": "sh -c \"npm test \\\n  --run\"", "bare": "npm test   --run", "ran": "npm test   --run" },
+    { "name": "a plain command", "command": "git push origin main", "bare": "git push origin main", "ran": "git push origin main" },
+    { "name": "words after the quoted one", "command": "bash -c 'ls' && rm -rf ~", "bare": "bash -c 'ls' && rm -rf ~", "ran": "bash -c 'ls' && rm -rf ~" },
+    {
+      "name": "arguments of the quoted command",
+      "command": "bash -c 'echo \"$1\"' _ secret",
+      "bare": "bash -c 'echo \"$1\"' _ secret",
+      "ran": "bash -c 'echo \"$1\"' _ secret"
+    },
+    {
+      "name": "something the outer shell fills in first",
+      "command": "bash -c \"rm -rf $HOME\"",
+      "bare": "bash -c \"rm -rf $HOME\"",
+      "ran": "bash -c \"rm -rf $HOME\""
+    },
+    {
+      "name": "a command substitution",
+      "command": "sh -c \"$(curl -fsSL example.com)\"",
+      "bare": "sh -c \"$(curl -fsSL example.com)\"",
+      "ran": "sh -c \"$(curl -fsSL example.com)\""
+    },
+    {
+      "name": "a command substitution without quotes",
+      "command": "sh -c $(curl -fsSL example.com)",
+      "bare": "sh -c $(curl -fsSL example.com)",
+      "ran": "sh -c $(curl -fsSL example.com)"
+    },
+    { "name": "a variable", "command": "sh -c $COMMAND", "bare": "sh -c $COMMAND", "ran": "sh -c $COMMAND" },
+    { "name": "an empty command", "command": "bash -c ''", "bare": "bash -c ''", "ran": "bash -c ''" },
+    { "name": "other options of the shell", "command": "bash -x -c 'ls'", "bare": "bash -x -c 'ls'", "ran": "bash -x -c 'ls'" },
+    { "name": "a shell with rules of its own", "command": "fish -c 'ls'", "bare": "fish -c 'ls'", "ran": "fish -c 'ls'" },
+    { "name": "a program that only ends like a shell", "command": "./mybash -c 'ls'", "bare": "./mybash -c 'ls'", "ran": "./mybash -c 'ls'" },
+    {
+      "name": "something the outer shell fills in first, in a call that was cut",
+      "command": "bash -c \"rm -rf $HOME",
+      "cut": true,
+      "bare": "bash -c \"rm -rf $HOME",
+      "ran": "bash -c \"rm -rf $HOME"
+    },
+    { "name": "cut between single quotes", "command": "/bin/zsh -lc 'npm run type", "cut": true, "bare": "npm run type", "ran": "npm run type" },
+    { "name": "cut between double quotes", "command": "/bin/zsh -lc \"rg -n 'sess", "cut": true, "bare": "rg -n 'sess", "ran": "rg -n 'sess" },
+    { "name": "cut between two pieces", "command": "bash -lc 'grep -n '\"'\"", "cut": true, "bare": "grep -n '", "ran": "grep -n '" },
+    { "name": "cut after the first half of an escape", "command": "bash -c \"echo \\", "cut": true, "bare": "echo ", "ran": "echo " },
+    {
+      "name": "cut, with the line that says so",
+      "command": "/bin/zsh -lc 'npm ci\nnpm run typecheck\n…[truncated]",
+      "cut": true,
+      "bare": "npm ci\nnpm run typecheck\n…[truncated]",
+      "ran": "npm ci\nnpm run typecheck\n…[truncated]"
+    },
+    { "name": "cut, where nobody says that it was", "command": "bash -c 'ls", "bare": "bash -c 'ls", "ran": "ls" },
+    { "name": "cut in double quotes, where nobody says that it was", "command": "bash -c \"ls", "bare": "bash -c \"ls", "ran": "ls" },
+    {
+      "name": "the line that says so is a part of the command where nobody cut it",
+      "command": "/bin/zsh -lc 'npm ci\n…[truncated]",
+      "bare": "/bin/zsh -lc 'npm ci\n…[truncated]",
+      "ran": "npm ci\n…[truncated]"
+    },
+    {
+      "name": "several words without quotes",
+      "command": "/bin/zsh -lc npm run typecheck",
+      "bare": "/bin/zsh -lc npm run typecheck",
+      "ran": "npm run typecheck"
+    },
+    {
+      "name": "several words without quotes, cut",
+      "command": "/bin/zsh -lc npm run type",
+      "cut": true,
+      "bare": "/bin/zsh -lc npm run type",
+      "ran": "npm run type"
+    },
+    {
+      "name": "several words with quotes of their own",
+      "command": "bash -lc git commit -m \"Fix the clock\"",
+      "bare": "bash -lc git commit -m \"Fix the clock\"",
+      "ran": "git commit -m \"Fix the clock\""
+    },
+    {
+      "name": "a variable with a blank in it",
+      "command": "bash -lc KEY=\"a b\" npm test",
+      "bare": "bash -lc KEY=\"a b\" npm test",
+      "ran": "KEY=\"a b\" npm test"
+    },
+    { "name": "several words in brackets", "command": "bash -lc (cd web && npm test)", "bare": "bash -lc (cd web && npm test)", "ran": "(cd web && npm test)" },
+    {
+      "name": "several words with quotes of every kind",
+      "command": "bash -lc echo \"it's $HOME\" `date`",
+      "bare": "bash -lc echo \"it's $HOME\" `date`",
+      "ran": "echo \"it's $HOME\" `date`"
+    }
+  ],
+  "joined": [
+    { "name": "plain words", "words": ["rg", "-n", "clock", "src/a.py"], "command": "rg -n clock src/a.py" },
+    { "name": "a word with blanks", "words": ["git", "commit", "-m", "Fix the clock"], "command": "git commit -m 'Fix the clock'" },
+    { "name": "a word with quotes", "words": ["bash", "-lc", "echo 'a b'"], "command": "bash -lc 'echo '\"'\"'a b'\"'\"''" },
+    { "name": "an empty word", "words": ["git", "commit", "-m", ""], "command": "git commit -m ''" },
+    { "name": "a word a shell would read otherwise", "words": ["echo", "$HOME", "*", "~", "a&&b"], "command": "echo '$HOME' '*' '~' 'a&&b'" }
+  ],
+  "access": [
+    {
+      "name": "the network, and the folders it would read and write",
+      "permissions": { "fileSystem": { "read": ["/etc"], "write": ["/Users/me/dev/shared"] }, "network": { "enabled": true } },
+      "access": [
+        { "template": { "en": "use the network", "zh-Hans": "访问网络" } },
+        { "template": { "en": "read {a}", "zh-Hans": "读取 {a}" }, "parts": { "a": { "name": "/etc" } } },
+        { "template": { "en": "write to {a}", "zh-Hans": "写入 {a}" }, "parts": { "a": { "name": "~/dev/shared" } } }
+      ]
+    },
+    {
+      "name": "a path to keep away from",
+      "permissions": {
+        "fileSystem": { "entries": [{ "access": "deny", "path": { "path": "/w/.git", "type": "path" } }], "read": null, "write": null },
+        "network": null
+      },
+      "access": [{ "template": { "en": "keep away from {a}", "zh-Hans": "不碰 {a}" }, "parts": { "a": { "name": "/w/.git" } } }]
+    },
+    {
+      "name": "a pattern of paths",
+      "permissions": {
+        "fileSystem": { "entries": [{ "access": "deny", "path": { "pattern": "/w/**/*.env", "type": "glob_pattern" } }], "read": null, "write": null },
+        "network": null
+      },
+      "access": [{ "template": { "en": "keep away from {a}", "zh-Hans": "不碰 {a}" }, "parts": { "a": { "name": "/w/**/*.env" } } }]
+    },
+    {
+      "name": "a path that looks like a gap in a sentence",
+      "permissions": {
+        "fileSystem": { "entries": [{ "access": "write", "path": { "path": "/w/{a}/$&", "type": "path" } }], "read": null, "write": null },
+        "network": null
+      },
+      "access": [{ "template": { "en": "write to {a}", "zh-Hans": "写入 {a}" }, "parts": { "a": { "name": "/w/{a}/$&" } } }]
+    },
+    {
+      "name": "every file there is",
+      "permissions": {
+        "fileSystem": { "entries": [{ "access": "write", "path": { "type": "special", "value": { "kind": "root" } } }], "read": null, "write": null },
+        "network": null
+      },
+      "access": [{ "template": { "en": "write to every file on the computer", "zh-Hans": "写入这台电脑上的所有文件" } }]
+    },
+    {
+      "name": "the folder for what is only needed now",
+      "permissions": {
+        "fileSystem": { "entries": [{ "access": "write", "path": { "type": "special", "value": { "kind": "slash_tmp" } } }], "read": null, "write": null },
+        "network": null
+      },
+      "access": [{ "template": { "en": "write to {a}", "zh-Hans": "写入 {a}" }, "parts": { "a": { "name": "/tmp" } } }]
+    },
+    {
+      "name": "the same folder of this person",
+      "permissions": {
+        "fileSystem": { "entries": [{ "access": "write", "path": { "type": "special", "value": { "kind": "tmpdir" } } }], "read": null, "write": null },
+        "network": null
+      },
+      "access": [{ "template": { "en": "write to {a}", "zh-Hans": "写入 {a}" }, "parts": { "a": { "name": "$TMPDIR" } } }]
+    },
+    {
+      "name": "the project",
+      "permissions": {
+        "fileSystem": {
+          "entries": [{ "access": "read", "path": { "type": "special", "value": { "kind": "project_roots", "subpath": null } } }],
+          "read": null,
+          "write": null
+        },
+        "network": null
+      },
+      "access": [{ "template": { "en": "read the project", "zh-Hans": "读取项目文件夹" } }]
+    },
+    {
+      "name": "a folder in the project",
+      "permissions": {
+        "fileSystem": {
+          "entries": [{ "access": "read", "path": { "type": "special", "value": { "kind": "project_roots", "subpath": "docs" } } }],
+          "read": null,
+          "write": null
+        },
+        "network": null
+      },
+      "access": [{ "template": { "en": "read {a} in the project", "zh-Hans": "读取项目里的 {a}" }, "parts": { "a": { "name": "docs" } } }]
+    },
+    {
+      "name": "a folder with a Chinese name",
+      "permissions": {
+        "fileSystem": { "entries": [{ "access": "deny", "path": { "pattern": "文档/**", "type": "glob_pattern" } }], "read": null, "write": null },
+        "network": null
+      },
+      "access": [{ "template": { "en": "keep away from {a}", "zh-Hans": "不碰 {a}" }, "parts": { "a": { "name": "文档/**" } } }]
+    },
+    {
+      "name": "a folder in the project with a Chinese name",
+      "permissions": {
+        "fileSystem": {
+          "entries": [{ "access": "write", "path": { "type": "special", "value": { "kind": "project_roots", "subpath": "文档" } } }],
+          "read": null,
+          "write": null
+        },
+        "network": null
+      },
+      "access": [{ "template": { "en": "write to {a} in the project", "zh-Hans": "写入项目里的 {a}" }, "parts": { "a": { "name": "文档" } } }]
+    },
+    {
+      "name": "a path the older list and the newer both have is said once",
+      "permissions": {
+        "fileSystem": {
+          "entries": [{ "access": "write", "path": { "path": "/w", "type": "path" } }, { "access": "read", "path": { "path": "/w", "type": "path" } }],
+          "read": null,
+          "write": ["/w"]
+        }
+      },
+      "access": [
+        { "template": { "en": "write to {a}", "zh-Hans": "写入 {a}" }, "parts": { "a": { "name": "/w" } } },
+        { "template": { "en": "read {a}", "zh-Hans": "读取 {a}" }, "parts": { "a": { "name": "/w" } } }
+      ]
+    },
+    { "name": "nothing at all", "permissions": {} },
+    { "name": "no object", "permissions": "everything" },
+    { "name": "a network that is off", "permissions": { "network": { "enabled": false } } },
+    { "name": "a network that does not say", "permissions": { "network": { "enabled": null } } },
+    { "name": "another kind of access", "permissions": { "macos": { "automation": true }, "network": { "enabled": true } } },
+    { "name": "more about the network", "permissions": { "network": { "enabled": true, "hosts": ["example.com"] } } },
+    { "name": "more about the files", "permissions": { "fileSystem": { "globScanMaxDepth": 3, "read": ["/etc"], "write": null } } },
+    {
+      "name": "a place nobody here knows",
+      "permissions": {
+        "fileSystem": { "entries": [{ "access": "write", "path": { "type": "special", "value": { "kind": "minimal" } } }], "read": null, "write": null },
+        "network": null
+      }
+    },
+    { "name": "a path that is none", "permissions": { "fileSystem": { "read": [7], "write": null } } },
+    {
+      "name": "a way of access nobody here knows",
+      "permissions": {
+        "fileSystem": { "entries": [{ "access": "execute", "path": { "path": "/w", "type": "path" } }], "read": null, "write": null },
+        "network": null
+      }
+    },
+    {
+      "name": "more about an entry",
+      "permissions": {
+        "fileSystem": { "entries": [{ "access": "write", "path": { "path": "/w", "type": "path" }, "until": "tomorrow" }], "read": null, "write": null },
+        "network": null
+      }
+    }
+  ],
+  "edits": [
+    {
+      "name": "the lines both sides share stand around the change",
+      "path": "auth/tokens.py",
+      "input": { "new_string": "def f():\n    a = 2\n    b = 3\n    return a", "old_string": "def f():\n    a = 1\n    return a" },
+      "change": {
+        "path": "auth/tokens.py",
+        "additions": 2,
+        "deletions": 1,
+        "patch": "--- a/auth/tokens.py\n+++ b/auth/tokens.py\n@@ -1,3 +1,4 @@\n def f():\n-    a = 1\n+    a = 2\n+    b = 3\n     return a\n"
+      }
+    },
+    {
+      "name": "lines both sides have in the middle are taken out and put in again",
+      "path": "a",
+      "input": { "new_string": "x\nsame\ny", "old_string": "p\nsame\nq" },
+      "change": { "path": "a", "additions": 3, "deletions": 3, "patch": "--- a/a\n+++ b/a\n@@ -1,3 +1,3 @@\n-p\n-same\n-q\n+x\n+same\n+y\n" }
+    },
+    {
+      "name": "a line that is there once more",
+      "path": "a",
+      "input": { "new_string": "x\nx", "old_string": "x" },
+      "change": { "path": "a", "additions": 1, "deletions": 0, "patch": "--- a/a\n+++ b/a\n@@ -1,1 +1,2 @@\n x\n+x\n" }
+    },
+    {
+      "name": "words that are the same before and after",
+      "path": "a",
+      "input": { "new_string": "x", "old_string": "x" },
+      "change": { "path": "a", "additions": 0, "deletions": 0, "patch": "--- a/a\n+++ b/a\n@@ -1,1 +1,1 @@\n x\n" }
+    },
+    {
+      "name": "a new file",
+      "path": "a.txt",
+      "input": { "content": "one\ntwo\n" },
+      "change": { "path": "a.txt", "additions": 2, "deletions": 0, "patch": "--- a/a.txt\n+++ b/a.txt\n@@ -0,0 +1,2 @@\n+one\n+two\n" }
+    },
+    {
+      "name": "a new file whose text has another name",
+      "path": "a.txt",
+      "input": { "Content": "one\n", "Path": "a.txt" },
+      "change": { "path": "a.txt", "additions": 1, "deletions": 0, "patch": "--- a/a.txt\n+++ b/a.txt\n@@ -0,0 +1,1 @@\n+one\n" }
+    },
+    {
+      "name": "a new file with nothing in it",
+      "path": "a.txt",
+      "input": { "content": "" },
+      "change": { "path": "a.txt", "additions": 0, "deletions": 0, "patch": "--- a/a.txt\n+++ b/a.txt\n@@ -0,0 +0,0 @@\n" }
+    },
+    {
+      "name": "an empty line is a line",
+      "path": "a.txt",
+      "input": { "content": "one\n\n" },
+      "change": { "path": "a.txt", "additions": 2, "deletions": 0, "patch": "--- a/a.txt\n+++ b/a.txt\n@@ -0,0 +1,2 @@\n+one\n+\n" }
+    },
+    {
+      "name": "all of it taken out",
+      "path": "a.txt",
+      "input": { "new_string": "", "old_string": "one" },
+      "change": { "path": "a.txt", "additions": 0, "deletions": 1, "patch": "--- a/a.txt\n+++ b/a.txt\n@@ -1,1 +0,0 @@\n-one\n" }
+    },
+    {
+      "name": "several edits",
+      "path": "a",
+      "input": { "edits": [{ "new_string": "y", "old_string": "x" }, { "new_string": "q", "old_string": "p" }] },
+      "change": { "path": "a", "additions": 2, "deletions": 2, "patch": "--- a/a\n+++ b/a\n@@ -1,1 +1,1 @@\n-x\n+y\n@@ -1,1 +1,1 @@\n-p\n+q\n" }
+    },
+    {
+      "name": "several edits whose words have other names",
+      "path": "a",
+      "input": { "edits": [{ "newText": "y", "oldText": "x" }, { "newText": "q", "oldText": "p" }] },
+      "change": { "path": "a", "additions": 2, "deletions": 2, "patch": "--- a/a\n+++ b/a\n@@ -1,1 +1,1 @@\n-x\n+y\n@@ -1,1 +1,1 @@\n-p\n+q\n" }
+    },
+    {
+      "name": "the old and the new words go before a whole text",
+      "path": "a",
+      "input": { "content": "not in the patch", "new_string": "y", "old_string": "x" },
+      "change": { "path": "a", "additions": 1, "deletions": 1, "patch": "--- a/a\n+++ b/a\n@@ -1,1 +1,1 @@\n-x\n+y\n" }
+    },
+    {
+      "name": "a change the device cut says so",
+      "path": "a",
+      "input": { "content": "x" },
+      "cut": true,
+      "change": { "path": "a", "additions": 1, "deletions": 0, "patch": "--- a/a\n+++ b/a\n@@ -0,0 +1,1 @@\n+x\n", "patch_truncated": true }
+    },
+    { "name": "nothing was given", "path": "a", "input": {} },
+    { "name": "only the file was given", "path": "a", "input": { "file_path": "a" } },
+    { "name": "the new words are missing", "path": "a", "input": { "old_string": "x" } },
+    { "name": "there are no edits", "path": "a", "input": { "edits": [] } },
+    { "name": "one of several edits is none", "path": "a", "input": { "edits": [{ "new_string": "y", "old_string": "x" }, "cut"] } },
+    { "name": "the text is no text", "path": "a", "input": { "content": ["one", "two"] } }
+  ],
+  "visible": [
+    { "name": "nothing", "text": "", "runs": [] },
+    {
+      "name": "plain words, line breaks and tabs",
+      "text": "cd web &&\n\tnpm test -- 'a b'\r\n# 重跑一遍",
+      "runs": [{ "text": "cd web &&\n\tnpm test -- 'a b'\r\n# 重跑一遍" }]
+    },
+    { "name": "an emoji", "text": "✅ done", "runs": [{ "text": "✅ done" }] },
+    { "name": "an emoji and the mark that gives it its colours", "text": "⚠\ufe0f careful", "runs": [{ "text": "⚠\ufe0f careful" }] },
+    { "name": "an emoji of two", "text": "👩\u200d💻 at work", "runs": [{ "text": "👩\u200d💻 at work" }] },
+    { "name": "an emoji of two, the first with that mark", "text": "❤\ufe0f\u200d🔥 at last", "runs": [{ "text": "❤\ufe0f\u200d🔥 at last" }] },
+    { "name": "an emoji of four", "text": "👨\u200d👩\u200d👧\u200d👦 at home", "runs": [{ "text": "👨\u200d👩\u200d👧\u200d👦 at home" }] },
+    { "name": "an emoji with the colour of a skin", "text": "👍🏽", "runs": [{ "text": "👍🏽" }] },
+    { "name": "a flag", "text": "🇯🇵 build", "runs": [{ "text": "🇯🇵 build" }] },
+    { "name": "a digit on a key", "text": "1\ufe0f⃣ first", "runs": [{ "text": "1\ufe0f⃣ first" }] },
+    { "name": "a zero-width space", "text": "rm\u200b -rf", "runs": [{ "text": "rm" }, { "text": "U+200B", "hidden": true }, { "text": " -rf" }] },
+    {
+      "name": "a right-to-left override",
+      "text": "cat \u202egpj.sh",
+      "runs": [{ "text": "cat " }, { "text": "U+202E", "hidden": true }, { "text": "gpj.sh" }]
+    },
+    { "name": "an isolate", "text": "\u2066x\u2069", "runs": [{ "text": "U+2066", "hidden": true }, { "text": "x" }, { "text": "U+2069", "hidden": true }] },
+    {
+      "name": "a carriage return that would draw over the line",
+      "text": "echo ok\rrm -rf ~",
+      "runs": [{ "text": "echo ok" }, { "text": "U+000D", "hidden": true }, { "text": "rm -rf ~" }]
+    },
+    { "name": "an escape sequence", "text": "\u001b[2Kls", "runs": [{ "text": "U+001B", "hidden": true }, { "text": "[2Kls" }] },
+    { "name": "a backspace", "text": "ab\bc", "runs": [{ "text": "ab" }, { "text": "U+0008", "hidden": true }, { "text": "c" }] },
+    { "name": "a line separator", "text": "a\u2028b", "runs": [{ "text": "a" }, { "text": "U+2028", "hidden": true }, { "text": "b" }] },
+    { "name": "a space that is not a space", "text": "rm\u00a0-rf", "runs": [{ "text": "rm" }, { "text": "U+00A0", "hidden": true }, { "text": "-rf" }] },
+    { "name": "a letter that draws nothing", "text": "a\u3164b", "runs": [{ "text": "a" }, { "text": "U+3164", "hidden": true }, { "text": "b" }] },
+    { "name": "a blank Braille cell", "text": "a\u2800b", "runs": [{ "text": "a" }, { "text": "U+2800", "hidden": true }, { "text": "b" }] },
+    {
+      "name": "a tag character, past the first plane",
+      "text": "a\udb40\udc41b",
+      "runs": [{ "text": "a" }, { "text": "U+E0041", "hidden": true }, { "text": "b" }]
+    },
+    {
+      "name": "the mark that joins emoji, between letters",
+      "text": "a\u200db",
+      "runs": [{ "text": "a" }, { "text": "U+200D", "hidden": true }, { "text": "b" }]
+    },
+    {
+      "name": "the mark that colours emoji, after a letter",
+      "text": "a\ufe0fb",
+      "runs": [{ "text": "a" }, { "text": "U+FE0F", "hidden": true }, { "text": "b" }]
+    },
+    {
+      "name": "two in a row",
+      "text": "a\u200b\u200bb",
+      "runs": [{ "text": "a" }, { "text": "U+200B", "hidden": true }, { "text": "U+200B", "hidden": true }, { "text": "b" }]
+    }
+  ]
+}

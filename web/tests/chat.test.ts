@@ -21,7 +21,7 @@ vi.mock('../src/lib/gateway', () => ({
 const { useChat } = await import('../src/stores/chat');
 const { useSessions } = await import('../src/stores/sessions');
 const { useOutbox } = await import('../src/stores/outbox');
-const { RequestError } = await import('../src/lib/ws');
+const { noConnection, RequestError } = await import('../src/lib/ws');
 const { dotTone } = await import('../src/components/dotTone');
 
 const DEVICE = 'dev-1';
@@ -228,7 +228,7 @@ describe('subscribe replay', () => {
     expect(chat()?.queue.map((item) => item.id)).toEqual(['q1']);
   });
 
-  it('keeps a completed Codex session amber after reconnect replay', () => {
+  it('keeps a completed Codex session live after reconnect replay', () => {
     const initial: Session = { ...session, agent: 'codex', control: 'shared', last_seq: 1 };
     openSession().onResult({ session: initial, resync: false, events: [textEvent(1, 'earlier')] });
     useChat.getState().close(DEVICE, SESSION);
@@ -1542,6 +1542,7 @@ describe('sending', () => {
     useChat.getState().ingestEvent(SESSION, queueEvent(4, [id]), DEVICE);
     expect(chat()?.queue.map((q) => q.id)).toEqual([id]);
     expect(chat()?.timeline.optimistic).toEqual([]);
+    expect(useOutbox.getState().pending).toEqual({});
   });
 
   it('stops offering a Retry for a message removed from the queue', async () => {
@@ -1618,6 +1619,130 @@ describe('sending', () => {
       mode: 'interrupt',
       attachments: [{ name: 'a.png', mime: 'image/png', data_base64: 'AA==' }],
     });
+  });
+});
+
+/**
+ * It may have arrived, so it stays to be tried again until the device shows that it has it, under the
+ * id it was sent with (A12), or the person gives it up.
+ */
+describe('a send nobody confirmed', () => {
+  /** Sends one into a conversation with a row in it. The answer never comes. */
+  async function sendUnanswered(): Promise<{ id: string; handlers: Handlers }> {
+    const handlers = openSession();
+    handlers.onResult({ session, resync: false, events: [userMessage(1, 'first', 'hello')] });
+    rpc.mockRejectedValueOnce(new RequestError({ code: 'timeout', message: 'no reply' }));
+    await useChat.getState().send(KEY, { text: 'maybe', mode: 'auto' });
+    const [id = ''] = unconfirmed();
+    return { id, handlers };
+  }
+  const unconfirmed = () => Object.keys(useOutbox.getState().pending);
+
+  it('has arrived once it is echoed, and not when another app sent the same words', async () => {
+    const { id } = await sendUnanswered();
+    useChat.getState().ingestEvent(SESSION, userMessage(2, 'from-the-phone', 'maybe'), DEVICE);
+    expect(unconfirmed()).toEqual([id]);
+
+    useChat.getState().ingestEvent(SESSION, userMessage(3, id, 'maybe'), DEVICE);
+    expect(unconfirmed()).toEqual([]);
+  });
+
+  it('has arrived when the reply to a subscribe has it in the queue', async () => {
+    const { id, handlers } = await sendUnanswered();
+    const queue = { pending: [{ id, text: 'maybe', ts: 1_000 }] };
+    handlers.onResult({ session, resync: false, events: [], queue });
+    expect(unconfirmed()).toEqual([]);
+  });
+
+  it('has arrived when it is among what the transcript had missed', async () => {
+    const { id, handlers } = await sendUnanswered();
+    rpc.mockResolvedValueOnce({ events: [userMessage(7, id, 'maybe')], has_more: false });
+    handlers.onResult({ session, resync: true, events: [] });
+    await vi.waitFor(() => expect(chat()?.timeline.order).toEqual(['first', id]));
+    expect(unconfirmed()).toEqual([]);
+  });
+
+  it('has arrived when it is in the history of a conversation that was let go of meanwhile', async () => {
+    const { id } = await sendUnanswered();
+    useChat.setState({ sessions: {} });
+    rpc.mockResolvedValue({ events: [userMessage(7, id, 'maybe')], has_more: false });
+    openFresh().onResult({ session, resync: false, events: [] });
+    await vi.waitFor(() => expect(chat()?.timeline.order).toEqual([id]));
+    expect(unconfirmed()).toEqual([]);
+  });
+
+  it('stays when its Retry is refused, for the next one', async () => {
+    const { id } = await sendUnanswered();
+    const refusal = new RequestError({ code: 'conflict', message: 'terminal' });
+    rpc.mockRejectedValueOnce(refusal);
+    await expect(useChat.getState().retrySend(id)).rejects.toBe(refusal);
+    expect(useOutbox.getState().pending[id]).toMatchObject({ text: 'maybe', error: 'terminal' });
+    expect(chat()?.timeline.optimistic.map((b) => b.id)).toEqual([id]);
+
+    rpc.mockResolvedValueOnce({ accepted: 'sent' });
+    await useChat.getState().retrySend(id);
+    expect(unconfirmed()).toEqual([]);
+  });
+
+  it('is waited for from its Retry on, not from when it was sent first', async () => {
+    const { id } = await sendUnanswered();
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_300_000 });
+    rpc.mockReturnValueOnce(new Promise(() => undefined));
+    void useChat.getState().retrySend(id);
+    vi.useRealTimers();
+    expect(useOutbox.getState().pending[id]).toMatchObject({ at: 1_300_000, error: null });
+  });
+
+  it('goes from the transcript too when the person gives it up', async () => {
+    const { id } = await sendUnanswered();
+    useChat.getState().dismissSend(id);
+    expect(unconfirmed()).toEqual([]);
+    expect(chat()?.timeline.optimistic).toEqual([]);
+  });
+});
+
+/**
+ * One picked while the connection is away is opened only once it is back, and one left long ago was
+ * let go of. What the person asks of either goes out, or is refused where they can read it: it is
+ * never dropped.
+ */
+describe('a conversation this tab does not hold', () => {
+  const answers = { q1: 'main' };
+  const asked: [string, () => Promise<void>, Record<string, unknown>][] = [
+    [
+      'session.send',
+      () => useChat.getState().send(KEY, { text: 'run the tests', mode: 'auto' }),
+      { text: 'run the tests', mode: 'auto' },
+    ],
+    ['session.command', () => useChat.getState().runCommand(KEY, 'compact'), { name: 'compact' }],
+    ['session.stop', () => useChat.getState().stop(KEY), {}],
+    [
+      'session.approve',
+      () => useChat.getState().approve(KEY, 'req-1', 'allow'),
+      { request_id: 'req-1', option_id: 'allow' },
+    ],
+    [
+      'session.answer',
+      () => useChat.getState().answer(KEY, 'req-1', answers),
+      { request_id: 'req-1', answers },
+    ],
+    ['session.queue_remove', () => useChat.getState().removeQueued(KEY, 'q-1'), { queued_id: 'q-1' }],
+    ['session.block', () => useChat.getState().expandBlock(KEY, 't1'), { block_id: 't1' }],
+  ];
+
+  it.each(asked)('%s says when it cannot leave', async (_type, ask) => {
+    const refusal = noConnection();
+    rpc.mockRejectedValue(refusal);
+    await expect(ask()).rejects.toBe(refusal);
+    expect(useOutbox.getState().pending).toEqual({});
+  });
+
+  it.each(asked)('%s goes out when it can', async (type, ask, params) => {
+    rpc.mockResolvedValue({ accepted: 'sent', event: toolEvent(1, 'succeeded') });
+    await ask();
+    expect(rpc.mock.calls.map(([name, body]) => [name, body])).toEqual([
+      [type, { session_id: SESSION, ...params }],
+    ]);
   });
 });
 

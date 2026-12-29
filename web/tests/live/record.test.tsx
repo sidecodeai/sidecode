@@ -370,6 +370,31 @@ describe('with no call on', () => {
     expect(screen.getByText(en.keptHere)).toBeInTheDocument();
   });
 
+  it('brings the whole question into sight as it opens, and leaves the panel where it is otherwise', async () => {
+    keep('admin', record(2), record(1));
+    await openPanel();
+    const clear = await screen.findByRole('button', { name: en.clearHistory });
+    const shown: Element[] = [];
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element, how) {
+      // At once, and only as far as it takes: what is in sight already stays where it is.
+      expect(how).toEqual({ block: 'nearest' });
+      shown.push(this);
+    });
+
+    fireEvent.click(clear);
+    const question = screen.getByRole('group', { name: en.clearHistory });
+    expect(shown).toEqual([question]);
+    for (const name of [en.cancel, en.clearConfirm]) {
+      expect(within(question).getByRole('button', { name })).toBeInTheDocument();
+    }
+
+    fireEvent.click(within(question).getByRole('button', { name: en.cancel }));
+    expect(shown).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: en.clearHistory }));
+    expect(shown).toHaveLength(2);
+    scroll.mockRestore();
+  });
+
   it('clears only the signed-in account\'s calls', async () => {
     keep('admin', record(1));
     keep('dana', record(2));

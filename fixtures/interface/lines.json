@@ -1,0 +1,765 @@
+{
+  "about": "The second line of a session in the list: what it is doing, or what it last said.",
+  "cases": [
+    {
+      "name": "an approval that waits, and what for",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "needs_approval",
+        "activity": { "kind": "ask", "tool_kind": "shell", "text": "reinstall the dependencies", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "lead": { "tone": "waiting", "text": { "en": "Needs your OK", "zh-Hans": "等你批准" } },
+      "text": { "en": "reinstall the dependencies", "zh-Hans": "reinstall the dependencies" }
+    },
+    {
+      "name": "an approval for several files",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "needs_approval",
+        "activity": { "kind": "ask", "tool_kind": "edit", "text": "a.py +2 more", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "lead": { "tone": "waiting", "text": { "en": "Needs your OK", "zh-Hans": "等你批准" } },
+      "text": { "en": "a.py and 2 more", "zh-Hans": "a.py 等 3 个文件" }
+    },
+    {
+      "name": "an approval nobody said anything about",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/Users/me/dev/orbit/gateway", "state": "needs_approval" },
+      "online": true,
+      "now": 1798034400000,
+      "lead": { "tone": "waiting", "text": { "en": "Needs your OK", "zh-Hans": "等你批准" } },
+      "text": { "en": "", "zh-Hans": "" }
+    },
+    {
+      "name": "an approval, and the reply before it, which is not what it waits for",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "needs_approval",
+        "activity": { "kind": "reply", "text": "All the types check.", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "lead": { "tone": "waiting", "text": { "en": "Needs your OK", "zh-Hans": "等你批准" } },
+      "text": { "en": "", "zh-Hans": "" }
+    },
+    {
+      "name": "a question that waits",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "needs_input",
+        "activity": { "kind": "ask", "text": "Which port should it listen on?", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "lead": { "tone": "waiting", "text": { "en": "Needs your answer", "zh-Hans": "等你回答" } },
+      "text": { "en": "Which port should it listen on?", "zh-Hans": "Which port should it listen on?" }
+    },
+    {
+      "name": "an error, and why",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "error",
+        "activity": { "kind": "failed", "text": "the build broke", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "lead": { "tone": "failed", "text": { "en": "Didn't finish", "zh-Hans": "没跑完" } },
+      "text": { "en": "the build broke", "zh-Hans": "the build broke" }
+    },
+    {
+      "name": "at rest after a turn that failed",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "idle",
+        "activity": { "kind": "failed", "text": "the build broke", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "lead": { "tone": "failed", "text": { "en": "Didn't finish", "zh-Hans": "没跑完" } },
+      "text": { "en": "the build broke", "zh-Hans": "the build broke" }
+    },
+    {
+      "name": "in its terminal after a turn that failed",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "readonly",
+        "control": "terminal",
+        "activity": { "kind": "failed", "text": "the build broke", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "lead": { "tone": "failed", "text": { "en": "Didn't finish", "zh-Hans": "没跑完" } },
+      "text": { "en": "the build broke", "zh-Hans": "the build broke" }
+    },
+    {
+      "name": "an error only the device has words for",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/Users/me/dev/orbit/gateway", "state": "error", "state_detail": "exit code 1" },
+      "online": true,
+      "now": 1798034400000,
+      "lead": { "tone": "failed", "text": { "en": "Didn't finish", "zh-Hans": "没跑完" } },
+      "text": { "en": "exit code 1", "zh-Hans": "exit code 1" }
+    },
+    {
+      "name": "an error nobody has words for",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/Users/me/dev/orbit/gateway", "state": "error" },
+      "online": true,
+      "now": 1798034400000,
+      "lead": { "tone": "failed", "text": { "en": "Didn't finish", "zh-Hans": "没跑完" } },
+      "text": { "en": "", "zh-Hans": "" }
+    },
+    {
+      "name": "an error at the usage limit",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/Users/me/dev/orbit/gateway", "state": "error", "activity": { "kind": "limit", "at": 1000 } },
+      "online": true,
+      "now": 1798034400000,
+      "lead": { "tone": "failed", "text": { "en": "Didn't finish", "zh-Hans": "没跑完" } },
+      "text": { "en": "Out of quota", "zh-Hans": "额度用完" }
+    },
+    {
+      "name": "a command",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "shell", "text": "pytest", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Running pytest", "zh-Hans": "正在跑 pytest" }
+    },
+    {
+      "name": "a file that is read",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "read", "text": "session.py", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Reading session.py", "zh-Hans": "正在读 session.py" }
+    },
+    {
+      "name": "two files that are read",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "read", "text": "a.py +1 more", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Reading a.py and 1 more", "zh-Hans": "正在读 a.py 等 2 个文件" }
+    },
+    {
+      "name": "three files that are read",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "read", "text": "a.py +2 more", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Reading a.py and 2 more", "zh-Hans": "正在读 a.py 等 3 个文件" }
+    },
+    {
+      "name": "many files that are changed",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "edit", "text": "a.py +12 more", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Editing a.py and 12 more", "zh-Hans": "正在改 a.py 等 13 个文件" }
+    },
+    {
+      "name": "a file whose name has a count in it",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "read", "text": "notes +2 more.md", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Reading notes +2 more.md", "zh-Hans": "正在读 notes +2 more.md" }
+    },
+    {
+      "name": "a search for what looks like a count",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "search", "text": "a +2 more", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Searching for a +2 more", "zh-Hans": "正在搜 a +2 more" }
+    },
+    {
+      "name": "a tool of an MCP server",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "mcp", "text": "get_issue", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Using get_issue", "zh-Hans": "正在用 get_issue" }
+    },
+    {
+      "name": "a kind of tool nobody here has heard of",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "telepathy", "text": "ask_ada", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Using ask_ada", "zh-Hans": "正在用 ask_ada" }
+    },
+    {
+      "name": "a to-do list",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "todo", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Updating its to-dos", "zh-Hans": "正在更新待办" }
+    },
+    {
+      "name": "a command in the words of the agent",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "shell", "text": "Run the auth tests", "described": true, "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Run the auth tests", "zh-Hans": "Run the auth tests" }
+    },
+    {
+      "name": "a command in Chinese words",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "shell", "text": "跑完整的认证测试", "described": true, "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "跑完整的认证测试", "zh-Hans": "正在跑完整的认证测试" }
+    },
+    {
+      "name": "Chinese words that say it goes on",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "shell", "text": "在后台启动服务", "described": true, "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "在后台启动服务", "zh-Hans": "在后台启动服务" }
+    },
+    {
+      "name": "Chinese words that say so with two characters",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "shell", "text": "正在重建索引", "described": true, "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "正在重建索引", "zh-Hans": "正在重建索引" }
+    },
+    {
+      "name": "an agent that thinks",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/Users/me/dev/orbit/gateway", "state": "running", "activity": { "kind": "think", "at": 1000 } },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Thinking", "zh-Hans": "正在想" }
+    },
+    {
+      "name": "an agent that writes its reply",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/Users/me/dev/orbit/gateway", "state": "running", "activity": { "kind": "write", "at": 1000 } },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Writing its reply", "zh-Hans": "正在写回复" }
+    },
+    {
+      "name": "a turn nobody describes, after four minutes",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "turn": { "turn_id": "t", "started_at": 1798034160000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Working · 4m", "zh-Hans": "正在干活 · 4 分钟" }
+    },
+    {
+      "name": "a turn nobody describes, after more than two hours",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "turn": { "turn_id": "t", "started_at": 1798026300000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Working · 2h", "zh-Hans": "正在干活 · 2 小时" }
+    },
+    {
+      "name": "a turn nobody describes, in its first minute",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "turn": { "turn_id": "t", "started_at": 1798034380000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Working", "zh-Hans": "正在干活" }
+    },
+    {
+      "name": "a turn that began later than now, by a device's clock that runs ahead",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "turn": { "turn_id": "t", "started_at": 1798034460000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Working", "zh-Hans": "正在干活" }
+    },
+    {
+      "name": "a turn nobody dated",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/Users/me/dev/orbit/gateway", "state": "running" },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Working", "zh-Hans": "正在干活" }
+    },
+    {
+      "name": "a step nobody named",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "turn": { "turn_id": "t", "started_at": 1798034160000 },
+        "activity": { "kind": "step", "tool_kind": "read", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Working · 4m", "zh-Hans": "正在干活 · 4 分钟" }
+    },
+    {
+      "name": "an activity nobody here has heard of",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "turn": { "turn_id": "t", "started_at": 1798034160000 },
+        "activity": { "kind": "dream", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Working · 4m", "zh-Hans": "正在干活 · 4 分钟" }
+    },
+    {
+      "name": "a turn that has only the reply of the last one",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "turn": { "turn_id": "t", "started_at": 1798034380000 },
+        "activity": { "kind": "reply", "text": "Done.", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Working", "zh-Hans": "正在干活" }
+    },
+    {
+      "name": "a session that is starting",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/Users/me/dev/orbit/gateway", "state": "starting" },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Starting up", "zh-Hans": "正在启动" }
+    },
+    {
+      "name": "a command, with two sub-agents at work",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "shell", "text": "pytest", "at": 1000 },
+        "subagents": { "working": 2, "items": [] }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "2 sub-agents · Running pytest", "zh-Hans": "2 个子 Agent · 正在跑 pytest" }
+    },
+    {
+      "name": "an agent that thinks, with one",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "think", "at": 1000 },
+        "subagents": { "working": 1, "items": [] }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "1 sub-agent · Thinking", "zh-Hans": "1 个子 Agent · 正在想" }
+    },
+    {
+      "name": "an agent that handed the work over",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "turn": { "turn_id": "t", "started_at": 1798034160000 },
+        "subagents": { "working": 3, "items": [] }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "3 sub-agents working", "zh-Hans": "3 个子 Agent 在工作" }
+    },
+    {
+      "name": "the same with one, and its last words",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "turn": { "turn_id": "t", "started_at": 1798034380000 },
+        "activity": { "kind": "reply", "text": "Done.", "at": 1000 },
+        "subagents": { "working": 1, "items": [] }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "1 sub-agent working", "zh-Hans": "1 个子 Agent 在工作" }
+    },
+    {
+      "name": "sub-agents that are all over",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "shell", "text": "pytest", "at": 1000 },
+        "subagents": { "working": 0, "items": [] }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Running pytest", "zh-Hans": "正在跑 pytest" }
+    },
+    {
+      "name": "an approval, with sub-agents at work",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "needs_approval",
+        "activity": { "kind": "ask", "text": "x", "at": 1000 },
+        "subagents": { "working": 2, "items": [] }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "lead": { "tone": "waiting", "text": { "en": "Needs your OK", "zh-Hans": "等你批准" } },
+      "text": { "en": "x", "zh-Hans": "x" }
+    },
+    {
+      "name": "a resume that is set, before everything else",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "idle",
+        "resume": { "at": 1798041000000, "estimated": false, "attempts": 0 },
+        "activity": { "kind": "limit", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Out of quota, back at 3:50 PM", "zh-Hans": "额度用完，15:50 继续" }
+    },
+    {
+      "name": "a resume on another day",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "idle",
+        "resume": { "at": 1798074300000, "estimated": false, "attempts": 0 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Out of quota, back at Dec 24, 1:05 AM", "zh-Hans": "额度用完，12月24日 1:05 继续" }
+    },
+    {
+      "name": "a resume at a time the device worked out",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "idle",
+        "resume": { "at": 1798041000000, "estimated": true, "attempts": 0 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Out of quota, back about 3:50 PM", "zh-Hans": "额度用完，约于 15:50 继续" }
+    },
+    {
+      "name": "a resume that is set while an approval waits",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "needs_approval",
+        "resume": { "at": 1798041000000, "estimated": false, "attempts": 0 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Out of quota, back at 3:50 PM", "zh-Hans": "额度用完，15:50 继续" }
+    },
+    {
+      "name": "out of quota until a time the vendor named",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "idle",
+        "activity": { "kind": "limit", "resets_at": 1798041000000, "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Out of quota until 3:50 PM", "zh-Hans": "额度用完，15:50 恢复" }
+    },
+    {
+      "name": "out of quota, and the vendor named no time",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "idle",
+        "activity": { "kind": "limit", "resets_at": null, "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Out of quota", "zh-Hans": "额度用完" }
+    },
+    {
+      "name": "the last thing it said",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "idle",
+        "activity": { "kind": "reply", "text": "All the types check.", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "All the types check.", "zh-Hans": "All the types check." }
+    },
+    {
+      "name": "the last thing it said, in its terminal",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "readonly",
+        "control": "terminal",
+        "activity": { "kind": "reply", "text": "All the types check.", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "All the types check.", "zh-Hans": "All the types check." }
+    },
+    {
+      "name": "the last thing it said before it was closed",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "stopped",
+        "activity": { "kind": "reply", "text": "All the types check.", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "All the types check.", "zh-Hans": "All the types check." }
+    },
+    {
+      "name": "a session in its terminal that said nothing",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/Users/me/dev/orbit/gateway", "state": "readonly", "control": "terminal" },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Open in its terminal", "zh-Hans": "正在终端里使用" }
+    },
+    {
+      "name": "a session that said nothing",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/Users/me/dev/orbit/gateway", "state": "idle" },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "~/dev/orbit/gateway", "zh-Hans": "~/dev/orbit/gateway" }
+    },
+    {
+      "name": "a session that was closed and said nothing",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/Users/me/dev/orbit/gateway", "state": "stopped" },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "~/dev/orbit/gateway", "zh-Hans": "~/dev/orbit/gateway" }
+    },
+    {
+      "name": "a reply without words",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/Users/me/dev/orbit/gateway", "state": "idle", "activity": { "kind": "reply", "at": 1000 } },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "~/dev/orbit/gateway", "zh-Hans": "~/dev/orbit/gateway" }
+    },
+    {
+      "name": "a folder outside every home",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/srv/orbit", "state": "idle" },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "/srv/orbit", "zh-Hans": "/srv/orbit" }
+    },
+    {
+      "name": "a state nobody here has heard of",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "hibernating",
+        "activity": { "kind": "reply", "text": "Done.", "at": 1000 }
+      },
+      "online": true,
+      "now": 1798034400000,
+      "text": { "en": "Done.", "zh-Hans": "Done." }
+    },
+    {
+      "name": "offline, last heard of at a step",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "running",
+        "activity": { "kind": "step", "tool_kind": "shell", "text": "pytest", "at": 1000 }
+      },
+      "online": false,
+      "now": 1798034400000,
+      "text": { "en": "~/dev/orbit/gateway", "zh-Hans": "~/dev/orbit/gateway" }
+    },
+    {
+      "name": "offline, last heard of with sub-agents at work",
+      "session": { "session_id": "s", "device_id": "d", "cwd": "/Users/me/dev/orbit/gateway", "state": "running", "subagents": { "working": 2, "items": [] } },
+      "online": false,
+      "now": 1798034400000,
+      "text": { "en": "~/dev/orbit/gateway", "zh-Hans": "~/dev/orbit/gateway" }
+    },
+    {
+      "name": "offline, last heard of waiting",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "needs_approval",
+        "activity": { "kind": "ask", "text": "x", "at": 1000 }
+      },
+      "online": false,
+      "now": 1798034400000,
+      "text": { "en": "~/dev/orbit/gateway", "zh-Hans": "~/dev/orbit/gateway" }
+    },
+    {
+      "name": "offline after a turn that failed",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "idle",
+        "activity": { "kind": "failed", "text": "x", "at": 1000 }
+      },
+      "online": false,
+      "now": 1798034400000,
+      "text": { "en": "~/dev/orbit/gateway", "zh-Hans": "~/dev/orbit/gateway" }
+    },
+    {
+      "name": "offline with a resume that is set",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "idle",
+        "resume": { "at": 1798041000000, "estimated": false, "attempts": 0 }
+      },
+      "online": false,
+      "now": 1798034400000,
+      "text": { "en": "~/dev/orbit/gateway", "zh-Hans": "~/dev/orbit/gateway" }
+    },
+    {
+      "name": "offline, and the last thing it said",
+      "session": {
+        "session_id": "s",
+        "device_id": "d",
+        "cwd": "/Users/me/dev/orbit/gateway",
+        "state": "idle",
+        "activity": { "kind": "reply", "text": "Done.", "at": 1000 }
+      },
+      "online": false,
+      "now": 1798034400000,
+      "text": { "en": "Done.", "zh-Hans": "Done." }
+    }
+  ]
+}

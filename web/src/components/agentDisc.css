@@ -1,0 +1,128 @@
+/*
+ * A mark on its small glass disc (`MarkDisc.tsx`): an agent's, with the ring
+ * that says what its session is doing, or a computer's, with its update's. The
+ * ring is a full circle in the state's colour, or an arc that turns.
+ *
+ * The mark is an em square (`AgentLogo`), so the text size here is the mark's,
+ * and larger text makes it larger. The disc is the mark and the room around it,
+ * which is as wide at any size: 44 px in all at the app's own, 32 in a title.
+ */
+.agent-disc {
+  --d: calc(1em + 25px);
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--d);
+  height: var(--d);
+  color: var(--text-body);
+  font-size: 19px;
+  line-height: 1;
+}
+
+.agent-disc[data-size='title'] {
+  --d: calc(1em + 16px);
+  font-size: 16px;
+}
+
+/* As tall as the line it stands in. */
+.agent-disc[data-size='line'] {
+  --d: calc(22em / 13);
+  font-size: 13px;
+}
+
+.agent-disc-body {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+}
+
+/* Over the disc, which is positioned. A mark is a drawing, or an agent's letter. */
+.agent-disc > :is(svg, .agent-logo) {
+  position: relative;
+}
+
+.agent-disc[data-faded] > :is(svg, .agent-logo) {
+  opacity: 0.45;
+}
+
+.agent-disc-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+
+.agent-disc[data-ring='waiting'] > .agent-disc-ring {
+  border: 2px solid var(--state-wait);
+}
+
+.agent-disc[data-ring='failed'] > .agent-disc-ring {
+  border: 2px solid var(--state-fail);
+}
+
+/*
+ * Working: an arc that thickens out of nothing to a round head, and turns. It
+ * turns as a whole, by `transform`, so it is painted once, however many rows of
+ * a list are at it. But a browser draws all that moved in a frame as one
+ * rectangle, and blurs every pane of glass that touches it anew. So the rings
+ * turn by steps, thirty a second and all at the same moments (`MarkDisc.tsx`),
+ * and the one in the transcript half a step after those of the list, so that few
+ * frames have both. In one that has, the rectangle round them still ends over the
+ * fades at the foot of the two columns (`frame.css`, `sidebar.css`). The title's
+ * stands on glass itself: there it is a whole circle, pale, and still.
+ */
+.agent-disc[data-ring='working'][data-size='title'] > .agent-disc-ring {
+  border: 2px solid color-mix(in srgb, var(--state-work) 22%, transparent);
+}
+
+.agent-disc[data-ring='working']:not([data-size='title']) > .agent-disc-ring {
+  animation: rc-spin 2s steps(60) infinite;
+  will-change: transform;
+}
+
+.agent-disc[data-ring='working'][data-size='line'] > .agent-disc-ring {
+  animation-delay: calc(2s / 120);
+}
+
+.agent-disc[data-ring='working']:not([data-size='title']) > .agent-disc-ring::before {
+  --hole: linear-gradient(#000 0 0) content-box;
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 2px;
+  border-radius: 50%;
+  background: conic-gradient(from 150deg, transparent 20deg, var(--state-work) 262deg, transparent 262deg);
+  /* The box less its content: a band as wide as the padding. */
+  -webkit-mask: var(--hole), linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    var(--hole) exclude,
+    linear-gradient(#000 0 0);
+}
+
+/* The head, a circle as wide as the band where the arc ends (150 + 262 degrees),
+   in the arc's colour there but opaque, so the two do not add up. */
+.agent-disc[data-ring='working']:not([data-size='title']) > .agent-disc-ring::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: #2c2c2e;
+  transform: rotate(52deg);
+  transform-origin: 50% calc(var(--d) / 2);
+}
+
+/* Without a connection nobody knows whether it goes on: the arc says what was last heard. */
+.agent-disc[data-ring='working'][data-still] > .agent-disc-ring {
+  animation: none;
+}
+
+/* At rest the arc still says that the session is working. */
+@media (prefers-reduced-motion: reduce) {
+  .agent-disc[data-ring='working']:not([data-size='title']) > .agent-disc-ring {
+    animation: none;
+  }
+}

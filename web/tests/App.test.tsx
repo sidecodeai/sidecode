@@ -9,6 +9,7 @@ import { useSessions } from '../src/stores/sessions';
 import { readSettingsFor, useSettings } from '../src/stores/settings';
 import { strings } from '../src/strings';
 import { devices as deviceFixtures } from '../mock/fixtures';
+import { Address } from './Address';
 
 let requested: string[] = [];
 /** What `GET /api/config` answers; nothing, unless a test draws a screen that reads it. */
@@ -158,7 +159,7 @@ describe('the landing rule', () => {
     // Devices for the length of a round trip.
     expect(screen.queryByRole('heading', { name: strings.devices.title })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: strings.sessions.title })).not.toBeInTheDocument();
-    expect(document.querySelector('.boot')).not.toBeNull();
+    await waitFor(() => expect(document.querySelector('.boot > .loading')).not.toBeNull());
 
     useDevices.getState().replaceAll([deviceFixtures[0]!]);
     await waitFor(() =>
@@ -190,6 +191,46 @@ describe('the landing rule', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: strings.devices.title })).toBeInTheDocument(),
     );
+  });
+});
+
+/** `/sessions/new` is an address like any other: opened, reloaded and come back to. */
+describe('the page that starts a session', () => {
+  const renderAt = (path: string) =>
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+        <Address />
+      </MemoryRouter>,
+    );
+  const onPage = async (computer: string) => {
+    expect(await screen.findByRole('heading', { name: strings.start.title })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: `${strings.start.chooseDevice}, ${computer}, online` }),
+    ).toBeInTheDocument();
+  };
+
+  it('opens from its address, on the computer it names', async () => {
+    stubFetch(200);
+    useAuth.setState({ status: 'signed-in', username: 'admin' });
+    useSessions.setState({ loaded: true, sessions: {} });
+    useDevices.setState({ devices: deviceFixtures, loaded: true });
+    renderAt('/sessions/new?device=dev-ci');
+
+    await onPage('ci-runner-01');
+  });
+
+  it('is come back to after signing in, computer and all', async () => {
+    stubFetch(401);
+    renderAt('/sessions/new?device=dev-ci');
+    // The login card is drawn a moment before the address is its own.
+    await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent(/^\/login$/));
+    expect(screen.getByText(strings.login.subtitle)).toBeInTheDocument();
+
+    useAuth.setState({ status: 'signed-in', username: 'admin' });
+    useSessions.setState({ loaded: true, sessions: {} });
+    useDevices.getState().replaceAll(deviceFixtures);
+    await onPage('ci-runner-01');
   });
 });
 

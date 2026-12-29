@@ -15,7 +15,7 @@ import type {
   WireError,
 } from '../protocol/types';
 
-export type { User, UserRecord, UserRole, UserState };
+export type { User, UserRole };
 
 export class ApiError extends Error {
   readonly status: number;

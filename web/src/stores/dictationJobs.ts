@@ -67,7 +67,7 @@ export interface DictationJob {
 /** Where a handed-over dictation reports: the transcript so far, and its end. */
 export interface TranscriptSink {
   (text: string, isFinal: boolean, interrupted?: boolean, notice?: DictationNotice): void;
-  /** How the run behind the sink is closed if the store is emptied before it ends. */
+  /** How the run behind the sink is closed if its words are given up before it ends. */
   bindCancel: (cancel: () => void) => void;
 }
 
@@ -113,6 +113,11 @@ interface JobsState {
    */
   forget: (key: string) => void;
   /**
+   * The person gives up the words that are still on their way: the run behind
+   * them is closed and nothing of it lands. What the draft holds by now stays.
+   */
+  abandon: (key: string) => void;
+  /**
    * The composer lets go of a dictation midway — it is going away, or (A57) a
    * batch dictation's field was reached for: take over from Done on.
    */
@@ -126,7 +131,7 @@ const runs = new Map<string, AbortController>();
 const attached = new Set<string>();
 /** The gates of the fields on screen, by session. */
 const gates = new Map<string, LandingGate>();
-/** Bumped by `reset`: a sink handed out before it belongs to an account that left. */
+/** Bumped by `reset`: what began before it belongs to an account that left. */
 let epoch = 0;
 
 /**
@@ -134,8 +139,8 @@ let epoch = 0;
  * tell that it no longer belongs to anyone.
  */
 export const jobsEpoch = (): number => epoch;
-/** Closers of the handed-over runs still going, for `reset`. */
-const handedOver = new Set<() => void>();
+/** The handed-over runs whose words are still awaited, by draft, and how each is closed. */
+const awaited = new Map<string, { close: () => void }>();
 
 const textOf = (key: string): string => useDrafts.getState().drafts[key]?.text ?? '';
 
@@ -262,6 +267,14 @@ export const useDictationJobs = create<JobsState>((set, get) => {
       remove(key);
     },
 
+    abandon: (key) => {
+      const run = awaited.get(key);
+      if (!run) return;
+      awaited.delete(key);
+      run.close();
+      remove(key);
+    },
+
     handoff: (key, { base, applied, plan, mode, editTs }) => {
       // The words spoken so far are not final, so they are taken out of the
       // draft only while it still holds exactly them; a draft the person has
@@ -276,18 +289,20 @@ export const useDictationJobs = create<JobsState>((set, get) => {
         unseen: false,
         typedOver: false,
       });
-      const born = epoch;
-      let cancel: (() => void) | null = null;
+      const run = { close: () => {} };
+      awaited.set(key, run);
+      /** False once the person has given the words up, or their account has left. */
+      const wanted = () => awaited.get(key) === run;
       const sink = (
         text: string,
         isFinal: boolean,
         interrupted?: boolean,
         notice?: DictationNotice,
       ) => {
-        if (born !== epoch || !isFinal) return;
-        if (cancel) handedOver.delete(cancel);
+        if (!isFinal || !wanted()) return;
         const land = () => {
-          if (born !== epoch) return;
+          if (!wanted()) return;
+          awaited.delete(key);
           const draft = useDrafts.getState().drafts[key];
           // Words for the draft set aside while a queued message is edited
           // wait there, and nothing is asked of the model about them.
@@ -310,16 +325,15 @@ export const useDictationJobs = create<JobsState>((set, get) => {
       };
       return Object.assign(sink, {
         bindCancel: (close: () => void) => {
-          cancel = close;
-          handedOver.add(close);
+          run.close = close;
         },
       });
     },
 
     reset: () => {
       epoch += 1;
-      for (const close of handedOver) close();
-      handedOver.clear();
+      for (const { close } of awaited.values()) close();
+      awaited.clear();
       for (const controller of runs.values()) controller.abort();
       runs.clear();
       set({ jobs: {} });

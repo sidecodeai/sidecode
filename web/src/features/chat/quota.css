@@ -1,0 +1,133 @@
+/*
+ * What the accounts on the conversation's computer have left: the capsule of
+ * rings in the sidebar's bar (`QuotaCapsule.tsx`) and the panel it opens.
+ */
+.quota-capsule {
+  --c: 20px;
+  flex: none;
+  display: flex;
+  height: var(--bar-h);
+  padding: 5px;
+  border: none;
+  border-radius: var(--c);
+  color: inherit;
+  animation: quota-in var(--dur) var(--ease);
+}
+
+@keyframes quota-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (hover: hover) {
+  .quota-capsule:hover {
+    background: linear-gradient(var(--hover), var(--hover)) var(--glass-body);
+  }
+}
+
+/* On the rail the capsule stands up, and each ring is cut back where the one
+   above it passes, as the one before it does on the level. */
+.quota-capsule.upright {
+  flex-direction: column;
+  height: auto;
+}
+
+.quota-capsule.upright > .quota-ring + .quota-ring {
+  margin-top: -8px;
+  margin-left: 0;
+}
+
+.quota-capsule.upright > .quota-ring + .quota-ring > svg:not(.agent-logo) {
+  --cut: radial-gradient(circle at 15px -7px, transparent 16.6px, #000 17.1px);
+}
+
+/* --- the panel ------------------------------------------------------------ */
+
+/* As wide as the sidebar's rows, which it lies over. */
+.quota-panel {
+  width: calc(var(--sidebar-w) - 2 * var(--sp-2));
+  padding: 14px var(--sp-4);
+  overflow-y: auto;
+  color: var(--text-object);
+  font-size: 12.5px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+/* It holds the focus only so that it is read out and keys reach it. */
+.quota-panel:focus-visible {
+  outline: none;
+}
+
+.quota-title {
+  margin: 0;
+  color: var(--text-name);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.quota-account {
+  margin-top: 14px;
+}
+
+.quota-account-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--text-body);
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+
+.quota-account-name > .agent-logo {
+  flex: none;
+  font-size: 14px;
+}
+
+.quota-account-name > small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-verb);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.quota-left-line {
+  margin-top: var(--sp-2);
+}
+
+.quota-bar {
+  --left: var(--quota);
+  display: block;
+  height: 3px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: var(--fill-selected);
+  overflow: hidden;
+}
+
+.quota-bar[data-level='low'] {
+  --left: var(--state-wait);
+}
+
+.quota-bar[data-level='last'] {
+  --left: var(--state-fail);
+}
+
+.quota-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--left);
+}
+
+.quota-age {
+  margin-top: 14px;
+  color: var(--text-verb);
+  font-size: var(--fs-12);
+}

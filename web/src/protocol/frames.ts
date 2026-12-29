@@ -7,13 +7,13 @@ import type {
   BoardStatus,
   Command,
   Device,
-  GitInfo,
   OutgoingAttachment,
   PolishInfo,
   Preferences,
   QuestionAnswers,
   QueuedMessage,
   Session,
+  SessionActivity,
   SessionEvent,
   User,
   WireError,
@@ -75,6 +75,14 @@ export type PushFrame =
   | { type: 'device.removed'; device_id: string }
   | { type: 'session.updated'; session: Session }
   | { type: 'session.removed'; session_id: string; device_id: string }
+  // A73: only the session's `activity` changed. Everything else of the summary,
+  // `updated_at` included, stands, and a session the app does not hold is skipped.
+  | {
+      type: 'session.activity';
+      device_id: string;
+      session_id: string;
+      activity: SessionActivity | null;
+    }
   // Amendment A5: the gateway stamps `device_id` on forwarded session frames.
   // `session_id` stays the primary key; `device_id` is routing information.
   | { type: 'session.event'; session_id: string; device_id?: string; event: SessionEvent }
@@ -173,6 +181,22 @@ export interface SessionResult {
 
 export interface BlockResult {
   event: SessionEvent;
+}
+
+/** A77: one piece of a file on the session's computer, and what the file is. */
+export interface FilePiece {
+  /** The full path the device found it at. */
+  path: string;
+  /** Of the whole file, in bytes. */
+  size: number;
+  modified: number;
+  /** Told by how the file begins; `other` cannot be shown and has no `data`. */
+  kind: 'image' | 'text' | 'other';
+  mime?: string;
+  /** Base64 of at most 512 KiB, from the `offset` that was asked for. */
+  data?: string;
+  /** The `offset` of the next piece, null after the last one. */
+  next?: number | null;
 }
 
 /** A22: the device took the update and names the build it is leaving. */
@@ -283,6 +307,8 @@ export interface RequestMap {
     HistoryResult,
   ];
   'session.block': [{ session_id: string; block_id: string }, BlockResult];
+  /** A77: `path` as the agent wrote it; `modified` from the second piece on, `conflict` once it is another. */
+  'session.file': [{ session_id: string; path: string; offset?: number; modified?: number }, FilePiece];
   'session.queue_remove': [{ session_id: string; queued_id: string }, Record<string, never>];
   /**
    * A35: schedule the resume of §7.2 for `at`, or move the pending one there.
@@ -335,8 +361,3 @@ export interface RequestMap {
 export type RequestType = keyof RequestMap;
 export type RequestParams<T extends RequestType> = RequestMap[T][0];
 export type RequestResult<T extends RequestType> = RequestMap[T][1];
-
-export interface GitProbe extends GitResult {
-  path: string;
-}
-export type { GitInfo };

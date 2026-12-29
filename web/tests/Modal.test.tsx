@@ -1,19 +1,23 @@
 /**
- * The overlays' focus handling (`Modal.tsx`, shared by `Modal`, `Drawer` and
+ * The dialogs' focus handling (`Modal.tsx`, shared by `Modal` and
  * `ConfirmDialog`): focus goes to the first field when one opens and back to
  * where it was when it closes, Escape closes only the top one, and a parent
  * that re-renders — handing a new `onClose` every time, as any inline arrow
  * does — moves nothing. An effect that depended on `onClose` would be torn down
  * and set up again by each of those renders, giving focus back to the opener and
  * then to the first field in the middle of what the person is typing, and ending
- * an input method's composition, in every dialog. Tab does not leave the one on
- * top (`keepTabIn.ts`).
+ * an input method's composition, in every dialog. Both are drawn on the body,
+ * whatever they are opened in, on the level popovers share. The page under them
+ * neither scrolls nor moves (`holdPage.ts`), and Tab does not go to it
+ * (`keepTabIn.ts`).
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ConfirmDialog, Drawer, Modal } from '../src/components/Modal';
+import { ConfirmDialog, Modal } from '../src/components/Modal';
 import { Menu } from '../src/components/Popover';
 
 afterEach(() => {
@@ -21,6 +25,11 @@ afterEach(() => {
 });
 
 const field = (): HTMLInputElement => screen.getByRole('textbox', { name: 'Field' });
+
+/** A stylesheet without its comments: jsdom applies none. */
+const styles = (path: string): string =>
+  readFileSync(join(process.cwd(), 'src', path), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const sheet = (name: string): string => styles(`components/${name}`);
 
 describe('opening and closing', () => {
   /** A page with a button that opens a dialog around one field. */
@@ -74,22 +83,6 @@ describe('a parent that re-renders', () => {
     expect(field()).toHaveValue('abcdef');
     expect(field().selectionStart).toBe(2);
     expect(field().selectionEnd).toBe(2);
-  });
-
-  it('does the same for a drawer', async () => {
-    const drawer = (onClose: () => void) => (
-      <Drawer open onClose={onClose} title="Drawer">
-        <input aria-label="Field" />
-      </Drawer>
-    );
-    const { rerender } = render(drawer(() => undefined));
-    await userEvent.type(field(), 'abc');
-    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
-
-    rerender(drawer(() => undefined));
-
-    expect(focus).not.toHaveBeenCalled();
-    expect(field()).toHaveFocus();
   });
 
   it('does the same for a confirmation, which is a modal around two buttons', async () => {
@@ -195,16 +188,18 @@ describe('Tab in a dialog', () => {
   const nothing = (): void => undefined;
   const button = (name: string): HTMLElement => screen.getByRole('button', { name });
 
-  /** What has the focus, by name, and again after each of so many presses. */
+  /** What has the focus, by name. */
+  const focused = (): string => {
+    const el = document.activeElement;
+    return el?.getAttribute('aria-label') ?? (el === document.body ? 'nothing' : (el?.textContent ?? ''));
+  };
+
+  /** What has the focus, and again after each of so many presses. */
   async function walk(times: number, shift = false): Promise<string[]> {
-    const name = (): string => {
-      const el = document.activeElement;
-      return el?.getAttribute('aria-label') ?? (el === document.body ? 'nothing' : (el?.textContent ?? ''));
-    };
-    const trail = [name()];
+    const trail = [focused()];
     for (let i = 0; i < times; i += 1) {
       await userEvent.tab({ shift });
-      trail.push(name());
+      trail.push(focused());
     }
     return trail;
   }
@@ -279,42 +274,85 @@ describe('Tab in a dialog', () => {
     expect([field().selectionStart, field().selectionEnd]).toEqual([0, 6]);
   });
 
-  describe('whose text scrolls', () => {
-    /** The text as a browser has it: a box that scrolls takes the focus, and its `tabIndex` is -1. */
-    function scrolling(): HTMLElement {
-      const text = screen.getByText('A great deal of text').parentElement as HTMLElement;
-      text.style.overflow = 'auto';
-      text.focus = () => {
-        text.tabIndex = -1;
-        HTMLElement.prototype.focus.call(text);
-        text.removeAttribute('tabindex');
-      };
-      return text;
+  describe('with a long text', () => {
+    const text = 'A great deal of text';
+
+    /** Its height, in a box of 100. jsdom has none, and like Safari gives no focus to a box itself. */
+    function measure(height: number): void {
+      const box = screen.getByText(text).parentElement as HTMLElement;
+      box.style.overflowY = 'auto';
+      vi.spyOn(box, 'clientHeight', 'get').mockReturnValue(100);
+      vi.spyOn(box, 'scrollHeight', 'get').mockReturnValue(height);
     }
 
     const terms = (link?: ReactNode) => (
-      <Modal open onClose={nothing} title="Terms" footer={<button type="button">Agree</button>}>
-        <p>A great deal of text</p>
+      <Modal
+        open
+        onClose={nothing}
+        title="Terms"
+        footer={
+          <>
+            <button type="button">Not now</button>
+            <button type="button">Agree</button>
+          </>
+        }
+      >
+        <p>{text}</p>
         {link}
       </Modal>
     );
 
-    it('stops at the text itself, which the arrow keys scroll from there', async () => {
+    it('stops at a text that scrolls, either way round: the arrow keys scroll it from there', async () => {
       render(terms());
-      const text = scrolling();
-      expect(button('Agree')).toHaveFocus();
+      measure(300);
 
-      await userEvent.tab();
-      expect(text).toHaveFocus();
+      expect(await walk(4)).toEqual(['Not now', 'Agree', text, 'Not now', 'Agree']);
+      expect(await walk(4, true)).toEqual(['Agree', 'Not now', text, 'Agree', 'Not now']);
     });
 
-    it('stops at what is in the text, if anything, from where the arrow keys scroll it as well', async () => {
+    it('stops at what is in the text instead, if anything: they scroll it from there as well', async () => {
       render(terms(<a href="/privacy">Policy</a>));
-      scrolling();
+      measure(300);
+
+      expect(await walk(4)).toEqual(['Not now', 'Agree', 'Policy', 'Not now', 'Agree']);
+      expect(await walk(4, true)).toEqual(['Agree', 'Not now', 'Policy', 'Agree', 'Not now']);
+    });
+
+    it('does not stop at a text that fits', async () => {
+      render(terms());
+      measure(100);
+
+      expect(await walk(3)).toEqual(['Not now', 'Agree', 'Not now', 'Agree']);
+      expect(await walk(3, true)).toEqual(['Agree', 'Not now', 'Agree', 'Not now']);
+    });
+
+    it('is still at the text after a look at another window, and leaves nothing on it after that', async () => {
+      render(terms());
+      measure(300);
+      await walk(2);
+      const box = document.activeElement as HTMLElement;
+      expect(box).toHaveTextContent(text);
+
+      // The window has lost the focus, and nothing else in it has got it.
+      fireEvent.blur(box);
+      expect(box).toHaveAttribute('tabindex', '-1');
 
       await userEvent.tab();
-      expect(screen.getByRole('link', { name: 'Policy' })).toHaveFocus();
+      expect(button('Not now')).toHaveFocus();
+      expect(box).not.toHaveAttribute('tabindex');
     });
+  });
+
+  it('goes on to the buttons, though Safari passes over every one by default', () => {
+    render(form());
+    const after = screen.getByRole('dialog').nextElementSibling as HTMLElement;
+    // From any of them on, the browser's next stop is the one behind the dialog.
+    const next = (): string => {
+      after.focus();
+      return focused();
+    };
+
+    expect([focused(), next(), next(), next()]).toEqual(['Field', 'Cancel', 'Save', 'Field']);
   });
 
   it('stays on the dialog while nothing in it can be pressed, and goes on when something can', async () => {
@@ -433,5 +471,261 @@ describe('Tab in a dialog', () => {
     rerender(page(null));
 
     expect(await walk(3)).toEqual(['nothing', 'Before', 'After', 'nothing']);
+  });
+});
+
+describe('where a dialog is drawn', () => {
+  const nothing = (): void => undefined;
+  const shade = (name: string): HTMLElement => {
+    const el = screen.getByRole('dialog', { name }).closest<HTMLElement>('.overlay');
+    if (!el) throw new Error('no shade');
+    return el;
+  };
+
+  /** Each kind of dialog, open or not. */
+  const kinds = {
+    modal: (open: boolean) => (
+      <Modal open={open} onClose={nothing} title="It">
+        <p>Body</p>
+      </Modal>
+    ),
+    confirmation: (open: boolean) => (
+      <ConfirmDialog
+        open={open}
+        onClose={nothing}
+        onConfirm={nothing}
+        title="It"
+        body="Body"
+        confirmLabel="Yes"
+      />
+    ),
+  };
+
+  it.each(Object.entries(kinds))('puts a %s on the body, and nothing where it is written', (_, kind) => {
+    const { container } = render(kind(true));
+
+    expect(shade('It').parentElement).toBe(document.body);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it.each(Object.entries(kinds))('draws nothing of a closed %s', (_, kind) => {
+    const { container } = render(kind(false));
+
+    expect(container).toBeEmptyDOMElement();
+    expect(document.querySelector('.overlay')).toBeNull();
+  });
+
+  it('is the same out of a bar of glass on a layer of its own, which would hold it', async () => {
+    function Bar() {
+      const [open, setOpen] = useState(false);
+      return (
+        <header style={{ position: 'relative', zIndex: 6, backdropFilter: 'blur(14px)' }}>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open
+          </button>
+          <Modal open={open} onClose={() => setOpen(false)} title="Dialog">
+            <input aria-label="Field" />
+          </Modal>
+        </header>
+      );
+    }
+    render(<Bar />);
+    const opener = screen.getByRole('button', { name: 'Open' });
+    await userEvent.click(opener);
+
+    expect(shade('Dialog').parentElement).toBe(document.body);
+    expect(field()).toHaveFocus();
+    expect(document.body.style.overflow).toBe('hidden');
+
+    await userEvent.click(field());
+    expect(screen.getByRole('dialog', { name: 'Dialog' })).toBeInTheDocument();
+
+    await userEvent.click(shade('Dialog'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+    expect(document.body.style.overflow).toBe('');
+  });
+
+  it('is over what was open before it, and under what opens in it', async () => {
+    function Page() {
+      const [asking, setAsking] = useState(false);
+      return (
+        <Modal open onClose={nothing}>
+          <button type="button" onClick={() => setAsking(true)}>
+            Ask
+          </button>
+          <Modal open={asking} onClose={() => setAsking(false)} title="Dialog">
+            <Menu
+              label="One"
+              ariaLabel="Choice"
+              value="one"
+              options={[{ id: 'one', label: 'One' }]}
+              onSelect={nothing}
+            />
+          </Modal>
+        </Modal>
+      );
+    }
+    render(<Page />);
+    const ask = screen.getByRole('button', { name: 'Ask' });
+    await userEvent.click(ask);
+    await userEvent.click(screen.getByRole('button', { name: /Choice/ }));
+
+    // One level, so the last on the body is the one on top.
+    const list = screen.getByRole('listbox', { name: 'Choice' }).closest('.popover-panel');
+    const floating = [...document.body.children].filter((el) => el.matches('.overlay, .popover-panel'));
+    expect(floating).toEqual([ask.closest('.overlay'), shade('Dialog'), list]);
+    const level = /z-index: var\(--z-popover\);/;
+    expect(sheet('overlay.css').split('}')[0]).toMatch(level);
+    expect(/\n\.popover-panel \{[^}]*\}/.exec(sheet('popover.css'))?.[0]).toMatch(level);
+  });
+});
+
+describe('the page under a dialog', () => {
+  const page = document.documentElement;
+  const nothing = (): void => undefined;
+
+  /** A page that is wider by its scroll bar for as long as it does not scroll. */
+  function scrollBarOf(px: number): void {
+    vi.spyOn(page, 'getBoundingClientRect').mockImplementation(
+      () => ({ width: document.body.style.overflow === 'hidden' ? 1440 : 1440 - px }) as DOMRect,
+    );
+  }
+
+  const keptClear = (): string => page.style.getPropertyValue('--page-bar');
+
+  const dialogs = (first: boolean, second: boolean) => (
+    <>
+      <Modal open={first} onClose={nothing} title="First">
+        One
+      </Modal>
+      <Modal open={second} onClose={nothing} title="Second">
+        Two
+      </Modal>
+    </>
+  );
+
+  it('keeps clear the room its scroll bar had, until the dialog closes', () => {
+    scrollBarOf(15);
+    const { rerender } = render(dialogs(true, false));
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(keptClear()).toBe('15px');
+
+    rerender(dialogs(false, false));
+    expect(document.body.style.overflow).toBe('');
+    expect(keptClear()).toBe('');
+  });
+
+  it('keeps nothing clear where the bar lies over the page, or there is none', () => {
+    scrollBarOf(0);
+    render(dialogs(true, false));
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(keptClear()).toBe('');
+  });
+
+  it.each([
+    ['the first', false, true],
+    ['the second', true, false],
+  ])('is held until the last of two has closed, %s going before it', (_which, first, second) => {
+    scrollBarOf(15);
+    const { rerender } = render(dialogs(true, true));
+    rerender(dialogs(first, second));
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(keptClear()).toBe('15px');
+
+    rerender(dialogs(false, false));
+    expect(document.body.style.overflow).toBe('');
+    expect(keptClear()).toBe('');
+  });
+
+  it('stays where it is, and so does what is placed by the edge of the window', () => {
+    const rule = (path: string, selector: string): string =>
+      styles(path).split(`\n${selector} {`)[1]?.split('}')[0] ?? '';
+    expect(rule('styles/tokens.css', ':root')).toMatch(/--page-bar: 0px;/);
+    expect(rule('styles/base.css', 'body')).toMatch(/padding-right: var\(--page-bar\)/);
+    expect(rule('features/live/live.css', '.popover-panel.live-panel')).toMatch(
+      /right: calc\([^;]*\+ var\(--page-bar\)\)/,
+    );
+    const notice = rule('components/staleBuildNotice.css', '.stale-notice.popover-panel');
+    expect(notice).toMatch(/left: calc\(50% - var\(--page-bar\) \/ 2\)/);
+    expect(notice).toMatch(/max-width: calc\(100% - [^;]* - var\(--page-bar\)\)/);
+  });
+});
+
+describe('a dialog that cannot be closed just now', () => {
+  it('keeps the focus in it through a press on its shade', async () => {
+    render(
+      <Modal open onClose={() => undefined} title="Dialog">
+        <input aria-label="Field" />
+      </Modal>,
+    );
+    const inside = screen.getByRole('dialog');
+    expect(field()).toHaveFocus();
+
+    await userEvent.click(inside.closest('.overlay') as HTMLElement);
+
+    expect(inside).toBeInTheDocument();
+    expect(field()).toHaveFocus();
+  });
+});
+
+describe('the shape of a dialog', () => {
+  it('has the corner of a card, and stands square on the foot of a phone', () => {
+    render(
+      <Modal open onClose={vi.fn()} title="Dialog">
+        <input aria-label="Field" />
+      </Modal>,
+    );
+    expect(screen.getByRole('dialog')).toHaveClass('modal', 'squircle');
+
+    const overlay = sheet('overlay.css');
+    expect(overlay).toMatch(/\.modal \{\s*--r: var\(--r-card\);/);
+    const phone = overlay.slice(overlay.indexOf('@media (max-width: 640px)'));
+    expect(phone).toMatch(/\.modal \{[^}]*border-bottom-right-radius: 0;\s*border-bottom-left-radius: 0;/);
+  });
+
+  it('is made of what a page’s card is, solid, so that a white field stands out on it', () => {
+    const overlay = sheet('overlay.css');
+    const material = /\n\.modal \{([^}]*)\}/.exec(overlay)?.[1];
+    expect(material).toMatch(/background: var\(--sheet-solid\);/);
+    expect(material).toMatch(/box-shadow: var\(--contrast-line\), var\(--sheet-rims\), var\(--shadow-modal\);/);
+    expect(overlay).not.toMatch(/\n\s*\.modal[^{]*\{[^}]*(?:backdrop-filter|background: var\(--surface\))/);
+    expect(sheet('ui.css')).toMatch(/\n\.field \{[^}]*background: var\(--surface\);/);
+  });
+
+  it('wears the ring of its text, whose own the fade at the text’s edges would cut away', () => {
+    const overlay = sheet('overlay.css');
+    expect(overlay).toMatch(/\n\.modal-body \{[^}]*mask: var\(--dissolve\);/);
+    const ring = /\.modal:focus-visible,\s*\.modal:has\(> \.modal-body:focus-visible\) \{([^}]*)\}/.exec(overlay)?.[1];
+    // Inside the edge, which on a phone is the window's.
+    expect(ring).toMatch(/outline: 2px solid var\(--ink\);\s*outline-offset: -2px;/);
+  });
+
+  it('has its buttons together at the end of the line, with no line drawn over them', () => {
+    const foot = /\n\.modal-foot \{([^}]*)\}/.exec(sheet('overlay.css'))?.[1];
+    expect(foot).toMatch(/justify-content: flex-end;\s*gap: var\(--sp-2\);/);
+    expect(foot).not.toMatch(/border/);
+  });
+
+  it('asks in red about what cannot be taken back, and in ink about anything else', () => {
+    const ask = (danger: boolean) =>
+      render(
+        <ConfirmDialog
+          open
+          title="Sure?"
+          body="It goes."
+          confirmLabel="Go on"
+          danger={danger}
+          onClose={vi.fn()}
+          onConfirm={vi.fn()}
+        />,
+      );
+    const goOn = () => screen.getByRole('button', { name: 'Go on' });
+
+    const { unmount } = ask(true);
+    expect(goOn()).toHaveClass('danger-glass');
+    unmount();
+    ask(false);
+    expect(goOn()).toHaveClass('ink-glass');
   });
 });

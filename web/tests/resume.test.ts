@@ -158,7 +158,7 @@ describe("the mock gateway's paused session", () => {
     const paused = sessions.find((s) => s.session_id === 'ses-limit');
     expect(paused?.resume?.estimated).toBe(false);
     expect(paused?.resume?.window_minutes).toBe(300);
-    // The dot is not changed by a pending resume: the session is idle.
+    // A pending resume changes nothing of the state: the session is idle.
     expect(paused?.state).toBe('idle');
   });
 

@@ -13,6 +13,8 @@
   color: var(--ink);
   font-size: var(--fs-14);
   font-weight: 500;
+  /* A link can be drawn as a button too. */
+  text-decoration: none;
   white-space: nowrap;
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
     opacity var(--dur-fast) var(--ease);
@@ -29,30 +31,6 @@
 .btn:disabled {
   opacity: 0.45;
   cursor: default;
-}
-
-.btn.primary {
-  background: var(--ink);
-  color: var(--ink-inverse);
-}
-
-.btn.primary:hover:not(:disabled) {
-  background: #262626;
-}
-
-.btn.primary:disabled {
-  background: #b9b9b4;
-  color: #fff;
-  opacity: 1;
-}
-
-.btn.danger {
-  color: var(--danger);
-  background: var(--danger-soft);
-}
-
-.btn.danger:hover:not(:disabled) {
-  background: #fbdedb;
 }
 
 .btn.ghost {
@@ -75,6 +53,67 @@
   font-size: var(--fs-15);
 }
 
+/* One whose words change is as wide as the longest of them, unseen and unread here. */
+.btn[data-widest] {
+  flex-direction: column;
+  gap: 0;
+}
+
+.btn[data-widest]::before {
+  content: attr(data-widest);
+  height: 0;
+  visibility: hidden;
+}
+
+/*
+ * On the canvas a button is made of what floats there (`.glass`). On a card or in
+ * a dialog, a sheet already, it is flat: glass on glass has smudges for ends. The
+ * one thing to press next is dark glass on all of them, and red where it cannot
+ * be taken back (glass.css).
+ */
+.btn.glass,
+.btn.ink-glass {
+  --c: 18px;
+}
+
+.btn.glass {
+  color: var(--icon);
+}
+
+.btn.glass:hover:not(:disabled),
+.btn.glass:active:not(:disabled) {
+  background: linear-gradient(var(--hover), var(--hover)) var(--glass-body);
+}
+
+.btn.ink-glass:hover:not(:disabled),
+.btn.ink-glass:active:not(:disabled) {
+  background: linear-gradient(#3b3b41, #252529 46%, #1b1b1e);
+}
+
+.btn.danger-glass:hover:not(:disabled),
+.btn.danger-glass:active:not(:disabled) {
+  background: linear-gradient(#d75246, #c44236 46%, #b2392c);
+}
+
+/* Not yet: it rests on the quiet fill, as a composer's Send does with nothing to send. */
+.btn:is(.ink-glass, .danger-glass):disabled {
+  background: var(--fill-quiet);
+  box-shadow: none;
+  color: var(--text-extra);
+  opacity: 1;
+}
+
+/* A button that is part of a sentence: underlined, in the words' own size. */
+.link-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  color: var(--ink);
+}
+
 .icon-btn {
   display: inline-flex;
   align-items: center;
@@ -93,138 +132,214 @@
   color: var(--ink);
 }
 
-.card {
-  background: var(--surface);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-soft);
+/*
+ * These are a shade under white, so what is a light grey on white, a button or a
+ * badge, is a step darker on them.
+ */
+.group-card,
+.page-card,
+.modal {
+  --surface-muted: var(--fill-count);
+  --surface-active: var(--fill-selected);
 }
 
 /*
- * A list of rows on one surface: hairlines part the rows, never the last one,
- * and the surface itself carries no border.
+ * A group of rows on a page, drawn with `.glass-flat` and `.squircle`. Nothing
+ * is drawn around it or between two of its rows, which their own height parts. A
+ * row that tints under the pointer has the group's corner less the padding, so
+ * the two share a centre.
  */
-.surface {
-  background: var(--surface);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-soft);
-  overflow: hidden;
+.group-card {
+  --r: var(--r-group);
+  --c: 30px;
+  padding: 8px;
 }
 
-/* Caption above a surface. Sentence case: nothing in the app is re-cased. */
+/* A group's caption, on the canvas over it and flush with the words in its rows.
+   Sentence case: nothing in the app is re-cased. */
 .group-title {
-  font-size: var(--fs-12);
-  line-height: 1.4;
-  color: var(--ink-tertiary);
-  font-weight: 600;
   margin: 0 0 var(--sp-2);
-  padding-left: var(--sp-4);
+  padding-left: calc(8px + var(--sp-4));
+  color: var(--text-group);
+  font-size: var(--fs-13);
+  font-weight: 500;
+  line-height: 1.4;
 }
 
-/* Search field shared by the Sessions page and the chat sidebar. */
-.search-field {
-  flex: 1;
+/*
+ * A page that is one form or one question, on a `.sheet` in the middle of the
+ * canvas, its corner a step larger than a panel's. A phone has no room for a
+ * thing to float in, so there the same lies on the canvas itself.
+ */
+.page-card {
+  --r: var(--r-group);
+  width: 100%;
+  max-width: 460px;
+  padding: var(--sp-8);
+}
+
+/* It is the page and does not come over one, as a panel does: a lighter shadow,
+   and no hairline around it. */
+.page-card.sheet {
+  box-shadow:
+    var(--contrast-line),
+    var(--sheet-rims),
+    0 1px 3px rgba(10, 10, 28, 0.04),
+    0 8px 24px rgba(10, 10, 28, 0.06);
+}
+
+/* The product's mark over the card's title (`CardHead.tsx`), whose CJK punctuation
+   is half-width, so that a mark at its end does not push it off the middle. */
+.card-head {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--sp-2);
-  height: 34px;
+  gap: var(--sp-3);
+  text-align: center;
+  text-wrap: balance;
+  font-feature-settings: 'halt';
+  text-spacing-trim: trim-start;
+}
+
+/* Every title a card may change to has the same place (`among`), which is as tall
+   as the tallest of them: what stands under it is not moved by one that takes a
+   line more. Only the one it has now is drawn, or read out. */
+.card-title {
+  display: grid;
+  align-items: center;
+}
+
+.card-title > * {
+  grid-area: 1 / 1;
+}
+
+.card-title > [aria-hidden='true'] {
+  visibility: hidden;
+}
+
+/* A page's title where it stands alone in the middle, as over a new session. */
+.page-title {
+  color: var(--text-name);
+  font-size: var(--fs-28);
+  font-weight: 600;
+  line-height: calc(38em / 28);
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+
+/* On a card it is a step smaller, 26 px and 23 px on a phone: the longest title of
+   the sign-in card takes one line, in either language. */
+.card-title > .page-title {
+  font-size: calc(var(--fs-28) * 13 / 14);
+  line-height: calc(36em / 26);
+}
+
+/* The line under a card's buttons that leads elsewhere: a link as it reads, with
+   room for a finger, some of it from the card's edge. */
+.card-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  min-height: 44px;
+  margin-bottom: calc(var(--sp-3) * -1);
   padding: 0 var(--sp-3);
-  border: none;
-  border-radius: var(--r-pill);
-  background: var(--surface-muted);
-  color: var(--ink-tertiary);
-  max-width: 320px;
-  transition: background var(--dur-fast) var(--ease);
+  border: 0;
+  background: none;
+  color: var(--text-name);
+  font-size: var(--fs-13);
+  text-align: center;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
-.search-field:focus-within {
-  background: var(--surface-active);
+.card-link:hover:not(:disabled) {
+  text-decoration-color: currentColor;
 }
 
-.search-field input {
-  flex: 1;
-  border: none;
-  outline: none;
-  background: transparent;
-  font-size: var(--fs-14);
-  color: var(--ink);
-  min-width: 0;
-}
-
-.search-field input::-webkit-search-cancel-button {
-  appearance: none;
-}
-
-/*
- * A group caption that doubles as its disclosure control. The chevron takes the
- * gutter, so the label keeps the indent a plain caption has. It is never wider
- * than its list: a device name too long for the line ends in its ellipsis
- * rather than widen the list into a sideways scroll.
- */
-.group-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  max-width: 100%;
-  padding: var(--sp-1) var(--sp-2) var(--sp-1) 0;
-  border: none;
-  background: transparent;
-  transition: color var(--dur-fast) var(--ease);
-}
-
-.group-head:not([aria-disabled='true']):hover {
-  color: var(--ink-secondary);
-}
-
-/*
- * A header the group is held open under — a search or a status is showing it —
- * takes no click, so it gives no hint that it would: no pointer, and no hover
- * ink above. Nothing else about it changes.
- */
-.group-head[aria-disabled='true'] {
+.card-link:disabled {
+  opacity: 0.45;
   cursor: default;
 }
 
-.group-chevron {
-  transition: transform var(--dur-fast) var(--ease);
+@media (max-width: 640px) {
+  .page-card.sheet {
+    padding: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    outline: none;
+  }
+
+  .page-title {
+    font-size: calc(var(--fs-28) * 6 / 7);
+    line-height: calc(32em / 24);
+  }
+
+  .card-title > .page-title {
+    font-size: calc(var(--fs-28) * 23 / 28);
+    line-height: calc(31em / 23);
+  }
 }
 
-.group-chevron.open {
-  transform: rotate(90deg);
-}
-
-/* The device header carries the name and its online dot, one size up. */
-.device-head {
-  gap: var(--sp-2);
-  color: var(--ink);
-  font-size: var(--fs-14);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.device-head-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.archive-head {
-  padding-left: var(--sp-3);
-}
-
+/*
+ * A field: a hairline at rest, and in focus one line in ink with a soft light
+ * around it. Refused, the line and the light are red.
+ */
 .field {
+  --edge: var(--line-strong);
+  --edge-focus: var(--ink);
+  --halo: rgba(10, 10, 28, 0.12);
   width: 100%;
   height: 40px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
+  padding: 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-code);
   background: var(--surface);
   outline: none;
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 
-.field:focus {
-  border-color: var(--ink);
-  box-shadow: 0 0 0 3px rgba(17, 17, 17, 0.06);
+.field::placeholder {
+  color: var(--text-placeholder);
+  opacity: 1;
+}
+
+/* The app's own ring (base.css) lies over the edge and not around it: one line,
+   thicker than the hairline without moving what is typed. */
+.field:focus,
+.field:focus-visible {
+  border-color: var(--edge-focus);
+  outline: 1.5px solid var(--edge-focus);
+  outline-offset: -1.5px;
+  box-shadow: 0 0 0 3px var(--halo);
+}
+
+.field[aria-invalid='true'] {
+  --edge: var(--state-fail);
+  --edge-focus: var(--state-fail);
+  --halo: rgba(214, 87, 76, 0.16);
+}
+
+/* A reader who asked for more contrast has a thick line in place of the light. */
+@media (prefers-contrast: more) {
+  .field {
+    --edge: var(--text-verb);
+  }
+
+  .field[aria-invalid='true'] {
+    --edge: var(--state-fail-text);
+    --edge-focus: var(--state-fail-text);
+  }
+
+  .field:focus,
+  .field:focus-visible {
+    outline-width: 3px;
+    outline-offset: -1px;
+    box-shadow: none;
+  }
 }
 
 .field.mono {
@@ -237,39 +352,122 @@
   display: block;
   font-size: var(--fs-13);
   line-height: 1.4;
-  color: var(--ink-secondary);
+  color: var(--text-verb);
   font-weight: 500;
   margin-bottom: var(--sp-2);
 }
 
 .hint {
-  color: var(--ink-secondary);
+  color: var(--text-verb);
   font-size: var(--fs-13);
 }
 
 /* Why a form was refused, under the fields it belongs to. */
 .form-error {
-  color: var(--danger);
+  /* As far from the edge as the text over it, where it is scrolled into sight. */
+  scroll-margin-block: var(--sp-3);
+  color: var(--state-fail-text);
   font-size: var(--fs-13);
   line-height: 1.5;
 }
 
-/* What a field needs before it can be saved, in the secondary ink under it. A
+/* What a field needs before it can be saved, in the same grey under it. A
    refusal there is a .form-error. */
 .field-note {
-  margin-top: var(--sp-3);
-  color: var(--ink-secondary);
+  margin-top: var(--sp-2);
+  color: var(--text-verb);
   font-size: var(--fs-13);
   line-height: 1.5;
 }
 
-/* A short stack of labelled fields in a dialog. */
-.form-stack .field + .label {
+/* A form, in a dialog or on a page's card: its labelled fields (`Field.tsx`) one
+   under another, and at its end why the whole was refused. */
+.form-stack > .form-field:not(:first-child),
+.form-stack > .form-field + .label {
   margin-top: var(--sp-4);
 }
 
-.form-stack .form-error:not(:first-child) {
+.form-stack > :not(.field) + .form-error {
   margin-top: var(--sp-3);
+}
+
+:is(.field, .form-line) + .form-error {
+  margin-top: var(--sp-2);
+}
+
+/* A field and the button beside it, one height. Large text puts the button under
+   the field, which keeps room for what is typed. */
+.form-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.form-line > .field {
+  flex: 1 1 7.5em;
+  min-width: 0;
+}
+
+.form-line > .btn {
+  flex: none;
+  height: 40px;
+}
+
+/* A box to tick, beside what ticking it says. */
+.check-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: var(--sp-4);
+  color: var(--text-body);
+  font-size: var(--fs-14);
+  line-height: calc(22em / 14);
+  cursor: pointer;
+}
+
+/* The box is drawn as a question's answers are (chat/cards.css): an edge, and
+   filled in with a tick, Lucide's, once it is ticked. */
+.check-line > input {
+  --edge: var(--chevron);
+  appearance: none;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: calc((22em / 14 - 18px) / 2) 0 0;
+  border: 1.5px solid var(--edge);
+  border-radius: 5px;
+  background: var(--surface);
+  font-size: inherit;
+  cursor: inherit;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.check-line > input:checked {
+  --edge: var(--ink);
+  background: var(--ink)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+    center / 13px no-repeat;
+}
+
+.check-line > input:disabled {
+  opacity: 0.45;
+}
+
+.check-line:has(> input:disabled) {
+  cursor: default;
+}
+
+@media (prefers-contrast: more) {
+  .check-line > input:not(:checked) {
+    --edge: var(--text-verb);
+  }
+}
+
+/* A system that chooses every colour itself has a box of its own, and no use for a drawn tick. */
+@media (forced-colors: active) {
+  .check-line > input {
+    appearance: auto;
+  }
 }
 
 .dot {
@@ -285,14 +483,6 @@
   background: var(--running);
 }
 
-.dot.attention {
-  background: var(--attention);
-}
-
-.dot.error {
-  background: var(--danger);
-}
-
 .dot.offline {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--idle);
@@ -303,12 +493,8 @@
 }
 
 /*
- * A session's dot, one tone per line of the table in docs/DESIGN.md. The tone
- * is picked by `dotTone` in dotTone.ts, never by the markup. Green means
- * working — leave it; amber means there is something for you, a finished turn
- * to read or a question to answer. Two things move: `waiting` pulses, so the
- * one state that needs the person asks for a glance, and a working session
- * breathes (`.breathes`, below), so a running one is easy to find in a list.
+ * The connection's dot in Settings (`connectionTone`): green while it is up,
+ * amber and pulsing while it is coming up, grey while it is down.
  */
 .dot.working {
   background: var(--running);
@@ -319,16 +505,8 @@
   animation: rc-pulse 1.8s var(--ease) infinite;
 }
 
-.dot.live {
-  background: var(--attention);
-}
-
 .dot.off {
   background: var(--idle);
-}
-
-.dot.failed {
-  background: var(--danger);
 }
 
 @keyframes rc-pulse {
@@ -341,91 +519,12 @@
   }
 }
 
-/*
- * A session at work breathes: the dot dims to 0.7 and back while a glow of its
- * own colour swells to 2.2 times its width and fades, once in 1.8 s on a
- * symmetric ease-in-out. Both halves move opacity and transform alone, which
- * the compositor runs without layout or paint, so a list of running rows costs
- * the page nothing. The glow is the dot's `::after`, out of the flow, so it
- * never takes room from the line the dot stands in, and `background: inherit`
- * hands it whichever green the dot wears. Only a session's own dot asks for it
- * (`StatusDot` on a working tone, the chat status line while a turn runs): the
- * same green also marks a connection, a tool and a device, and none of those
- * moves.
- */
-.dot.breathes {
-  position: relative;
-  animation: rc-breathe-core 1.8s ease-in-out infinite;
-}
-
-.dot.breathes::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: inherit;
-  opacity: 0;
-  pointer-events: none;
-  animation: rc-breathe-glow 1.8s ease-in-out infinite;
-}
-
-@keyframes rc-breathe-core {
-  0%,
-  100% {
-    opacity: 0.7;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@keyframes rc-breathe-glow {
-  0%,
-  100% {
-    opacity: 0;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.3;
-    transform: scale(2.2);
-  }
-}
-
-/*
- * Reduce Motion stops every animation here. The amber alone still says what it
- * says, and the green keeps its glow, held at rest, so a working session still
- * looks unlike a dot that is merely green.
- */
+/* Reduced motion stops the pulse and leaves the colour. */
 @media (prefers-reduced-motion: reduce) {
   .dot.pulse,
-  .dot.waiting,
-  .dot.breathes,
-  .dot.breathes::after {
+  .dot.waiting {
     animation: none;
   }
-
-  .dot.breathes::after {
-    opacity: 0.22;
-    transform: scale(1.8);
-  }
-}
-
-/*
- * A47 (docs/DESIGN.md § "A red dot for a session that stopped and waits for
- * you"): in the row's leading gutter, centred on the title's line, and out of
- * the flow, so it moves nothing when it comes or goes. The title's line is its
- * containing block; each list sets `--unseen-reach`, how far back from where
- * that line starts the gutter's centre is.
- */
-.unseen-dot {
-  position: absolute;
-  top: 50%;
-  left: calc(-1 * var(--unseen-reach) - var(--unseen-dot) / 2);
-  width: var(--unseen-dot);
-  height: var(--unseen-dot);
-  margin-top: calc(var(--unseen-dot) / -2);
-  border-radius: 50%;
-  background: var(--danger);
 }
 
 .pill {
@@ -454,17 +553,6 @@
   cursor: default;
 }
 
-/* A chip that reads as state rather than as a control. */
-.pill.quiet {
-  background: transparent;
-  color: var(--ink-secondary);
-  padding: 0 2px;
-}
-
-.pill.quiet:hover:not(:disabled) {
-  background: transparent;
-}
-
 .badge {
   display: inline-flex;
   align-items: center;
@@ -479,12 +567,7 @@
 
 .badge.warn {
   background: var(--attention-soft);
-  color: #775707;
-}
-
-.badge.error {
-  background: var(--danger-soft);
-  color: #9c2c21;
+  color: var(--attention-text);
 }
 
 /* A26: the agent's own logo, monochrome in whatever ink its surroundings set.
@@ -496,6 +579,28 @@
   height: 1em;
   vertical-align: -0.125em;
   flex: none;
+  /* The marks reach the edge of their box, and Firefox rounds the clip of an
+     svg inwards, which would shave their right and lower sides. */
+  overflow: visible;
+}
+
+.agent-logo.tinted[data-agent='claude'] {
+  color: var(--clay);
+}
+
+/* The marks fill their squares differently, and a solid block looks larger than
+   a spiral does: these make them look one size, whatever size that is, and
+   leave the square as it is for the line it stands in. */
+.agent-logo[data-agent='grok'] {
+  scale: 1.04;
+}
+
+.agent-logo[data-agent='antigravity'] {
+  scale: 1.02;
+}
+
+.agent-logo[data-agent='pi'] {
+  scale: 0.8;
 }
 
 span.agent-logo {
@@ -506,72 +611,87 @@ span.agent-logo {
   font-weight: 600;
 }
 
-/* Which agent a session runs. One quiet tint for every agent, no border, one
-   per row: the logo and the name are what tell them apart, never a colour per
-   vendor. */
-/* A floor rather than a fixed height, so large text stays inside the chip. */
-.agent-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 18px;
-  padding: 0 7px;
-  border-radius: var(--r-pill);
-  background: var(--surface-muted);
-  color: var(--ink-secondary);
-  font-size: var(--fs-11);
-  font-weight: 500;
-  white-space: nowrap;
-  flex: none;
-}
-
+/* A few choices or tabs side by side: one track, the chosen one filled in it. It
+   lies on a card or a dialog and nothing slides under it, so it is no glass but a
+   flat grey, half of a light button's there. */
 .segmented {
   display: flex;
-  padding: 3px;
-  gap: 3px;
-  background: var(--surface-muted);
-  border-radius: var(--r-pill);
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--fill-count) 50%, transparent);
+  box-shadow: var(--contrast-line);
 }
 
 .segmented > button {
   flex: 1;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-2);
-  height: 32px;
+  min-height: 28px;
+  padding: 0 var(--sp-3);
   border: none;
-  border-radius: var(--r-pill);
+  /* The track's corner less its padding, so the two share a centre. */
+  border-radius: 14px;
   background: transparent;
-  color: var(--ink-secondary);
+  color: var(--text-verb);
   font-size: var(--fs-14);
+  font-weight: 500;
+  white-space: nowrap;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
-.segmented > button[aria-pressed='true'] {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--shadow-1);
+/* Its words once more as they are when it is chosen, unseen and unread. They hold
+   that width when it is not, so choosing another moves no word and no edge. */
+.segmented > button::before {
+  content: attr(data-label);
+  height: 0;
+  visibility: hidden;
+  font-weight: 600;
 }
 
-.segmented > button:disabled {
-  opacity: 0.4;
-  cursor: default;
+.segmented > button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text-name);
+}
+
+.segmented > button:is([aria-pressed='true'], [aria-selected='true']),
+.segmented > button:is([aria-pressed='true'], [aria-selected='true']):hover:not(:disabled) {
+  background: var(--fill-selected);
+  color: var(--text-name);
+  font-weight: 600;
 }
 
 .switch {
+  /* Off: no fainter than the edge of a control may be on any of the app's surfaces. */
+  --off: #86868b;
+  --knob: #fff;
   position: relative;
   width: 40px;
   height: 24px;
   border-radius: var(--r-pill);
   border: none;
-  background: var(--line-strong);
+  background: var(--off);
   transition: background var(--dur) var(--ease);
   flex: none;
 }
 
+/* A step darker, and still far from the ink of one that is on. */
+@media (prefers-contrast: more) {
+  .switch {
+    --off: #6d6d70;
+  }
+}
+
 .switch[aria-checked='true'] {
   background: var(--ink);
+}
+
+.switch:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .switch::after {
@@ -582,7 +702,7 @@ span.agent-logo {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--knob);
   box-shadow: var(--shadow-1);
   transition: transform var(--dur) var(--ease);
 }
@@ -607,16 +727,57 @@ span.agent-logo {
   }
 }
 
+/* Short facts on one line, parted by dots that belong to the part after them
+   and sit in the gap before it, as the Settings versions line does
+   (settings.css): a part that starts a line has its dot past the line's
+   leading edge, where the clip takes it, so no line starts or ends on a dot.
+   A part breaks between its words, and inside a word only when that word
+   alone is wider than the line, so the clip never takes its text. */
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--sp-3);
+  overflow: hidden;
+}
+
+.facts > span {
+  position: relative;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.facts > span + span::before {
+  content: '·';
+  position: absolute;
+  left: calc(var(--sp-3) / -2);
+  transform: translateX(-50%);
+}
+
+/*
+ * A name in a path (`BreakablePath`), as wide as the line at most. It may begin with a blank, which
+ * would be gone in a box of its own, on the page and in what is copied from it.
+ */
+.path-part {
+  display: inline-block;
+  max-width: 100%;
+  white-space: pre-wrap;
+}
+
 .empty {
   padding: var(--sp-10) var(--sp-4);
   text-align: center;
-  color: var(--ink-secondary);
-  line-height: 1.5;
+  text-wrap: balance;
+  color: var(--text-verb);
+  font-size: var(--fs-14);
+  line-height: calc(22em / 14);
 }
 
+/* What is the case, over what to do next. */
 .empty strong {
   display: block;
-  color: var(--ink);
-  font-weight: 500;
   margin-bottom: var(--sp-1);
+  color: var(--text-name);
+  font-size: var(--fs-16);
+  font-weight: 600;
+  line-height: 1.5;
 }

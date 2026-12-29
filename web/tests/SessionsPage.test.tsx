@@ -1,12 +1,14 @@
 /**
  * The Sessions page renders the grouping rule: one collapsible group per
  * device, that device's active rows, then its own collapsed Archive, with an
- * agent filter shared with the chat sidebar.
+ * agent filter shared with the chat sidebar. Its rows are the sidebar's
+ * (`tests/session-line.test.tsx`), with the path and Close beside.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import type * as ActivityLineModule from '../src/features/sessions/activityLine';
 import { SessionsPage } from '../src/features/sessions/SessionsPage';
 import { useDevices } from '../src/stores/devices';
 import { keyOf, useSessions } from '../src/stores/sessions';
@@ -14,8 +16,23 @@ import { useSettings } from '../src/stores/settings';
 import { en, stringTables, strings } from '../src/strings';
 import { devices, sessions } from '../mock/fixtures';
 import { labelled } from './choice';
+import { phoneWidth } from './phoneWidth';
 import { RequestError } from '../src/lib/ws';
 import type { Device, Session } from '../src/protocol/types';
+
+/** One call for every row that is drawn, with the session it draws. */
+const { drawn } = vi.hoisted(() => ({ drawn: vi.fn() }));
+
+vi.mock('../src/features/sessions/activityLine', async (original) => {
+  const real = await original<typeof ActivityLineModule>();
+  return {
+    ...real,
+    activityLine: (...given: Parameters<typeof real.activityLine>) => {
+      drawn(given[0].session_id);
+      return real.activityLine(...given);
+    },
+  };
+});
 
 /** A paired device with nothing on it at all. */
 const quietDevice: Device = {
@@ -38,7 +55,13 @@ const CI = 'ci-runner-01';
 const index = (list: Session[]): Record<string, Session> =>
   Object.fromEntries(list.map((s) => [keyOf(s), s]));
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 beforeEach(() => {
+  drawn.mockClear();
   useDevices.setState({ devices: [...devices, quietDevice], loaded: true, error: null });
   useSessions.setState({
     sessions: index(sessions),
@@ -48,6 +71,9 @@ beforeEach(() => {
   });
   useSettings.setState({ collapsedDevices: [], archiveExpanded: [] });
 });
+
+/** A request for a list that the gateway does not answer. */
+const never = () => new Promise<void>(() => undefined);
 
 const renderPage = () =>
   render(
@@ -65,39 +91,29 @@ const deviceHeader = (name: string): HTMLElement => {
   return header;
 };
 
-const rowTitles = (): string[] =>
-  screen
-    .getAllByRole('button', { name: strings.sessions.open })
-    .map((row) => row.querySelector('.session-title')?.textContent ?? '');
-
-/** Row titles in a device's Active list, and in its own Archive. */
+/** The titles of the rows `selector` holds, in the order they are drawn. */
 const titlesIn = (selector: string): string[] =>
-  [...document.querySelectorAll(`${selector} .session-title`)].map((el) => el.textContent ?? '');
+  [...document.querySelectorAll(`${selector} .session-item-title`)].map((el) => el.textContent ?? '');
 
-const activeTitles = (): string[] => titlesIn('.session-group > .session-list');
-const archiveTitles = (): string[] => titlesIn('.session-archive-group .session-list');
+const rowTitles = (): string[] => titlesIn('.session-item');
+/** Those under each device's own header, and those under its Archive's. */
+const activeTitles = (): string[] => titlesIn('.device-head + ul');
+const archiveTitles = (): string[] => titlesIn('.archive-head + ul');
 
 /** One rendered row, by the title it prints. */
 const rowFor = (title: string): HTMLElement => {
-  const row = screen.getByText(title).closest('.session-row');
+  const row = screen.getByText(title).closest<HTMLElement>('.session-item');
   if (!row) throw new Error(`no row for ${title}`);
-  return row as HTMLElement;
+  return row;
 };
 
-/** The word beside the dot on a row, by the row's title. */
-const wordIn = (title: string): string =>
-  rowFor(title).querySelector('.session-state')?.textContent ?? '';
+/** The button that opens a row's session. */
+const openerOf = (title: string): HTMLElement =>
+  within(rowFor(title)).getByRole('button', { name: new RegExp(title) });
 
-/** The tone class on one row's status dot, by the row's title. */
-const dotTone = (title: string): string => {
-  const row = screen
-    .getAllByRole('button', { name: strings.sessions.open })
-    .find((r) => r.querySelector('.session-title')?.textContent === title);
-  // `breathes` is the working tone's motion, not a tone of its own.
-  return [...(row?.querySelector('.dot')?.classList ?? [])]
-    .filter((name) => name !== 'dot' && name !== 'breathes')
-    .join(' ');
-};
+/** The ring round the agent's mark on one row, by the row's title. */
+const ringOf = (title: string): string | undefined =>
+  rowFor(title).querySelector<HTMLElement>('.agent-disc')?.dataset.ring;
 
 describe('SessionsPage grouping', () => {
   it('prints each device name exactly as the device reports it', () => {
@@ -192,11 +208,11 @@ describe('SessionsPage grouping', () => {
     expect(screen.queryByText('Fix flaky auth test')).not.toBeInTheDocument();
   });
 
-  it('tags every row with its agent', () => {
+  it('names the agent of every row, which draws only its mark', () => {
     renderPage();
 
-    expect(screen.getAllByText('Claude Code').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Codex').length).toBeGreaterThan(0);
+    expect(openerOf('Fix flaky auth test')).toHaveAccessibleName(/Claude Code/);
+    expect(openerOf('Add OTLP traces')).toHaveAccessibleName(/Codex/);
   });
 
   /** A25: the filter is a menu, so a choice is an option inside it. */
@@ -238,6 +254,48 @@ describe('SessionsPage grouping', () => {
     expect(deviceFilter()).toHaveAccessibleName(`Filter by device, ${MAC}`);
   });
 
+  it('hides the agent filter while there is one agent, unless it is on', () => {
+    const agentFilter = () => screen.queryByRole('button', { name: labelled(strings.sessions.agentFilter) });
+    useSessions.setState({ sessions: index(sessions.filter((s) => s.agent === 'claude')) });
+    renderPage();
+    expect(agentFilter()).toBeNull();
+
+    // The other agent's last session went while the list was narrowed to it.
+    act(() => useSessions.setState({ agentFilter: 'codex' }));
+    expect(agentFilter()).toHaveAccessibleName('Filter by agent, Codex');
+  });
+
+  it('opens a filter on the choice it is on, and hands the focus back to its word', async () => {
+    renderPage();
+    const deviceFilter = () => screen.getByRole('button', { name: labelled(strings.sessions.deviceFilter) });
+    deviceFilter().focus();
+
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('option', { name: strings.sessions.allDevices })).toHaveFocus();
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter}');
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(deviceFilter()).toHaveAccessibleName(`Filter by device, ${devices[0]?.name}`);
+    expect(deviceFilter()).toHaveFocus();
+  });
+
+  it.each([
+    ['at the end of its word', () => undefined, '490px'],
+    ['at the start of its word on a phone', phoneWidth, '600px'],
+  ])("opens a filter's list %s", async (_where, setWidth, left) => {
+    setWidth();
+    const box = (from: number, width: number) => ({ left: from, right: from + width, width }) as DOMRect;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
+      return this.classList.contains('popover-panel') ? box(0, 200) : box(600, 90);
+    });
+    renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: labelled(strings.sessions.deviceFilter) }));
+
+    expect(screen.getByRole('listbox').closest('.popover-panel')).toHaveStyle({ left });
+  });
+
   it('drops a device whose sessions the agent filter removed', async () => {
     useSessions.setState({
       sessions: index(sessions.filter((s) => s.device_id !== 'dev-ci' || s.agent === 'codex')),
@@ -256,20 +314,20 @@ describe('SessionsPage grouping', () => {
     expect(rowTitles()[0]).toBe('Migrate web to Vite 6');
   });
 
-  it('tones every dot from the state and the control together', async () => {
+  it('rings the sessions that work, wait for the person or failed, and no other', async () => {
     renderPage();
 
-    expect(dotTone('Fix flaky auth test')).toBe('working');
-    expect(dotTone('Migrate web to Vite 6')).toBe('waiting');
-    expect(dotTone('Split the ingest migration')).toBe('waiting');
-    // Idle, but a terminal still holds it: alive rather than exited.
-    expect(dotTone('Wire the channel shim')).toBe('live');
-    expect(dotTone('iOS push tokens')).toBe('live');
-    expect(dotTone('Regenerate the API client')).toBe('failed');
+    expect(ringOf('Fix flaky auth test')).toBe('working');
+    expect(ringOf('Migrate web to Vite 6')).toBe('waiting');
+    expect(ringOf('Split the ingest migration')).toBe('waiting');
+    expect(ringOf('Regenerate the API client')).toBe('failed');
+    // At rest, whether a terminal still holds it or not.
+    expect(ringOf('Wire the channel shim')).toBe('none');
+    expect(ringOf('iOS push tokens')).toBe('none');
 
     await userEvent.click(screen.getByRole('button', { name: strings.sessions.archiveGroup(3) }));
 
-    expect(dotTone('Rewrite the pairing docs')).toBe('off');
+    expect(ringOf('Rewrite the pairing docs')).toBe('none');
   });
 
   /**
@@ -298,154 +356,67 @@ describe('SessionsPage grouping', () => {
   });
 });
 
-/**
- * `docs/DESIGN.md` § "The session row": three lines — title and time, agent and
- * origin, then the working directory alone after a folder glyph.
- */
-describe('the session row', () => {
-  /** Every word the visible rows print beside their dots. */
-  const words = (): string[] =>
-    [...document.querySelectorAll('.session-state')].map((el) => el.textContent ?? '');
+it('sends New session to the page that starts one', async () => {
+  render(
+    <MemoryRouter initialEntries={['/sessions']}>
+      <Routes>
+        <Route path="/sessions" element={<SessionsPage />} />
+        <Route path="/sessions/new" element={<p>the page that starts one</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await userEvent.click(screen.getByRole('button', { name: strings.sessions.new }));
 
-  it('puts the agent at the leading edge and the origin at the trailing edge of the second line', () => {
+  expect(screen.getByText('the page that starts one')).toBeInTheDocument();
+});
+
+describe("the page's rows", () => {
+  it('say where the session runs, and the whole path to a pointer that rests on them', () => {
     renderPage();
-    const [first, second, ...rest] = rowFor('Fix flaky auth test').querySelectorAll('.session-line');
-    if (!first || !second) throw new Error('the row has fewer than two lines');
-    expect(rest).toHaveLength(0);
-    expect(first.querySelector('.session-title')?.textContent).toBe('Fix flaky auth test');
-    expect(first.querySelector('.session-time')).not.toBeNull();
-    expect(second.firstElementChild?.classList.contains('agent-chip')).toBe(true);
-    expect(second.lastElementChild?.classList.contains('session-state')).toBe(true);
-    expect(second.querySelector('.session-state .dot')).not.toBeNull();
-    expect(second.textContent).not.toContain('~/');
+
+    // Written as it reads, whichever end of it is cut short.
+    const path = rowFor('Fix flaky auth test').querySelector('.session-item-path bdi');
+    expect(path).toHaveTextContent('~/dev/remote-control/gateway');
+    expect(openerOf('Fix flaky auth test')).toHaveAttribute('title', '~/dev/remote-control/gateway');
   });
 
-  it('gives the working directory the third line, after an unfilled outline folder', () => {
-    renderPage();
-    const cwd = rowFor('Fix flaky auth test').querySelector('.session-cwd');
-    if (!cwd) throw new Error('no cwd line');
-    const folder = cwd.querySelector('svg.session-folder');
-    if (!folder) throw new Error('no folder');
-    expect(folder.getAttribute('fill')).toBe('none');
-    expect(folder.getAttribute('stroke-linecap')).toBe('round');
-    expect(folder.getAttribute('stroke-linejoin')).toBe('round');
-    expect(folder.getAttribute('aria-hidden')).toBe('true');
-    expect(cwd.querySelector('.session-path bdi')?.textContent).toBe('~/dev/remote-control/gateway');
+  it('open their conversation', async () => {
+    render(
+      <MemoryRouter initialEntries={['/sessions']}>
+        <Routes>
+          <Route path="/sessions" element={<SessionsPage />} />
+          <Route path="/sessions/dev-mac/ses-push" element={<p>its conversation</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await userEvent.click(openerOf('iOS push tokens'));
+
+    expect(screen.getByText('its conversation')).toBeInTheDocument();
   });
 
-  /**
-   * `docs/DESIGN.md` § "The session row says where it came from": the word is
-   * the origin whatever the state, and the state is the dot's colour alone.
-   */
-  it('says where a session came from, not what it is doing', () => {
+  it('are drawn again one at a time while a turn runs, and none of the others', () => {
     renderPage();
+    expect(drawn.mock.calls.length).toBeGreaterThan(5);
+    drawn.mockClear();
 
-    // Running here; running inside a terminal; a terminal the device joined.
-    expect(wordIn('Fix flaky auth test')).toBe('Remote launch');
-    expect(dotTone('Fix flaky auth test')).toBe('working');
-    expect(wordIn('Refactor relay routing')).toBe('Terminal');
-    expect(wordIn('Wire the channel shim')).toBe('Terminal');
-    // A question waiting says nothing more than a quiet row does.
-    expect(wordIn('Migrate web to Vite 6')).toBe('Remote launch');
-    expect(dotTone('Migrate web to Vite 6')).toBe('waiting');
-  });
+    const step = { kind: 'step', tool_kind: 'read', text: 'session.py', at: Date.now() } as const;
+    act(() => useSessions.getState().setActivity('dev-mac', 'ses-flaky', step));
 
-  it('breathes the dot of a working row, and no other', () => {
-    renderPage();
-    const dotOf = (title: string) => rowFor(title).querySelector('.dot');
-
-    expect(dotOf('Fix flaky auth test')).toHaveClass('working', 'breathes');
-    expect(dotOf('Refactor relay routing')).toHaveClass('working', 'breathes');
-    expect(dotOf('Migrate web to Vite 6')).toHaveClass('waiting');
-    expect(dotOf('Migrate web to Vite 6')).not.toHaveClass('breathes');
-    expect(dotOf('iOS push tokens')).not.toHaveClass('breathes');
-  });
-
-  it('gives the word the secondary ink whatever the state', () => {
-    renderPage();
-    expect(document.querySelector('.session-state.attention')).toBeNull();
-  });
-
-  it('prints no state word on any row', () => {
-    renderPage();
-    for (const word of words()) {
-      expect(word).not.toMatch(/running|idle|attached|offline|error/i);
-    }
-  });
-
-  it('keeps "Archived" before the origin on a hand-archived row', async () => {
-    renderPage();
-    await userEvent.click(screen.getByRole('button', { name: strings.sessions.archiveGroup(2) }));
-
-    expect(wordIn('Drop the legacy ingest path')).toBe('Archived · Remote launch');
-  });
-
-  it('says the origin on an offline device too, and greys the dot', () => {
-    useDevices.setState({
-      devices: devices.map((d) => (d.name === CI ? { ...d, online: false } : d)),
-      loaded: true,
-      error: null,
-    });
-    renderPage();
-
-    expect(wordIn('Nightly perf sweep')).toBe('Terminal');
-    expect(dotTone('Nightly perf sweep')).toBe('off');
-    // The group header already says the machine is offline; the row does not.
-    for (const word of words()) expect(word).not.toMatch(/offline/i);
+    expect(rowFor('Fix flaky auth test')).toHaveTextContent('session.py');
+    expect(new Set(drawn.mock.calls.flat())).toEqual(new Set(['ses-flaky']));
   });
 });
 
 /**
- * `docs/DESIGN.md` § "A legend, once, and quiet": what the colours mean, said
- * once under the toolbar, in four entries rather than five.
- */
-describe('the dot legend', () => {
-  const legend = (): HTMLElement | null => document.querySelector('.session-legend');
-
-  it('reads the four colours in order, drawn once', () => {
-    renderPage();
-    const line = legend();
-    if (!line) throw new Error('no legend');
-
-    expect(document.querySelectorAll('.session-legend')).toHaveLength(1);
-    expect([...line.querySelectorAll('.session-legend-entry')].map((e) => e.textContent)).toEqual([
-      'Working',
-      'For you',
-      'Not running',
-      'Error',
-    ]);
-    // The amber entry takes the still tone: the pulsing one is the same colour.
-    expect([...line.querySelectorAll('.dot')].map((d) => d.className)).toEqual([
-      'dot working',
-      'dot live',
-      'dot off',
-      'dot failed',
-    ]);
-  });
-
-  it('sits between the toolbar and the first group', () => {
-    renderPage();
-    const line = legend();
-    expect(line?.previousElementSibling?.className).toBe('sessions-toolbar');
-    expect(line?.nextElementSibling?.className).toBe('session-group');
-  });
-
-  it('is not drawn when the list is empty', () => {
-    useSessions.setState({ sessions: {}, loaded: true, agentFilter: null });
-    renderPage();
-
-    expect(legend()).toBeNull();
-    expect(screen.getByText(strings.sessions.empty)).toBeInTheDocument();
-  });
-});
-
-/**
- * The filter by status: a menu beside the search and the agent filter whose
- * options read the dot a row shows (`tests/statusFilter.test.ts` is the rule),
- * kept in the sessions store like the agent filter.
+ * The filter by status, beside the search and the filter by agent, by the rule
+ * of `tests/statusFilter.test.ts` and kept in the sessions store as the agent's
+ * is.
  */
 describe('the filter by status', () => {
+  const realLoad = useSessions.getState().load;
+
   afterEach(() => {
+    useSessions.setState({ load: realLoad });
     useSettings.setState({ language: 'en' });
   });
 
@@ -456,12 +427,12 @@ describe('the filter by status', () => {
     await userEvent.click(screen.getByRole('option', { name }));
   };
 
-  /** The tone of every row on the page. */
-  const tones = (): Set<string> => new Set(rowTitles().map(dotTone));
+  /** The ring of every row on the page. */
+  const rings = () => new Set(rowTitles().map(ringOf));
 
   const quiet = sessions.find((s) => s.session_id === 'ses-push') as Session;
 
-  it('is a menu of All states, Running, Waiting and Ended, with All marked', async () => {
+  it('is a list of All states, Running, Waiting and Ended, with All marked', async () => {
     renderPage();
     await userEvent.click(trigger());
 
@@ -479,25 +450,29 @@ describe('the filter by status', () => {
     renderPage();
     const toolbar = document.querySelector('.sessions-toolbar') as HTMLElement;
 
-    expect(toolbar.firstElementChild?.classList.contains('search-field')).toBe(true);
-    expect([...toolbar.querySelectorAll('button.pill')].map((b) => b.getAttribute('aria-label'))).toEqual([
+    expect(
+      [...toolbar.querySelectorAll('input, button')].map((control) => control.getAttribute('aria-label')),
+    ).toEqual([
+      'Search sessions',
       'Filter by status, All states',
       'Filter by agent, All agents',
       'Filter by device, All devices',
     ]);
   });
 
-  it('says the chosen word on its button, and reads it after what the menu filters by', async () => {
+  it('says the chosen word, stands out while it narrows the list, and reads what it filters by', async () => {
     renderPage();
     expect(trigger()).toHaveTextContent('All states');
+    expect(trigger()).not.toHaveClass('chosen');
 
     await pickStatus('Waiting');
 
     expect(trigger()).toHaveTextContent('Waiting');
     expect(trigger()).toHaveAccessibleName('Filter by status, Waiting');
+    expect(trigger()).toHaveClass('chosen');
   });
 
-  it('narrows the list to the green dots under Running, and keeps the choice in the store', async () => {
+  it('narrows the list to the turns under way under Running, and keeps the choice in the store', async () => {
     renderPage();
 
     await pickStatus('Running');
@@ -505,29 +480,30 @@ describe('the filter by status', () => {
     expect(useSessions.getState().statusFilter).toBe('running');
     expect(rowTitles()).toContain('Fix flaky auth test');
     expect(rowTitles()).not.toContain('Migrate web to Vite 6');
-    expect(tones()).toEqual(new Set(['working']));
+    expect(rings()).toEqual(new Set(['working']));
   });
 
-  it('reads Waiting as both ambers, a question and a finished turn alike', async () => {
+  it('reads Waiting as the sessions that need an answer, and no turn that is done', async () => {
     renderPage();
 
     await pickStatus('Waiting');
 
-    expect(rowTitles()).toContain('Migrate web to Vite 6');
-    expect(rowTitles()).toContain('iOS push tokens');
-    expect(rowTitles()).not.toContain('Fix flaky auth test');
-    expect(tones()).toEqual(new Set(['waiting', 'live']));
+    // One asks for a permission and one a question.
+    expect(rowTitles().sort()).toEqual(['Migrate web to Vite 6', 'Split the ingest migration']);
+    expect(rings()).toEqual(new Set(['waiting']));
   });
 
-  it('reads Ended as the grey and the red dots, and opens the Archives that hold them', async () => {
+  it('reads Ended as every other session, and opens the Archives that hold some', async () => {
     renderPage();
     expect(screen.queryByText('Rewrite the pairing docs')).not.toBeInTheDocument();
 
     await pickStatus('Ended');
 
-    expect(archiveTitles()).toContain('Rewrite the pairing docs');
+    // A turn that is done, one that failed and a session that was stopped.
+    expect(activeTitles()).toContain('iOS push tokens');
     expect(activeTitles()).toContain('Regenerate the API client');
-    expect(tones()).toEqual(new Set(['off', 'failed']));
+    expect(archiveTitles()).toContain('Rewrite the pairing docs');
+    expect(rings()).toEqual(new Set(['none', 'failed']));
     // The opening is the filter's, not the reader's: nothing was stored.
     expect(useSettings.getState().archiveExpanded).toEqual([]);
   });
@@ -566,7 +542,7 @@ describe('the filter by status', () => {
     renderPage();
 
     expect(trigger()).toHaveTextContent('Running');
-    expect(tones()).toEqual(new Set(['working']));
+    expect(rings()).toEqual(new Set(['working']));
   });
 
   it('says so, and how to get the list back, when the status leaves nothing', () => {
@@ -575,9 +551,8 @@ describe('the filter by status', () => {
 
     expect(screen.getByText(strings.sessions.noStatusMatches)).toBeInTheDocument();
     expect(document.querySelector('.empty')?.textContent).toContain(strings.sessions.statusEmptyHint);
-    // The menu stays, so the way back is one choice away, and no legend names dots that are not there.
+    // The filter stays, so the way back is one choice away.
     expect(trigger()).toHaveTextContent('Running');
-    expect(document.querySelector('.session-legend')).toBeNull();
   });
 
   it('answers a search before it answers the status', async () => {
@@ -586,8 +561,9 @@ describe('the filter by status', () => {
 
     await userEvent.type(screen.getByLabelText(strings.sessions.searchPlaceholder), 'zzz');
 
-    expect(screen.getByText(strings.sessions.noMatches)).toBeInTheDocument();
-    expect(document.querySelector('.empty')?.textContent).not.toContain(strings.sessions.statusEmptyHint);
+    expect(screen.getByRole('status')).toHaveTextContent(strings.sessions.noMatches);
+    expect(screen.getByRole('status')).toHaveTextContent(strings.sessions.noMatchesHint);
+    expect(screen.getByRole('status')).not.toHaveTextContent(strings.sessions.statusEmptyHint);
   });
 
   it('does not blame the status alone while an agent filter is on too', () => {
@@ -652,6 +628,14 @@ describe('the filter by status', () => {
     expect(trigger()).toHaveTextContent('All states');
   });
 
+  it('says an agent alone left nothing in the words of a filter, not of a first session', () => {
+    useSessions.setState({ sessions: index([quiet]), agentFilter: 'codex' });
+    renderPage();
+
+    expect(screen.getByRole('status')).toHaveTextContent(strings.sessions.noFilterMatches);
+    expect(screen.queryByText(strings.sessions.empty)).not.toBeInTheDocument();
+  });
+
   it('says its words in Chinese', async () => {
     useSettings.setState({ language: 'zh-Hans' });
     renderPage();
@@ -665,6 +649,38 @@ describe('the filter by status', () => {
       '正在等待',
       '已结束',
     ]);
+  });
+});
+
+/** The page opened directly is ahead of both lists, which it asks for and the socket brings as well. */
+describe('before the lists have come', () => {
+  it('says how to pair a computer while there is none, and nothing before both lists are read', () => {
+    useSessions.setState({ sessions: {}, loaded: false, load: never });
+    useDevices.setState({ devices: [], loaded: false, load: never });
+    renderPage();
+    expect(document.querySelector('.empty')).toBeNull();
+    expect(document.querySelector('.loading')).not.toBeNull();
+
+    act(() => useSessions.setState({ loaded: true }));
+    expect(document.querySelector('.empty')).toBeNull();
+    expect(document.querySelector('.loading')).not.toBeNull();
+
+    act(() => useDevices.setState({ loaded: true }));
+    expect(document.querySelector('.loading')).toBeNull();
+    expect(screen.getByText(strings.devices.empty)).toBeInTheDocument();
+    expect(document.querySelector('.empty')?.textContent).toContain(strings.devices.emptyHint);
+  });
+
+  it('draws no session before its computer is known, whose id and Offline it would show', () => {
+    useDevices.setState({ devices: [], loaded: false, load: never });
+    renderPage();
+    expect(rowTitles()).toEqual([]);
+    expect(document.querySelector('.session-group')).toBeNull();
+
+    act(() => useDevices.getState().replaceAll(devices));
+    expect(deviceHeader(MAC)).not.toHaveTextContent(strings.list.offline);
+    expect(rowTitles()).toContain('Fix flaky auth test');
+    expect(document.querySelector('.loading')).toBeNull();
   });
 });
 
@@ -893,12 +909,27 @@ describe('the close action', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(activeTitles()).not.toContain('Fix flaky auth test');
 
-    // One row more in the device's own Archive, marked and gone quiet.
+    // One row more in the device's own Archive, and gone quiet.
     await userEvent.click(screen.getByRole('button', { name: strings.sessions.archiveGroup(4) }));
     expect(archiveTitles()).toContain('Fix flaky auth test');
-    expect(wordIn('Fix flaky auth test')).toBe('Archived · Remote launch');
-    expect(dotTone('Fix flaky auth test')).toBe('off');
+    expect(ringOf('Fix flaky auth test')).toBe('none');
     expect(closeIn('Fix flaky auth test')).toBeNull();
+  });
+
+  it('says why an idle session it closed at once is still there, when the device refused', async () => {
+    useSessions.setState({
+      close: async () => {
+        throw new RequestError({ code: 'conflict', message: 'the device said no' });
+      },
+    });
+    renderPage();
+    const button = closeIn('iOS push tokens');
+    if (!button) throw new Error('the action should be offered');
+
+    await userEvent.click(button);
+
+    expect(await within(dialog()).findByRole('alert')).toHaveTextContent(strings.sessions.busy);
+    expect(activeTitles()).toContain('iOS push tokens');
   });
 
   it('says Close on the button', () => {

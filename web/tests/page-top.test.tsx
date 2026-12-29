@@ -128,7 +128,7 @@ describe('the page offset', () => {
   it('keeps the offset on the way back from a device to its list', async () => {
     openApp('/devices/dev-mac');
     const back = await within(await screen.findByRole('main')).findByRole('link', {
-      name: strings.devicePage.back,
+      name: strings.nav.backToDevices,
     });
     scrollDown();
 

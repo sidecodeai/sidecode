@@ -1,44 +1,25 @@
-import { memo, useCallback, useMemo, type ReactNode } from 'react';
-import { ArrowDown } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { strings } from '../../strings';
 import { useAuth } from '../../stores/auth';
 import { useSettings } from '../../stores/settings';
-import { selectView, type TimelineItem, type TimelineState } from '../../stores/timeline';
-import type {
-  ApprovalEvent,
-  AssistantTextEvent,
-  ErrorEvent,
-  NoticeEvent,
-  QuestionAnswers,
-  QuestionEvent,
-  ResumeEvent,
-  ThinkingEvent,
-  ToolCallEvent,
-  TurnCompletedEvent,
-  UserMessageEvent,
-} from '../../protocol/types';
+import type { TimelineState } from '../../stores/timeline';
+import { BackToLatest } from './BackToLatest';
 import { HistoryNotice } from './HistoryNotice';
-import { MarkdownText } from './MarkdownText';
-import { ApprovalCard } from './blocks/ApprovalCard';
-import { ErrorRow, NoticeRow, ResumeRow, TurnEndRow } from './blocks/NoticeRow';
-import { QuestionCard } from './blocks/QuestionCard';
-import { ThinkingRow } from './blocks/ThinkingRow';
-import { ToolRow } from './blocks/ToolRow';
-import { AgentMessageRow } from './blocks/AgentMessageRow';
-import { UserMessageRow } from './blocks/UserMessageRow';
+import { LimitWords } from './LimitWords';
+import { createOpened, OpenedContext } from './openedSteps';
 import { PendingControlContext, showsBackToLatest, usePendingControls } from './pendingControls';
+import { endsWithRequest, RequestAtEndContext } from './requestAtEnd';
+import type { TimelineHandlers } from './timelineHandlers';
+import { RowList } from './RowList';
+import { TurnContext } from './turnContext';
+import { useMissedRows } from './useMissedRows';
 import { useOlderSearch, useOpening } from './useOpening';
 import { useReadingTracker } from './useReadingTracker';
+import { useComputerOnline, useFoldedRows, useRows } from './useRows';
 import { useScrollFollow } from './useScrollFollow';
+import './timeline.css';
 
-export interface TimelineHandlers {
-  onOpenFull: (blockId: string) => Promise<void>;
-  onApprove: (requestId: string, optionId: string, message?: string) => Promise<void>;
-  onAnswer: (requestId: string, answers: QuestionAnswers) => Promise<void>;
-  onLoadOlder: () => void;
-}
-
-interface Props extends TimelineHandlers {
+interface Props extends Omit<TimelineHandlers, 'sessionKey'> {
   timeline: TimelineState;
   historyLoading: boolean;
   historyHasMore: boolean;
@@ -49,6 +30,7 @@ interface Props extends TimelineHandlers {
   /** Why the conversation could not be read, or null. */
   error: string | null;
   onRetry: () => void;
+  onLoadOlder: () => void;
   footer?: ReactNode;
   /**
    * The conversation, as `<device>/<session>`, under which its reading
@@ -82,7 +64,8 @@ export function Timeline({
 }: Props) {
   const detail = useSettings((s) => s.timelineDetail);
   const account = useAuth((s) => s.username);
-  const view = useMemo(() => selectView(timeline, detail), [timeline, detail]);
+  const [opened] = useState(createOpened);
+  const { rows, places, turn } = useRows(timeline, detail, sessionKey, opened);
 
   const onReachTop = useCallback(() => {
     if (historyHasMore && !historyLoading) onLoadOlder();
@@ -97,149 +80,80 @@ export function Timeline({
     pagesAsked,
   });
 
-  const { ref, following, missed, settled, jumpToLatest, onScroll } = useScrollFollow({
+  const { ref, following, goingDown, settled, jumpToLatest, onScroll, readPlace } = useScrollFollow({
     // A pending send carries no `seq`, so count it into the revision as well.
     revision: `${timeline.lastSeq}.${timeline.optimistic.length}`,
     redraw: detail,
-    // The rows this level draws, so a burst of tool calls the reader has chosen
-    // not to see is nothing to come back to.
-    firstKey: view.roots[0]?.key ?? null,
-    lastKey: view.roots.at(-1)?.key ?? null,
+    firstKey: rows[0]?.key ?? null,
     onReachTop,
     opening,
   });
+  // Whoever is on the way down to the latest is as good as there, but what they
+  // missed stands until they are.
+  const atLatest = following || goingDown;
+  // Rows behind an "earlier steps" line are rows all the same.
+  const missed = useMissedRows({ rows, places }, detail, following);
   useOlderSearch(looking && !settled, historyLoading, onLoadOlder);
   useReadingTracker(ref, account, sessionKey, timeline.lastSeq);
   const pending = usePendingControls(ref);
+  const drawn = useFoldedRows(rows, detail, atLatest, opened);
+  const { order, optimistic } = timeline;
+  const online = useComputerOnline(sessionKey);
+  // Nobody is asked to begin where something was said or the agent is at work,
+  // nor while the computer is offline, which the line at the end says instead.
+  // That there is nothing yet is known only once a read has succeeded and nothing
+  // is being fetched: a pending or a failed read, or a repair under way, says nothing.
+  const unbegun = online && order.length === 0 && optimistic.length === 0 && turn === null;
+  const known = historyLoaded && !historyLoading && !repairing && error === null;
 
-  // Stable so memoised rows do not re-render on every streaming delta.
+  // The parts a step's device left out come after the press that asked for them.
+  // Whether the reader is still at the end is read again then too, or they would
+  // be pulled down from what they opened.
+  useEffect(() => opened.subscribe(() => requestAnimationFrame(readPlace)), [opened, readPlace]);
+
+  // One object for as long as it can be: every row is drawn anew with another.
   const handlers = useMemo<TimelineHandlers>(
-    () => ({ onOpenFull, onApprove, onAnswer, onLoadOlder }),
-    [onOpenFull, onApprove, onAnswer, onLoadOlder],
+    () => ({ sessionKey, onOpenFull, onApprove, onAnswer }),
+    [sessionKey, onOpenFull, onApprove, onAnswer],
   );
 
   return (
     <div className="timeline-wrap">
       <div className="timeline scroll-thin" ref={ref} onScroll={onScroll}>
         <div className="timeline-inner">
-          {historyLoading ? (
+          {/* What there is over the rows, where there are any. */}
+          {order.length === 0 ? null : historyLoading ? (
             <p className="timeline-note">{strings.chat.loadingHistory}</p>
-          ) : !historyHasMore && timeline.order.length > 0 ? (
+          ) : !historyHasMore ? (
             <p className="timeline-note">{strings.chat.historyStart}</p>
           ) : null}
 
-          {/* Said only once a read has succeeded and nothing is being fetched: a pending or a failed read, or a repair under way, says nothing is known. */}
-          {timeline.order.length === 0 &&
-          historyLoaded &&
-          !historyLoading &&
-          !repairing &&
-          error === null ? (
-            <p className="timeline-empty hint">{strings.chat.emptyTimeline}</p>
-          ) : null}
+          {unbegun && known ? <p className="timeline-empty">{strings.chat.emptyTimeline}</p> : null}
 
-          {/* The opening finds a row by its key and the reading position reads
-              its place; the wrapper draws no box of its own, so the rows lay
-              out as before. A pending card's controls report where they are,
-              so the way back down never lies over one. */}
+          {/* A pending card's controls report where they are, so the way back
+              down never lies over one. */}
           <PendingControlContext value={pending.track}>
-            {view.roots.map((item) => (
-              <div
-                key={item.key}
-                className="timeline-row"
-                data-row-key={item.key}
-                data-row-seq={item.pending ? undefined : item.seq}
-              >
-                <ItemView item={item} handlers={handlers} nested={view.children[item.key]} />
-              </div>
-            ))}
+            <OpenedContext value={opened}>
+              <TurnContext value={turn}>
+                <RowList rows={drawn} handlers={handlers} />
+              </TurnContext>
+            </OpenedContext>
           </PendingControlContext>
           {error === null ? null : <HistoryNotice message={error} onRetry={onRetry} />}
-          {footer}
+          {/* It closes the rows. A failure that has none over it stands alone:
+              the footer would only say again that the device is offline. */}
+          {error !== null && rows.length === 0 ? null : (
+            <RequestAtEndContext value={error === null && endsWithRequest(rows)}>{footer}</RequestAtEndContext>
+          )}
         </div>
       </div>
 
-      {showsBackToLatest(following, pending.controlOnScreen) ? (
+      {/* Only Simple has the sentence; Detailed reads out the error itself. */}
+      {current && detail === 'simple' ? <LimitWords rows={rows} held={timeline.lastSeq} /> : null}
+
+      {showsBackToLatest(atLatest, pending.controlOnScreen) ? (
         <BackToLatest missed={missed} onClick={jumpToLatest} />
       ) : null}
     </div>
   );
 }
-
-/**
- * The way back down, centred at the foot of the timeline above the composer. It
- * is on screen whenever the reader is away from the tail — paging up through
- * history needs a way back too — and widens into a capsule carrying what arrived
- * while they were away. It gives way while a pending request's controls are on
- * screen, so it never covers what the reader is asked to answer. The words live
- * in the accessible name, as on the phone.
- */
-function BackToLatest({ missed, onClick }: { missed: number; onClick: () => void }) {
-  const count = missed > 0 ? strings.chat.newUpdates(missed) : null;
-  return (
-    <button
-      type="button"
-      className={count ? 'back-to-latest counted' : 'back-to-latest'}
-      title={strings.chat.backToLatest}
-      aria-label={count ? strings.chat.backToLatestCount(count) : strings.chat.backToLatest}
-      onClick={onClick}
-    >
-      <ArrowDown size={16} aria-hidden />
-      {count ? <span>{count}</span> : null}
-    </button>
-  );
-}
-
-interface ItemProps {
-  item: TimelineItem;
-  handlers: TimelineHandlers;
-  nested?: TimelineItem[];
-}
-
-/**
- * Rows are memoised on the item identity the reducer preserves for untouched
- * blocks, so a delta re-renders only the block it belongs to.
- */
-const ItemView = memo(function ItemView({ item, handlers, nested }: ItemProps) {
-  const event = item.event;
-  switch (event.kind) {
-    case 'user_message': {
-      const message = event as UserMessageEvent;
-      // A34: nobody typed these words, so they are drawn with the agent's own
-      // output rather than in the person's bubble.
-      if (message.source === 'agent') return <AgentMessageRow event={message} />;
-      return <UserMessageRow event={message} pending={item.pending} />;
-    }
-    case 'assistant_text': {
-      const text = (event as AssistantTextEvent).text ?? '';
-      return text ? <MarkdownText text={text} /> : null;
-    }
-    case 'thinking':
-      return <ThinkingRow event={event as ThinkingEvent} />;
-    case 'tool_call':
-      return (
-        <ToolRow
-          event={event as ToolCallEvent}
-          full={item.full === true}
-          onOpenFull={handlers.onOpenFull}
-        >
-          {nested?.map((child) => (
-            <ItemView key={child.key} item={child} handlers={handlers} />
-          ))}
-        </ToolRow>
-      );
-    case 'approval':
-      return <ApprovalCard event={event as ApprovalEvent} onDecide={handlers.onApprove} />;
-    case 'question':
-      return <QuestionCard event={event as QuestionEvent} onAnswer={handlers.onAnswer} />;
-    case 'notice':
-      return <NoticeRow event={event as NoticeEvent} />;
-    case 'error':
-      return <ErrorRow event={event as ErrorEvent} />;
-    case 'turn_completed':
-      return <TurnEndRow event={event as TurnCompletedEvent} />;
-    case 'resume':
-      return <ResumeRow event={event as ResumeEvent} />;
-    default:
-      return null;
-  }
-});

@@ -18,4 +18,6 @@ These documents go deeper.
 The normative wire contract lives outside `docs/`, next to its schema and fixtures:
 [`protocol/PROTOCOL.md`](../protocol/PROTOCOL.md). Each component also carries a README with its own
 layout and commands: [`gateway/`](../gateway/README.md), [`client/`](../client/README.md),
-[`web/`](../web/README.md), [`protocol/`](../protocol/README.md).
+[`web/`](../web/README.md), [`protocol/`](../protocol/README.md). What the interface has to say and
+draw for given data is in the tables of [`fixtures/interface/`](../fixtures/interface/README.md),
+which the web app's tests read.

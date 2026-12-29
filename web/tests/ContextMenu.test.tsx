@@ -1,15 +1,17 @@
 /**
- * The context menu a row owns (A55's Rename on session rows and sidebar
- * items): opened by a right-click at the pointer, or by the ContextMenu key or
- * Shift+F10 under the focused row, drawn as a menu with the keyboard a menu
- * owes it, and closed by Escape, an outside click, Tab, a resize, or a scroll of
- * the page or of anything that holds the row. A pane beside the row that scrolls
- * on its own — a transcript following its tail — leaves it open.
+ * The context menu a row owns, as a session's does: opened by a right-click at
+ * the pointer, by the ContextMenu key or Shift+F10 under the focused row, or
+ * from a button of the row's own, which it never lies over; drawn as a menu
+ * with the keyboard a menu owes it, and closed by Escape, an outside click,
+ * Tab, a resize, or a scroll of the page or of anything that holds the row. A
+ * pane beside the row that scrolls on its own — a transcript following its tail
+ * — leaves it open.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ContextMenu } from '../src/components/ContextMenu';
+import { Modal } from '../src/components/Modal';
 import { useContextMenu } from '../src/components/useContextMenu';
 
 /**
@@ -31,6 +33,9 @@ function Harness({
       <ul data-testid="list">
         <li data-testid="row" {...menu.triggerProps}>
           <button type="button">Open</button>
+          <button type="button" onClick={(e) => menu.openFrom(e.currentTarget)}>
+            More
+          </button>
           {menu.at && menu.anchor ? (
             <ContextMenu
               at={menu.at}
@@ -38,7 +43,7 @@ function Harness({
               label="Fix flaky auth test"
               items={[
                 { id: 'rename', label: 'Rename', onSelect },
-                { id: 'other', label: 'Other', onSelect: onOther },
+                { id: 'other', label: 'Other', danger: true, onSelect: onOther },
               ]}
               onClose={menu.close}
             />
@@ -69,6 +74,22 @@ describe('opening by pointer', () => {
     expect(panel().parentElement).toBe(document.body);
     expect(panel().style.left).toBe('120px');
     expect(panel().style.top).toBe('80px');
+  });
+
+  it('sets what cannot be taken back apart, under a rule the arrow keys pass over', async () => {
+    render(<Harness onSelect={vi.fn()} />);
+    rightClick();
+    const other = screen.getByRole('menuitem', { name: 'Other' });
+
+    expect([...menu().children].map((child) => child.getAttribute('role'))).toEqual([
+      'none',
+      'separator',
+      'none',
+    ]);
+    expect(other).toHaveClass('danger-text');
+    expect(screen.getByRole('menuitem', { name: 'Rename' })).not.toHaveClass('danger-text');
+    await userEvent.keyboard('{ArrowDown}');
+    expect(other).toHaveFocus();
   });
 
   it('keeps the browser’s own menu away', () => {
@@ -120,6 +141,24 @@ describe('opening by pointer', () => {
     expect(screen.getAllByRole('menu')).toHaveLength(1);
     expect(panel().style.left).toBe('120px');
   });
+
+  it('leaves a right-click in a dialog the row opened to the browser', () => {
+    function Row() {
+      const { triggerProps, at } = useContextMenu(true);
+      return (
+        <li data-testid="row" data-opened={at !== null} {...triggerProps}>
+          <Modal open onClose={() => undefined} title="Close the session?">
+            <input aria-label="Reason" />
+          </Modal>
+        </li>
+      );
+    }
+    render(<Row />);
+
+    // The dialog is on the body, and the row's in the React tree alone.
+    expect(fireEvent.contextMenu(screen.getByRole('textbox', { name: 'Reason' }))).toBe(true);
+    expect(row()).toHaveAttribute('data-opened', 'false');
+  });
 });
 
 describe('opening by keyboard', () => {
@@ -169,6 +208,39 @@ describe('opening by keyboard', () => {
 
     expect(proceed).toBe(true);
     expect(screen.getAllByRole('menu')).toHaveLength(1);
+  });
+});
+
+describe('opening from a button of the row', () => {
+  /** jsdom lays nothing out: the button stands this far down the window, and the panel has a size. */
+  const openFrom = async (top: number): Promise<void> => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return this.matches('.popover-panel') ? new DOMRect(0, 0, 200, 96) : new DOMRect(300, top, 28, 28);
+    });
+    render(<Harness onSelect={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('opens under it, from its leading edge', async () => {
+    await openFrom(100);
+
+    expect(items()).toEqual(['Rename', 'Other']);
+    expect(panel().style.left).toBe('300px');
+    expect(panel().style.top).toBe('134px');
+  });
+
+  it('opens over it where the window ends, and leaves it free', async () => {
+    const top = window.innerHeight - 40;
+    await openFrom(top);
+
+    expect(panel().style.left).toBe('300px');
+    expect(panel().style.top).toBe('');
+    const end = window.innerHeight - Number.parseFloat(panel().style.bottom);
+    expect(end).toBeLessThan(top);
   });
 });
 

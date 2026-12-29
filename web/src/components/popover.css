@@ -9,22 +9,30 @@
 
 /*
  * Rendered in a portal on `document.body`, so no list surface or scrolling pane
- * can clip it. That also makes it a sibling of any open modal or drawer overlay
- * rather than a descendant, so it needs the top of the layering scale to stay
- * visible above one. The layout effect in Popover.tsx sets `left` and exactly
- * one of `top` / `bottom`; neither gets a default here, because setting both
- * would stretch the panel between them.
+ * can clip it, and on the level it shares with the dialogs there (tokens.css), so
+ * that it is over one it was opened in. The layout effect in Popover.tsx sets
+ * `left` and exactly one of `top` / `bottom`; neither gets a default here, because
+ * setting both would stretch the panel between them.
+ *
+ * It is made of the sheet in glass.css. Its corner is `.squircle`'s, written out
+ * here because more than one component draws a panel.
  */
 .popover-panel {
+  --r: 22px;
   position: fixed;
   z-index: var(--z-popover);
   min-width: 200px;
   max-width: min(360px, calc(100vw - 32px));
-  padding: var(--sp-1);
-  background: var(--surface);
-  border-radius: var(--r-md);
-  box-shadow: var(--shadow-pop);
+  padding: 8px;
+  border-radius: var(--r);
   animation: rc-pop var(--dur-fast) var(--ease);
+}
+
+@supports (corner-shape: superellipse(1.7)) {
+  .popover-panel {
+    border-radius: calc(var(--r) * 1.528);
+    corner-shape: superellipse(1.7);
+  }
 }
 
 @keyframes rc-pop {
@@ -47,11 +55,14 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   gap: 2px;
   width: 100%;
-  padding: 8px 10px;
+  min-height: 34px;
+  padding: 6px 10px;
   border: none;
-  border-radius: var(--r-sm);
+  /* The panel's corner less its padding, so the two share a centre. */
+  border-radius: 14px;
   background: transparent;
   text-align: left;
   color: inherit;
@@ -59,7 +70,7 @@
 }
 
 .menu-item:hover:not(:disabled) {
-  background: var(--surface-hover);
+  background: var(--hover);
 }
 
 .menu-item:disabled {
@@ -67,15 +78,56 @@
   cursor: default;
 }
 
+/* The list scrolls, and would cut a ring drawn outside the row. */
+.menu-item:focus-visible {
+  outline-offset: -2px;
+}
+
+/*
+ * The chosen row of a list ends in a check, and every row keeps the room for
+ * one, so the panel is as wide whichever is chosen. The tint is left to the
+ * pointer. The check is Lucide's, as the icons are.
+ */
+.menu[role='listbox'] .menu-item {
+  padding-right: 36px;
+}
+
 .menu-item.selected {
-  background: var(--surface-muted);
+  position: relative;
+}
+
+.menu-item.selected::after {
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  content: '';
+  position: absolute;
+  top: calc(50% - 8px);
+  right: 10px;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  -webkit-mask: var(--check);
+  mask: var(--check);
+}
+
+/* What cannot be taken back, and the rule that keeps it apart from the rest. */
+.menu .menu-item.danger-text .menu-label {
+  color: var(--state-fail-text);
+}
+
+.menu-rule {
+  height: 1px;
+  margin: var(--sp-1) 10px;
+  background: var(--hairline);
 }
 
 .menu-label {
   font-size: var(--fs-14);
+  line-height: 20px;
 }
 
 .menu-desc {
   font-size: var(--fs-12);
+  line-height: 16px;
   color: var(--ink-secondary);
 }

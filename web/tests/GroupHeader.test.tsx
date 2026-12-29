@@ -14,7 +14,7 @@ import userEvent from '@testing-library/user-event';
 import { ArchiveGroupHeader, DeviceGroupHeader } from '../src/components/GroupHeader';
 import { strings } from '../src/strings';
 
-const css = readFileSync(join(process.cwd(), 'src', 'components', 'ui.css'), 'utf8').replace(
+const css = readFileSync(join(process.cwd(), 'src', 'components', 'groupHeader.css'), 'utf8').replace(
   /\/\*[\s\S]*?\*\//g,
   '',
 );
@@ -61,6 +61,23 @@ describe('the device group header', () => {
   });
 });
 
+describe("what a device group's header says", () => {
+  const head = (online: boolean) =>
+    render(<DeviceGroupHeader name="mac-studio" online={online} expanded onToggle={vi.fn()} />);
+
+  it('is the name as the device reports it, and nothing of a device that is online', () => {
+    head(true);
+
+    expect(screen.getByRole('button')).toHaveAccessibleName('mac-studio');
+  });
+
+  it('says so of a device that is offline', () => {
+    head(false);
+
+    expect(screen.getByRole('button')).toHaveAccessibleName(`mac-studio ${strings.list.offline}`);
+  });
+});
+
 describe('the Archive group header', () => {
   const show = (locked?: boolean) => {
     const onToggle = vi.fn();
@@ -95,14 +112,26 @@ describe('the group header stylesheet', () => {
 
   it('gives the hover ink to a header that can be clicked, and to no other', () => {
     expect(css).toMatch(
-      /\.group-head:not\(\[aria-disabled='true'\]\):hover\s*\{[^}]*color: var\(--ink-secondary\);/,
+      /\.group-head:not\(\[aria-disabled='true'\]\):hover\s*\{[^}]*color: var\(--text-object\);/,
     );
-    expect(css).not.toMatch(/\.group-head:hover\s*\{/);
+    expect(css).not.toMatch(/\.group-head:hover/);
   });
 
   it('changes nothing else about a locked header: no dimming', () => {
     const locked = /\.group-head\[aria-disabled='true'\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
 
     expect(locked).not.toMatch(/opacity|color|filter/);
+  });
+
+  it('draws the chevron of a group that is folded, and of the Archive always', () => {
+    const shown = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((found) => found[2]?.includes('opacity: 1'))
+      .flatMap((found) => (found[1] ?? '').split(',').map((selector) => selector.trim()));
+
+    expect(shown).toContain(".group-head[aria-expanded='false'] .group-chevron");
+    expect(shown).toContain('.archive-head .group-chevron');
+    // Where nothing hovers it is always there, and the keyboard brings it out.
+    expect(shown).toContain('.group-chevron');
+    expect(shown).toContain('.group-head:focus-visible .group-chevron');
   });
 });

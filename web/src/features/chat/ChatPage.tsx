@@ -1,33 +1,38 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { errorText, queueRemoveText, refusalText } from '../../lib/errors';
+import { LostWords } from '../../components/LostWords';
+import { answerRefusal, errorText, queueRemoveText, refusalText } from '../../lib/errors';
 import { rpc } from '../../lib/gateway';
-import { RequestError } from '../../lib/ws';
 import { strings } from '../../strings';
 import { useChat } from '../../stores/chat';
 import { commandsOf, useCommands } from '../../stores/commands';
 import { useConnection } from '../../stores/connection';
 import { useDevices } from '../../stores/devices';
-import { useDrafts } from '../../stores/drafts';
 import { useOutbox } from '../../stores/outbox';
 import { sessionKey, useSessions } from '../../stores/sessions';
 import { emptyTimeline, selectPendingQuestion } from '../../stores/timeline';
 import type { SendMode } from '../../protocol/frames';
 import type { Command, QuestionAnswers } from '../../protocol/types';
 import { polishContext } from '../voice/polish';
-import { NewSessionDrawer } from '../sessions/NewSessionDrawer';
+import { isAwaited } from './awaited';
 import { useBoardRequests } from './board/useBoardRequests';
+import { ChatFrame } from './ChatFrame';
 import { ChatHeader } from './ChatHeader';
+import { ChatNotices } from './ChatNotices';
 import { Composer } from './Composer';
-import { ResumeNotice } from './ResumeNotice';
+import { ShowsFiles } from './files/ShowsFiles';
+import { ChatBack } from './header/ChatBack';
+import { NoConversation } from './NoConversation';
 import { Sidebar } from './Sidebar';
-import { applyOptions, type SessionOptions } from './sessionOptions';
+import { applyOptions, revertOptions, type SessionOptions } from './sessionOptions';
 import { StatusLine } from './StatusLine';
 import { Timeline } from './Timeline';
+import { useActionError } from './useActionError';
 import { useFrontConversation } from './useFrontConversation';
 import { useHistoryRetry } from './useHistoryRetry';
+import { useStopTurn } from './useStopTurn';
 import type { AttachmentDraft } from './attachments';
-import './chat.css';
+import './frame.css';
 
 /** Stable identity, so an unopened session does not rebuild the view each render. */
 const NO_TIMELINE = emptyTimeline();
@@ -45,7 +50,7 @@ export function ChatPage() {
   const chat = useChat((s) => s.sessions[key]);
   const sendMessage = useChat((s) => s.send);
   const retrySend = useChat((s) => s.retrySend);
-  const stopTurn = useChat((s) => s.stop);
+  const dismissSend = useChat((s) => s.dismissSend);
   const approveRequest = useChat((s) => s.approve);
   const answerQuestion = useChat((s) => s.answer);
   const expandBlock = useChat((s) => s.expandBlock);
@@ -55,29 +60,28 @@ export function ChatPage() {
   const runCommand = useChat((s) => s.runCommand);
   const commands = useCommands(commandsOf(sessionId));
   const session = useSessions((s) => s.sessions[key]);
+  const listed = useSessions((s) => s.loaded);
   const takeoverSession = useSessions((s) => s.takeover);
   const devices = useDevices((s) => s.devices);
   const socketStatus = useConnection((s) => s.status);
   const stt = useConnection((s) => s.stt);
   const polish = useConnection((s) => s.polish);
   const pending = useOutbox((s) => s.pending);
-  // A43: the composer holds a queued message, which goes back into the line.
-  const editingQueued = useDrafts((s) => (s.drafts[key]?.editing ?? null) !== null);
-
-  const [stopping, setStopping] = useState(false);
-  const [creating, setCreating] = useState(false);
-  // Every request the timeline can issue reports its failure here rather than
-  // rejecting into an unhandled promise.
-  const [actionError, setActionError] = useState<string | null>(null);
 
   const device = useMemo(
     () => devices.find((d) => d.device_id === deviceId) ?? null,
     [devices, deviceId],
   );
+  const online = device?.online ?? false;
   const agent = useMemo(
     () => device?.agents.find((a) => a.agent === session?.agent) ?? null,
     [device, session?.agent],
   );
+
+  // Every request the timeline can issue reports its failure here rather than
+  // rejecting into an unhandled promise. It is said in the conversation it was
+  // asked for in, and nowhere else.
+  const [actionError, setActionError] = useActionError(key);
 
   // The conversation this page last opened. A run of the effect below for
   // another one is the person opening it; one for the same is the socket
@@ -102,7 +106,8 @@ export function ChatPage() {
 
   // A conversation that could not be read is asked for again by itself: when its
   // device comes online, and on a short backoff while it is.
-  useHistoryRetry(key, (chat?.error ?? null) !== null, device?.online ?? false, retryLoad);
+  const unreadFor = chat?.error ?? null;
+  useHistoryRetry(key, unreadFor !== null, online, retryLoad);
 
   // A27: the list is fetched when the conversation opens, so the panel is on
   // screen the moment `/` is typed. An agent without the capability is never
@@ -127,13 +132,28 @@ export function ChatPage() {
       setActionError(null);
       await runCommand(key, name, argument);
     },
-    [runCommand, key],
+    [runCommand, key, setActionError],
   );
 
   const unconfirmed = useMemo(
     () => Object.values(pending).filter((p) => p.sessionKey === key && p.error !== null),
     [pending, key],
   );
+
+  const onRetryUnconfirmed = useCallback(() => {
+    setActionError(null);
+    for (const entry of unconfirmed) {
+      retrySend(entry.id).catch((err: unknown) =>
+        setActionError(errorText(err, strings.composer.sendFailed)),
+      );
+    }
+  }, [unconfirmed, retrySend, setActionError]);
+
+  const onDismissError = useCallback(() => setActionError(null), [setActionError]);
+
+  const onDismissUnconfirmed = useCallback(() => {
+    for (const { id } of unconfirmed) dismissSend(id);
+  }, [unconfirmed, dismissSend]);
 
   // A20: the composer answers the question the timeline is waiting on.
   const timeline = chat?.timeline ?? NO_TIMELINE;
@@ -162,10 +182,8 @@ export function ChatPage() {
   /**
    * Every change the model card makes is drawn the moment it is made: the
    * lightning fills, the word changes, the model name switches, and the
-   * device's reply confirms it. A refusal puts the previous session back —
-   * unless something newer has already replaced what we wrote, which is a
-   * `session.updated` that arrived in between or the reply itself, so the
-   * check is on the stored object's identity rather than on its fields.
+   * device's reply confirms it. A refusal takes back what this change wrote and
+   * nothing that arrived since (`revertOptions`).
    */
   const onSetOption = useCallback(
     (patch: SessionOptions) => {
@@ -179,17 +197,18 @@ export function ChatPage() {
        * than running ahead of the screen beside it. Everywhere else the
        * change is drawn the moment it is made.
        */
-      const optimistic = previous.control === 'shared' ? null : applyOptions(previous, patch);
-      if (optimistic) store.upsert(optimistic);
+      const ahead = previous.control !== 'shared';
+      if (ahead) store.upsert(applyOptions(previous, patch));
       void rpc('session.set', { session_id: sessionId, ...patch })
         .then((result) => useSessions.getState().upsert(result.session))
         .catch((err: unknown) => {
-          const sessions = useSessions.getState();
-          if (optimistic && sessions.sessions[key] === optimistic) sessions.upsert(previous);
+          const { sessions, upsert } = useSessions.getState();
+          const current = sessions[key];
+          if (ahead && current) upsert(revertOptions(current, patch, previous));
           setActionError(refusalText(err, strings.errors.setFailed));
         });
     },
-    [key, sessionId],
+    [key, sessionId, setActionError],
   );
 
   const onTakeover = useCallback(() => {
@@ -197,21 +216,10 @@ export function ChatPage() {
     void takeoverSession(session).catch((err: unknown) =>
       setActionError(errorText(err, strings.errors.takeoverFailed)),
     );
-  }, [session, takeoverSession]);
+  }, [session, takeoverSession, setActionError]);
 
-  /**
-   * A42: Stop on a terminal the device types into is an Escape, which the
-   * device refuses to type while the CLI has a prompt up. That `conflict` is
-   * the device's own sentence — the canned one, about taking the session over,
-   * would send the reader the wrong way.
-   */
-  const onStop = useCallback(() => {
-    setStopping(true);
-    setActionError(null);
-    void stopTurn(key)
-      .catch((err: unknown) => setActionError(refusalText(err, strings.errors.stopFailed)))
-      .finally(() => setStopping(false));
-  }, [stopTurn, key]);
+  const live = online && socketStatus === 'open';
+  const { stopping, stop } = useStopTurn(key, session, live, setActionError);
 
   const onApprove = useCallback(
     async (requestId: string, optionId: string, message?: string) => {
@@ -219,32 +227,38 @@ export function ChatPage() {
       try {
         await approveRequest(key, requestId, optionId, message);
       } catch (err) {
-        setActionError(errorText(err, strings.errors.approveFailed));
+        setActionError(errorText(err, strings.errors.approveFailed), requestId);
       }
     },
-    [approveRequest, key],
+    [approveRequest, key, setActionError],
   );
 
   /**
-   * The banner reports the failure; the rejection travels on so the card and
-   * the composer keep what was filled in rather than clearing it (A20).
+   * A20: the refusal travels on to the composer, which says why over the words
+   * it hands back.
    */
   const onAnswer = useCallback(
     async (requestId: string, answers: QuestionAnswers) => {
       setActionError(null);
+      await answerQuestion(key, requestId, answers);
+    },
+    [answerQuestion, key, setActionError],
+  );
+
+  /**
+   * A card's Submit: on a refusal the card keeps what was chosen and the question
+   * stays unanswered, and the banner says why.
+   */
+  const onCardAnswer = useCallback(
+    async (requestId: string, answers: QuestionAnswers) => {
       try {
-        await answerQuestion(key, requestId, answers);
+        await onAnswer(requestId, answers);
       } catch (err) {
-        // `not_found` is a question that ended before the answer reached it,
-        // answered in the terminal or another app; its card says how, so the
-        // banner says nothing.
-        if (!(err instanceof RequestError && err.code === 'not_found')) {
-          setActionError(errorText(err, strings.errors.answerFailed));
-        }
+        setActionError(answerRefusal(err), requestId);
         throw err;
       }
     },
-    [answerQuestion, key],
+    [onAnswer, setActionError],
   );
 
   const onOpenFull = useCallback(
@@ -256,7 +270,7 @@ export function ChatPage() {
         setActionError(errorText(err, strings.errors.expandFailed));
       }
     },
-    [expandBlock, key],
+    [expandBlock, key, setActionError],
   );
 
   // A43: a message the device sent before the Remove reached it is not an
@@ -267,7 +281,7 @@ export function ChatPage() {
         setActionError(queueRemoveText(err)),
       );
     },
-    [removeQueued, key],
+    [removeQueued, key, setActionError],
   );
 
   /**
@@ -280,7 +294,7 @@ export function ChatPage() {
       setActionError(null);
       await removeQueued(key, queuedId);
     },
-    [removeQueued, key],
+    [removeQueued, key, setActionError],
   );
 
   const onLoadOlder = useCallback(() => void loadOlder(key), [loadOlder, key]);
@@ -297,7 +311,7 @@ export function ChatPage() {
       const result = await rpc('session.resume_set', { session_id: sessionId, at });
       useSessions.getState().upsert(result.session);
     },
-    [sessionId],
+    [sessionId, setActionError],
   );
 
   const onResumeCancel = useCallback(() => {
@@ -305,163 +319,136 @@ export function ChatPage() {
     void rpc('session.resume_cancel', { session_id: sessionId })
       .then((result) => useSessions.getState().upsert(result.session))
       .catch((err: unknown) => setActionError(errorText(err, strings.errors.resumeCancelFailed)));
-  }, [sessionId]);
+  }, [sessionId, setActionError]);
 
+  /** A new session starts on the computer of the one being read, where that is known. */
+  const onNewSession = useCallback(
+    () => navigate(device ? `/sessions/new?device=${encodeURIComponent(deviceId)}` : '/sessions/new'),
+    [navigate, device, deviceId],
+  );
+
+  // An address opened directly is ahead of the list of sessions, so that this one
+  // is gone is said only once the list is there without it.
   if (!session) {
     return (
       <div className="chat-layout">
-        <Sidebar activeKey={key} onNewSession={() => setCreating(true)} />
-        <div className="chat-main">
-          <div className="empty card chat-missing">
-            <strong>{strings.errors.sessionMissing}</strong>
-            <button type="button" className="btn small" onClick={() => navigate('/sessions')}>
-              {strings.nav.backToSessions}
-            </button>
-          </div>
-        </div>
-        <NewSessionDrawer open={creating} onClose={() => setCreating(false)} />
+        <Sidebar activeKey={key} deviceId={deviceId} onNewSession={onNewSession} />
+        {listed ? (
+          <NoConversation />
+        ) : (
+          <ChatFrame
+            awaited
+            header={
+              <header className="chat-header">
+                <ChatBack />
+              </header>
+            }
+          />
+        )}
       </div>
     );
   }
 
+  const awaited = isAwaited(chat);
   return (
     <div className="chat-layout">
-      <Sidebar activeKey={key} onNewSession={() => setCreating(true)} />
+      <Sidebar activeKey={key} deviceId={deviceId} onNewSession={onNewSession} />
 
-      <div className="chat-main">
-        {/* A55: keyed by conversation like the composer, so a Rename dialog open
-            on one is gone when the route moves to another. The two keys are
-            siblings', so they differ. */}
-        <ChatHeader
-          key={`header/${key}`}
-          session={session}
-          agent={agent}
-          deviceName={device?.name ?? deviceId}
-          deviceOnline={device?.online ?? false}
-          todos={chat?.todos ?? []}
-          stopping={stopping}
-          onStop={onStop}
-        />
-
-        {/*
-          A35, §8 rule 17: a session whose `resume` is set says so above its
-          transcript, and the notice goes when `resume` does.
-        */}
-        {session.resume ? (
-          <ResumeNotice
-            resume={session.resume}
-            onSet={onResumeSet}
-            onCancel={onResumeCancel}
+      <ChatFrame
+        awaited={awaited}
+        header={
+          // A55: keyed by conversation like the composer, so a Rename dialog open
+          // on one is gone when the route moves to another. The transcript beside
+          // it is keyed too, and siblings' keys differ.
+          <ChatHeader
+            key={`header/${key}`}
+            session={session}
+            agent={agent}
+            device={device}
+            todos={chat?.todos ?? []}
           />
-        ) : null}
-
+        }
+        notices={
+          <ChatNotices
+            resume={session.resume}
+            onResumeSet={onResumeSet}
+            onResumeCancel={onResumeCancel}
+            error={actionError}
+            onDismissError={onDismissError}
+            unconfirmed={unconfirmed.length > 0}
+            onRetryUnconfirmed={onRetryUnconfirmed}
+            onDismissUnconfirmed={onDismissUnconfirmed}
+          />
+        }
+        composer={
+          // `docs/DESIGN.md` § "The composer" — **A draft belongs to its
+          // session**. The route keeps one `ChatPage` across a switch, so the key
+          // is what remounts the composer: a dictation running in the session
+          // being left is handed to the job store (`useVoice` detaches on unmount)
+          // and finishes into that session's draft, which `useDrafts` kept.
+          <Composer
+            key={key}
+            session={session}
+            agent={agent}
+            deviceOnline={online}
+            queue={chat?.queue ?? []}
+            question={question}
+            sttEnabled={stt.enabled}
+            sttStreaming={stt.streaming}
+            polishEnabled={polish.enabled}
+            polishContext={buildPolishContext}
+            commands={hasCommands ? commands : EMPTY_COMMANDS}
+            onCommandsNeeded={onCommandsNeeded}
+            onRunCommand={onRunCommand}
+            onSend={onSend}
+            onAnswer={onAnswer}
+            onSetOption={onSetOption}
+            onRemoveQueued={onRemoveQueued}
+            onTakeQueued={onTakeQueued}
+            onTakeover={onTakeover}
+            stopping={stopping}
+            onStop={stop}
+          />
+        }
+      >
         {/* Keyed by conversation like the header and the composer, so
             the follow state, the scroll, the opening and the reading position
             start again with every conversation the route moves to. */}
-        <Timeline
-          key={`timeline/${key}`}
-          sessionKey={key}
-          current={
-            chat !== undefined && chat.subscription !== 'pending' && chat.historyLoaded
-          }
-          pagesAsked={chat?.pagesAsked ?? 0}
-          timeline={timeline}
-          historyLoading={chat?.historyLoading ?? false}
-          historyHasMore={chat?.historyHasMore ?? false}
-          historyLoaded={chat?.historyLoaded ?? false}
-          repairing={chat?.repairing ?? false}
-          error={chat?.error ?? null}
-          onRetry={onRetryLoad}
-          onOpenFull={onOpenFull}
-          onApprove={onApprove}
-          onAnswer={onAnswer}
-          onLoadOlder={onLoadOlder}
-          footer={
-            <StatusLine
-              session={session}
-              agent={agent}
-              deviceOnline={device?.online ?? false}
-              editingQueued={editingQueued}
-              onTakeover={onTakeover}
-            />
-          }
-        />
+        <ShowsFiles sessionId={sessionId} offered={device?.files === true}>
+          <Timeline
+            key={`timeline/${key}`}
+            sessionKey={key}
+            current={
+              chat !== undefined && chat.subscription !== 'pending' && chat.historyLoaded
+            }
+            pagesAsked={chat?.pagesAsked ?? 0}
+            timeline={awaited ? NO_TIMELINE : timeline}
+            historyLoading={chat?.historyLoading ?? false}
+            historyHasMore={chat?.historyHasMore ?? false}
+            historyLoaded={chat?.historyLoaded ?? false}
+            repairing={chat?.repairing ?? false}
+            error={unreadFor}
+            onRetry={onRetryLoad}
+            onOpenFull={onOpenFull}
+            onApprove={onApprove}
+            onAnswer={onCardAnswer}
+            onLoadOlder={onLoadOlder}
+            footer={
+              // It closes the rows, so it comes with the first of them. Where they
+              // could not be read, that the device is offline is said already.
+              awaited || (unreadFor !== null && !online) ? null : (
+                <StatusLine
+                  session={session}
+                  deviceOnline={online}
+                  timeline={timeline}
+                />
+              )
+            }
+          />
+        </ShowsFiles>
+      </ChatFrame>
 
-        {actionError ? (
-          <div className="action-error" role="alert">
-            <span>{actionError}</span>
-            <button type="button" className="btn small ghost" onClick={() => setActionError(null)}>
-              {strings.common.dismiss}
-            </button>
-          </div>
-        ) : null}
-
-        {unconfirmed.length > 0 ? (
-          <div className="unconfirmed" role="alert">
-            <span>
-              <strong>{strings.composer.deliveryUnconfirmed}</strong>{' '}
-              {strings.composer.deliveryUnconfirmedBody}
-            </span>
-            <button
-              type="button"
-              className="btn small"
-              onClick={() => {
-                for (const entry of unconfirmed) {
-                  retrySend(entry.id).catch((err: unknown) =>
-                    setActionError(errorText(err, strings.composer.sendFailed)),
-                  );
-                }
-              }}
-            >
-              {strings.common.retry}
-            </button>
-            <button
-              type="button"
-              className="btn small ghost"
-              onClick={() => {
-                for (const entry of unconfirmed) useOutbox.getState().clear(entry.id);
-              }}
-            >
-              {strings.common.dismiss}
-            </button>
-          </div>
-        ) : null}
-
-        {/*
-          `docs/DESIGN.md` § "The composer" — **A draft belongs to its
-          session**. The route keeps one `ChatPage` across a switch, so the key
-          is what remounts the composer: a dictation running in the session
-          being left is handed to the job store (`useVoice` detaches on unmount)
-          and finishes into that session's draft, which `useDrafts` kept.
-        */}
-        <Composer
-          key={key}
-          session={session}
-          agent={agent}
-          deviceOnline={device?.online ?? false}
-          queue={chat?.queue ?? []}
-          question={question}
-          sttEnabled={stt.enabled}
-          sttStreaming={stt.streaming}
-          polishEnabled={polish.enabled}
-          polishContext={buildPolishContext}
-          commands={hasCommands ? commands : EMPTY_COMMANDS}
-          onCommandsNeeded={onCommandsNeeded}
-          onRunCommand={onRunCommand}
-          onSend={onSend}
-          onAnswer={onAnswer}
-          onSetOption={onSetOption}
-          onRemoveQueued={onRemoveQueued}
-          onTakeQueued={onTakeQueued}
-          onTakeover={onTakeover}
-        />
-      </div>
-
-      <NewSessionDrawer
-        open={creating}
-        onClose={() => setCreating(false)}
-        {...(deviceId ? { presetDeviceId: deviceId } : {})}
-      />
+      <LostWords className="sr-only" />
     </div>
   );
 }

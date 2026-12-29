@@ -1,6 +1,7 @@
 /**
- * A62 — what the task board's chip and panel draw, read from the board and its
- * status alone, so the rules can be read and tested without rendering.
+ * A62 — what the header says of the task board and what its panel draws, read
+ * from the board and its status alone, so the rules can be read and tested
+ * without rendering.
  */
 import type { Board, BoardItem, BoardItemStatus, BoardStatus } from '../../../protocol/types';
 import type { BoardEntry } from '../../../stores/board';
@@ -25,14 +26,14 @@ export function groupsOf(board: Board): BoardGroup[] {
 export const isKept = (status: BoardStatus | undefined): boolean =>
   status?.state === 'current' || status?.state === 'updating' || status?.state === 'stale';
 
-/** What the chip counts: doing and to do. None while off, unavailable or empty. */
+/** What the header counts: doing and to do. None while off, unavailable or empty. */
 export function openCount(entry: BoardEntry | undefined): number {
   if (!entry?.board || !isKept(entry.status)) return 0;
   return entry.board.items.filter((item) => item.status === 'doing' || item.status === 'todo').length;
 }
 
-/** A gateway that keeps no boards takes the chip away, as `board.enabled: false` does. */
-export const hidesChip = (status: BoardStatus | undefined): boolean =>
+/** A gateway that keeps no boards takes the header's way in to it, as `board.enabled: false` does. */
+export const keepsNoBoards = (status: BoardStatus | undefined): boolean =>
   status?.state === 'unavailable' && status.reason === 'unsupported';
 
 /** What stands where the board goes. */

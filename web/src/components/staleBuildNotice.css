@@ -1,25 +1,22 @@
 /*
  * The notice a tab shows once a deploy has replaced the files it was loaded
- * from. A floating control lifts off the page on its shadow alone, and this one
- * takes no room from the page: a half-typed message stays where it is.
+ * from. It floats on the sheet a menu does (popover.css) and takes no room from
+ * the page: a half-typed message stays where it is. It is over an open dialog as
+ * well, whose field may hold something to copy first.
  */
-.stale-notice {
-  position: fixed;
+.stale-notice.popover-panel {
   top: var(--sp-4);
-  left: 50%;
+  left: calc(50% - var(--page-bar) / 2);
   translate: -50% 0;
-  z-index: var(--z-popover);
+  z-index: calc(var(--z-popover) + 1);
   display: flex;
   align-items: center;
   gap: var(--sp-3);
   width: max-content;
-  max-width: calc(100% - 2 * var(--sp-4));
-  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-  color: var(--ink);
+  max-width: calc(100% - 2 * var(--sp-4) - var(--page-bar));
+  padding-left: var(--sp-4);
+  color: var(--text-body);
   font-size: var(--fs-13);
-  box-shadow: var(--shadow-pop);
 }
 
 .stale-notice > .btn {

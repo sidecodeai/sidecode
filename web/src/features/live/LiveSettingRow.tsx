@@ -1,15 +1,15 @@
 /**
  * A65 — Settings › Voice › Voice assistant: a switch that reads the permission this browser holds
  * for the account to send a call to the AI speech service the gateway names, with the sentence that
- * names it. On asks first; off withdraws the permission and ends a call that is open. Drawn where the
- * gateway offers the assistant to the account, and wherever the permission is held.
+ * names it. On asks first; off withdraws the permission, and a call that is open in any tab ends
+ * with it (`liveCall.ts`). Drawn where the gateway offers the assistant to the account, and wherever
+ * the permission is held.
  */
 import { useState } from 'react';
 import { Switch } from '../../components/Switch';
 import { useConsent, withdrawConsent } from '../../stores/aiConsent';
 import { useAuth } from '../../stores/auth';
 import { SettingsRow } from '../settings/SettingsRow';
-import { hangUp } from './liveCall';
 import { LiveConsent } from './LiveConsent';
 import { liveStrings as t } from './strings';
 import { useLiveStatus } from './useLiveStatus';
@@ -34,10 +34,7 @@ export function LiveSettingRow() {
             checked={held}
             onChange={(next) => {
               if (next) setAsking(true);
-              else {
-                if (username) withdrawConsent(username, 'assistant');
-                hangUp();
-              }
+              else if (username) withdrawConsent(username, 'assistant');
             }}
           />
         }

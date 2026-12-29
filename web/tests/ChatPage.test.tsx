@@ -6,21 +6,22 @@
  * rather than run ahead of it.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { ChatPage } from '../src/features/chat/ChatPage';
-import { useChat } from '../src/stores/chat';
-import { emptyTimeline } from '../src/stores/timeline';
+import { useChat, type ChatSession } from '../src/stores/chat';
+import { addOptimistic, emptyTimeline } from '../src/stores/timeline';
 import { useConnection } from '../src/stores/connection';
 import { useDevices } from '../src/stores/devices';
-import { useOutbox } from '../src/stores/outbox';
+import { useOutbox, type PendingSend } from '../src/stores/outbox';
 import { keyOf, useSessions } from '../src/stores/sessions';
 import { RequestError } from '../src/lib/ws';
 import { strings } from '../src/strings';
 import { claudeAgent, codexAgent, devices as deviceFixtures } from '../mock/fixtures';
-import type { Session } from '../src/protocol/types';
+import type { Session, SessionActivity } from '../src/protocol/types';
 import { labelled } from './choice';
+import { asked, said, timelineOf } from './timelineItems';
 
 const { rpcMock } = vi.hoisted(() => ({ rpcMock: vi.fn() }));
 
@@ -74,14 +75,55 @@ const session: Session = {
 const key = keyOf(session);
 const stored = (): Session | undefined => useSessions.getState().sessions[key];
 
-function renderChat() {
+/** The conversation as `open()` leaves it once its newest page is read. */
+const opened = (over: Partial<ChatSession> = {}): ChatSession => ({
+  key,
+  deviceId: session.device_id,
+  sessionId: session.session_id,
+  timeline: emptyTimeline(),
+  todos: [],
+  todosSeq: 0,
+  queue: [],
+  queueSeq: 0,
+  usage: null,
+  subscription: 'live',
+  historyLoading: false,
+  historyHasMore: false,
+  historyLoaded: true,
+  pagesAsked: 1,
+  repairing: false,
+  generation: 0,
+  error: null,
+  closedSeq: null,
+  ...over,
+});
+
+/** Where the page went, for a page this suite does not draw. */
+function Elsewhere() {
+  const { pathname, search } = useLocation();
+  return <output>{pathname + search}</output>;
+}
+
+function renderChat(path = `/sessions/${session.device_id}/${session.session_id}`) {
   render(
-    <MemoryRouter initialEntries={[`/sessions/${session.device_id}/${session.session_id}`]}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/sessions/:deviceId/:sessionId" element={<ChatPage />} />
+        <Route path="*" element={<Elsewhere />} />
       </Routes>
     </MemoryRouter>,
   );
+}
+
+/** Holds the device's answer to a change back; the function returned refuses it. */
+function setLater(): (error: Error) => void {
+  let refuse: (error: Error) => void = () => undefined;
+  rpcMock.mockReturnValue(
+    new Promise((_resolve, reject) => {
+      refuse = reject;
+    }),
+  );
+  return (error) => refuse(error);
 }
 
 /** Opens the model card and presses the speed toggle inside it. */
@@ -127,23 +169,32 @@ describe('the model card writes before the device answers', () => {
     expect(await screen.findByText('the agent is busy')).toBeInTheDocument();
   });
 
-  it('does not overwrite a session.updated that landed in between', async () => {
-    let refuse: (error: Error) => void = () => undefined;
-    rpcMock.mockReturnValue(
-      new Promise((_resolve, reject) => {
-        refuse = reject;
-      }),
-    );
+  it('keeps a session.updated that landed in between', async () => {
+    const refuse = setLater();
     renderChat();
     await toggleSpeed();
 
     // What the socket does with a `/model` typed in the terminal meanwhile.
-    useSessions.getState().upsert({ ...session, speed: 'priority', model: 'gpt-5.4' });
+    const updated = { ...session, model: 'gpt-5.4', updated_at: 3 };
+    act(() => useSessions.getState().upsert(updated));
     refuse(new Error('too late'));
 
-    await waitFor(() => expect(screen.getByText('too late')).toBeInTheDocument());
-    expect(stored()?.model).toBe('gpt-5.4');
-    expect(stored()?.speed).toBe('priority');
+    expect(await screen.findByText('too late')).toBeInTheDocument();
+    expect(stored()).toEqual(updated);
+  });
+
+  it('goes back on a session whose line under the title kept changing', async () => {
+    const refuse = setLater();
+    renderChat();
+    await toggleSpeed();
+
+    // A73: a new summary object every two seconds while a turn runs.
+    const line: SessionActivity = { kind: 'step', tool_kind: 'shell', text: 'pytest -x', at: 3 };
+    act(() => useSessions.getState().setActivity(session.device_id, session.session_id, line));
+    refuse(new Error('the agent is busy'));
+
+    expect(await screen.findByText('the agent is busy')).toBeInTheDocument();
+    expect(stored()).toEqual({ ...session, activity: line });
   });
 });
 
@@ -201,11 +252,105 @@ describe('the model card on a shared session waits for the terminal', () => {
 });
 
 /**
- * A35, §8 rule 17 — a session whose `resume` is set says so above its
- * transcript, and both actions go to the device that holds the resume.
- * `docs/DESIGN.md` § "Paused by the usage limit".
+ * A42 — Stop on a Claude Code terminal the device is attached to. The shim's
+ * pseudo-terminal takes a typed Escape, so the channel carries the interrupt
+ * and the round button is Stop by the same flag it reads for a daemon. The one
+ * thing the keystroke cannot do is talk over a prompt, and that refusal is the
+ * device's own sentence rather than the app's canned one.
  */
-describe('the pending resume above the transcript', () => {
+describe('Stop on an attached Claude terminal', () => {
+  const attachedClaude: Session = {
+    ...session,
+    agent: 'claude',
+    control: 'shared',
+    origin: 'terminal',
+    state: 'running',
+    model: 'claude-sonnet-4-5',
+    permission_mode: 'acceptEdits',
+    turn: { turn_id: 'trn-1', started_at: Date.now() },
+  };
+
+  /**
+   * Stop reaches the device through the open conversation, which the page
+   * only opens over a live socket. This suite has none, so the conversation
+   * is put in the store the way `open()` would leave it.
+   */
+  const shareRunning = () => {
+    useSessions.setState({
+      sessions: { [key]: attachedClaude },
+      loaded: true,
+      agentFilter: null,
+    });
+    useDevices.setState({
+      devices: [{ ...device, agents: [claudeAgent] }],
+      loaded: true,
+      updateErrors: {},
+    });
+    useChat.setState({ sessions: { [key]: opened() } });
+  };
+
+  const pressStop = async () => {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: strings.compose.stop }));
+  };
+
+  const { open, close } = useChat.getState();
+  afterEach(() => {
+    useChat.setState({ open, close });
+  });
+
+  it('asks the device to stop the turn the terminal started', async () => {
+    rpcMock.mockResolvedValue({});
+    shareRunning();
+    renderChat();
+    await pressStop();
+
+    expect(rpcMock).toHaveBeenCalledWith('session.stop', { session_id: session.session_id });
+  });
+
+  it('says so from the press to the end of the turn', async () => {
+    // Connected, with the conversation already open.
+    useChat.setState({ open: vi.fn(), close: vi.fn() });
+    useConnection.setState({ status: 'open' });
+    rpcMock.mockImplementation((type: string) =>
+      type === 'session.stop' ? Promise.resolve({}) : new Promise(() => undefined),
+    );
+    shareRunning();
+    renderChat();
+    const stopping = () => screen.queryByRole('button', { name: strings.compose.stopping });
+
+    await pressStop();
+    await act(async () => undefined);
+    expect(rpcMock).toHaveBeenCalledWith('session.stop', { session_id: session.session_id });
+    expect(stopping()).toBeInTheDocument();
+
+    act(() =>
+      useSessions.setState({ sessions: { [key]: { ...attachedClaude, state: 'idle', turn: null } } }),
+    );
+    expect(stopping()).toBeNull();
+  });
+
+  it('says an open prompt has to be answered, in the device\'s words', async () => {
+    rpcMock.mockRejectedValue(
+      new RequestError({ code: 'conflict', message: 'answer the prompt first' }),
+    );
+    shareRunning();
+    renderChat();
+    await pressStop();
+
+    expect(await screen.findByText('answer the prompt first')).toBeInTheDocument();
+    // The canned conflict sentence would send the reader to Take over, which
+    // a shared session does not even offer.
+    expect(screen.queryByText(strings.errors.conflictTerminal)).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * A35, §8 rule 17 — a session whose `resume` is set says so over its composer,
+ * and both actions go to the device that holds the resume. `docs/DESIGN.md`
+ * § "Paused by the usage limit".
+ */
+describe('the pending resume over the composer', () => {
   const at = (): number => Date.now() + 90 * 60_000;
 
   const paused = (): Session => ({
@@ -218,18 +363,15 @@ describe('the pending resume above the transcript', () => {
     expect(screen.queryByText(new RegExp(strings.chat.pausedByLimit))).toBeNull();
   });
 
-  it('sits between the header and the transcript while one is pending', () => {
+  it('sits in the dock, over the composer, while one is pending', () => {
     useSessions.setState({ sessions: { [key]: paused() }, loaded: true, agentFilter: null });
     renderChat();
 
-    const notice = document.querySelector('.resume-notice');
-    expect(notice).not.toBeNull();
-    expect(notice?.textContent).toContain(strings.chat.pausedByLimit);
-    // The transcript comes after it, which is what "above the transcript" is.
-    const timeline = document.querySelector('.timeline-wrap');
-    expect(notice?.compareDocumentPosition(timeline as Node)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
+    const notice = screen.getByText(new RegExp(strings.chat.pausedByLimit)).closest('[role="status"]');
+    const dock = document.querySelector('.chat-dock');
+    expect(dock).toContainElement(notice as HTMLElement);
+    const field = dock?.querySelector('textarea');
+    expect(notice?.compareDocumentPosition(field as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('cancels the resume on the device and keeps what it answered', async () => {
@@ -246,7 +388,7 @@ describe('the pending resume above the transcript', () => {
     await waitFor(() => expect(document.querySelector('.resume-notice')).toBeNull());
   });
 
-  it('says so under the transcript when the cancel fails', async () => {
+  it('says so over the composer when the cancel fails', async () => {
     const user = userEvent.setup();
     useSessions.setState({ sessions: { [key]: paused() }, loaded: true, agentFilter: null });
     rpcMock.mockRejectedValue(new Error('the device is offline'));
@@ -254,9 +396,14 @@ describe('the pending resume above the transcript', () => {
 
     await user.click(screen.getByRole('button', { name: strings.chat.resumeCancel }));
 
-    expect(await screen.findByText('the device is offline')).toBeInTheDocument();
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent('the device is offline');
+    expect(failure.closest('.chat-dock')).not.toBeNull();
     // Nothing was guessed: the notice stays until the device says otherwise.
     expect(document.querySelector('.resume-notice')).not.toBeNull();
+
+    await user.click(screen.getByRole('button', { name: strings.common.dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('moves the resume to the time the reader picked', async () => {
@@ -290,93 +437,218 @@ function localValue(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/**
- * A42 — Stop on a Claude Code terminal the device is attached to. The shim's
- * pseudo-terminal takes a typed Escape, so the channel carries the interrupt
- * and the header draws Stop from the same flag it reads for a daemon. The one
- * thing the keystroke cannot do is talk over a prompt, and that refusal is the
- * device's own sentence rather than the app's canned one.
- */
-describe('Stop on an attached Claude terminal', () => {
-  const attachedClaude: Session = {
-    ...session,
-    agent: 'claude',
-    control: 'shared',
-    origin: 'terminal',
-    state: 'running',
-    model: 'claude-sonnet-4-5',
-    permission_mode: 'acceptEdits',
-    turn: { turn_id: 'trn-1', started_at: Date.now() },
-  };
+/** A new session has a page of its own, and starts on the computer of the one being read. */
+describe('New session', () => {
+  const press = () =>
+    userEvent.setup().click(screen.getByRole('button', { name: strings.chat.newSession }));
 
-  /**
-   * Stop reaches the device through the open conversation, which the page
-   * only opens over a live socket. This suite has none, so the conversation
-   * is put in the store the way `open()` would leave it.
-   */
-  const shareRunning = () => {
-    useSessions.setState({
-      sessions: { [key]: attachedClaude },
-      loaded: true,
-      agentFilter: null,
-    });
-    useDevices.setState({
-      devices: [{ ...device, agents: [claudeAgent] }],
-      loaded: true,
-      updateErrors: {},
-    });
-    useChat.setState({
-      sessions: {
-        [key]: {
-          key,
-          deviceId: session.device_id,
-          sessionId: session.session_id,
-          timeline: emptyTimeline(),
-          todos: [],
-          todosSeq: 0,
-          queue: [],
-          queueSeq: 0,
-          usage: null,
-          subscription: 'live',
-          historyLoading: false,
-          historyHasMore: false,
-          historyLoaded: true,
-          pagesAsked: 1,
-          repairing: false,
-          generation: 0,
-          error: null,
-          closedSeq: null,
-        },
-      },
-    });
-  };
-
-  const pressStop = async () => {
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: strings.chat.stop }));
-  };
-
-  it('asks the device to stop the turn the terminal started', async () => {
-    rpcMock.mockResolvedValue({});
-    shareRunning();
+  it('opens its page for the computer the conversation is on', async () => {
     renderChat();
-    await pressStop();
-
-    expect(rpcMock).toHaveBeenCalledWith('session.stop', { session_id: session.session_id });
+    await press();
+    expect(screen.getByRole('status')).toHaveTextContent('/sessions/new?device=dev-mac');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('says an open prompt has to be answered, in the device\'s words', async () => {
-    rpcMock.mockRejectedValue(
-      new RequestError({ code: 'conflict', message: 'answer the prompt first' }),
-    );
-    shareRunning();
-    renderChat();
-    await pressStop();
+  it('is reached from a conversation that is gone as well', async () => {
+    renderChat('/sessions/dev-mac/ses-gone');
+    expect(screen.getByText(strings.errors.sessionMissing)).toBeInTheDocument();
+    await press();
+    expect(screen.getByRole('status')).toHaveTextContent('/sessions/new?device=dev-mac');
+  });
 
-    expect(await screen.findByText('answer the prompt first')).toBeInTheDocument();
-    // The canned conflict sentence would send the reader to Take over, which
-    // a shared session does not even offer.
-    expect(screen.queryByText(strings.errors.conflictTerminal)).not.toBeInTheDocument();
+  it('names no computer that is not there', async () => {
+    renderChat('/sessions/dev-gone/ses-gone');
+    await press();
+    expect(screen.getByRole('status').textContent).toBe('/sessions/new');
+  });
+});
+
+/** An address opened directly, or read anew, is ahead of the list: the socket brings that a moment later. */
+describe('a conversation opened before the list of sessions has come', () => {
+  beforeEach(() => useSessions.setState({ sessions: {}, loaded: false }));
+
+  const main = () => document.querySelector('.chat-main') as HTMLElement;
+
+  it('says that a session is gone only once the list is there without it', () => {
+    renderChat('/sessions/dev-mac/ses-gone');
+
+    expect(screen.queryByText(strings.errors.sessionMissing)).toBeNull();
+    expect(main().querySelector(':scope > .loading')).not.toBeNull();
+    // The sidebar is there from the start.
+    expect(screen.getByRole('button', { name: strings.chat.newSession })).toBeInTheDocument();
+
+    act(() => useSessions.getState().replaceAll([session]));
+    expect(screen.getByText(strings.errors.sessionMissing)).toBeInTheDocument();
+    expect(main().querySelector('.loading')).toBeNull();
+  });
+
+  it('becomes the conversation when the list has it, with the way back where it was', () => {
+    renderChat();
+    const back = () => within(main()).getByRole('link', { name: strings.nav.backToSessions });
+    expect(back()).toHaveAttribute('href', '/sessions');
+    expect(back().parentElement).toHaveClass('chat-header');
+
+    act(() => useSessions.getState().replaceAll([session]));
+    expect(screen.queryByText(strings.errors.sessionMissing)).toBeNull();
+    expect(within(main()).getByText(session.title)).toBeInTheDocument();
+    expect(back().parentElement).toHaveClass('chat-header');
+  });
+
+  it('waits for the first of its rows where it waited for the list, as one wait', () => {
+    renderChat();
+    const waiting = main().querySelector(':scope > .loading');
+    expect(waiting).not.toBeNull();
+
+    // Another one would be out of sight again for as long as a wait is at first (`loading.css`).
+    act(() => useSessions.getState().replaceAll([session]));
+    expect(main().querySelector('.loading')).toBe(waiting);
+
+    act(() => useChat.setState({ sessions: { [key]: opened() } }));
+    expect(main().querySelector('.loading')).toBeNull();
+  });
+});
+
+/** The rows come with the newest page, and the line that closes them comes with the rows. */
+describe('a conversation whose newest page has not come', () => {
+  const running: Session = {
+    ...session,
+    state: 'running',
+    turn: { turn_id: 'trn-1', started_at: Date.now() },
+  };
+  const reading = { subscription: 'pending', historyLoading: true, historyLoaded: false } as const;
+  const hold = (over: Partial<ChatSession>) =>
+    act(() => useChat.setState({ sessions: { [key]: opened(over) } }));
+
+  const waiting = () => document.querySelector('.chat-main > .loading');
+  const lastLine = () => document.querySelector('.status-line');
+
+  beforeEach(() => useSessions.setState({ sessions: { [key]: running }, loaded: true }));
+
+  it('is an empty place, with no word of older messages or of what the agent is doing', () => {
+    renderChat();
+    hold(reading);
+    expect(waiting()).not.toBeNull();
+    expect(lastLine()).toBeNull();
+    expect(screen.queryByText(strings.chat.loadingHistory)).toBeNull();
+    expect(screen.queryByText(strings.chat.emptyTimeline)).toBeNull();
+
+    // What the agent says meanwhile waits for the page that comes over it.
+    const live = said('a2', 'Reading on');
+    hold({ ...reading, subscription: 'live', timeline: timelineOf(live) });
+    expect(waiting()).not.toBeNull();
+    expect(screen.queryByText('Reading on')).toBeNull();
+    expect(lastLine()).toBeNull();
+
+    hold({ timeline: timelineOf(asked('u1', 'read the parser'), live) });
+    expect(waiting()).toBeNull();
+    const rows = document.querySelector('.timeline-inner') as HTMLElement;
+    expect(rows).toHaveTextContent(/read the parser.*Reading on/);
+    expect(rows.lastElementChild).toBe(lastLine());
+  });
+
+  it('keeps a message in sight that was just sent, from the press to the page', () => {
+    renderChat();
+    const sent = { id: 'send-1', text: 'start with the parser', attachments: [], at: Date.now() };
+    hold({ ...reading, timeline: addOptimistic(emptyTimeline(), sent) });
+    expect(screen.getByText('start with the parser')).toBeInTheDocument();
+    expect(waiting()).toBeNull();
+    expect(lastLine()).not.toBeNull();
+
+    // The device has it now, and the page is still on its way.
+    hold({ ...reading, timeline: timelineOf(asked('send-1', 'start with the parser')) });
+    expect(screen.getByText('start with the parser')).toBeInTheDocument();
+    expect(waiting()).toBeNull();
+  });
+
+  it('asks nobody to begin once it turns out empty with the agent at work', () => {
+    useChat.setState({ sessions: { [key]: opened() } });
+    renderChat();
+    expect(screen.queryByText(strings.chat.emptyTimeline)).toBeNull();
+    expect(lastLine()).not.toBeNull();
+
+    act(() => useSessions.setState({ sessions: { [key]: session } }));
+    expect(screen.getByText(strings.chat.emptyTimeline)).toBeInTheDocument();
+    expect(lastLine()).toBeNull();
+  });
+});
+
+/** Nobody knows then what goes on, so the page says it: once to look at, and once to hear. */
+describe('the connection lost under a conversation', () => {
+  const lose = () => act(() => useConnection.setState({ status: 'reconnecting', lostSince: Date.now() }));
+  const strip = () => document.querySelector<HTMLElement>('.dock-notice.reconnecting');
+  /** Where a screen reader finds the sentence. */
+  const heard = () =>
+    screen.queryAllByText(strings.connection.offline).filter((words) => !words.closest('[aria-hidden]'));
+
+  afterEach(() => useConnection.setState({ lostSince: null }));
+
+  it('is said over the composer, above what else is, until it is back', () => {
+    useChat.setState({ sessions: { [key]: opened() } });
+    useSessions.setState({
+      sessions: { [key]: { ...session, resume: { at: Date.now() + 3_600_000, estimated: false, attempts: 0 } } },
+    });
+    renderChat();
+    expect(strip()).toBeNull();
+    const places = [...document.querySelectorAll('[aria-live]')];
+
+    lose();
+    expect(strip()).toHaveTextContent(strings.connection.offline);
+    expect(strip()?.querySelector('.spinner')).not.toBeNull();
+    // The dock grows upwards: a strip over the others leaves them where they are.
+    expect(strip()?.parentElement).toHaveClass('dock-notices');
+    expect(strip()?.nextElementSibling).toHaveClass('resume-notice');
+    // A screen reader hears what changes in a place it knows, and the strip is news to it.
+    expect(heard()).toHaveLength(1);
+    expect(places).toContain(heard()[0]);
+
+    act(() => useConnection.setState({ status: 'open', lostSince: null }));
+    expect(strip()).toBeNull();
+    expect(heard()).toHaveLength(0);
+  });
+
+  it('is said over the composer alone while the first rows are waited for', () => {
+    renderChat();
+    lose();
+    expect(strip()).not.toBeNull();
+    expect(document.querySelector('.chat-main > .loading')).not.toHaveTextContent(strings.connection.offline);
+    expect(heard()).toHaveLength(1);
+  });
+
+  it('is said under the spinner while there is no composer yet', () => {
+    useSessions.setState({ sessions: {}, loaded: false });
+    renderChat();
+    lose();
+    expect(strip()).toBeNull();
+    expect(document.querySelector('.chat-main > .loading')).toHaveTextContent(strings.connection.offline);
+    expect(heard()).toHaveLength(1);
+  });
+});
+
+/** The page's notices are strips of one kind, in the dock over the composer. */
+describe('a message nobody confirmed', () => {
+  const unconfirmed: PendingSend = {
+    id: 'send-1',
+    sessionKey: key,
+    sessionId: session.session_id,
+    text: 'try again',
+    attachments: [],
+    mode: 'auto',
+    at: 1,
+    error: 'timeout',
+  };
+
+  it('is said in the dock, and dismissed there', async () => {
+    useOutbox.setState({ pending: { [unconfirmed.id]: unconfirmed } });
+    renderChat();
+
+    const notice = screen.getByRole('alert');
+    expect(notice).toHaveTextContent(strings.composer.deliveryUnconfirmed);
+    expect(notice.closest('.chat-dock')).not.toBeNull();
+    expect(screen.getByRole('button', { name: strings.common.retry })).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: strings.common.dismiss }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(useOutbox.getState().pending).toEqual({});
   });
 });
 
@@ -389,30 +661,16 @@ describe('a conversation that could not be read', () => {
   const realRetry = useChat.getState().retry;
   const retry = vi.fn();
 
-  const failed = () => {
+  const failed = (over: Partial<ChatSession> = {}) => {
     useChat.setState({
       retry,
       sessions: {
-        [key]: {
-          key,
-          deviceId: session.device_id,
-          sessionId: session.session_id,
-          timeline: emptyTimeline(),
-          todos: [],
-          todosSeq: 0,
-          queue: [],
-          queueSeq: 0,
-          usage: null,
-          subscription: 'live',
-          historyLoading: false,
+        [key]: opened({
           historyHasMore: true,
           historyLoaded: false,
-          pagesAsked: 1,
-          repairing: false,
-          generation: 0,
           error: strings.errors.deviceOffline,
-          closedSeq: null,
-        },
+          ...over,
+        }),
       },
     });
   };
@@ -435,6 +693,23 @@ describe('a conversation that could not be read', () => {
 
     await userEvent.setup().click(screen.getByRole('button', { name: strings.common.retry }));
     expect(retry).toHaveBeenCalledWith(key);
+  });
+
+  it('says once that the device is offline, under the rows it kept as well', () => {
+    renderChat();
+    const transcript = document.querySelector('.timeline-inner') as HTMLElement;
+    const heard = () => transcript.querySelectorAll('[role="status"], [role="alert"], [aria-live]');
+    expect(transcript.textContent).toBe(strings.errors.deviceOffline + strings.common.retry);
+    expect(heard()).toHaveLength(1);
+
+    const kept = { timeline: timelineOf(said('a1', 'It is fixed')) };
+    act(() => failed(kept));
+    expect(transcript).toHaveTextContent(strings.errors.deviceOffline);
+    expect(transcript).not.toHaveTextContent(strings.steps.offline(device.name));
+
+    act(() => useChat.setState({ sessions: { [key]: opened(kept) } }));
+    expect(transcript).not.toHaveTextContent(strings.errors.deviceOffline);
+    expect(transcript.lastElementChild).toHaveTextContent(strings.steps.offline(device.name));
   });
 
   it('asks again by itself when the device comes online', async () => {

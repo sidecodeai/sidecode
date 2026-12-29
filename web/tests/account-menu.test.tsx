@@ -1,17 +1,15 @@
 /**
  * The account button and its menu (`features/account-menu`): who is signed in,
- * at the foot of the chat sidebar and in the top bar, and a menu of Settings
- * and Sign out, which asks first in the Settings row's words and then does what
- * that row does.
+ * at the foot of the chat sidebar and in the top bar, and a menu of Sessions
+ * and Devices where there is no top bar to link to them, Settings, and Sign out,
+ * which asks first in the Settings row's words and then does what that row does.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
-import {
-  AccountButton,
-  type AccountButtonPlace,
-} from '../src/features/account-menu/AccountButton';
+import { AccountButton } from '../src/features/account-menu/AccountButton';
+import type { AccountPlace } from '../src/features/account-menu/AccountMenu';
 import { AppLayout } from '../src/layout/AppLayout';
 import type { ConfigResponse } from '../src/lib/api';
 import { useAuth } from '../src/stores/auth';
@@ -42,7 +40,7 @@ function Where() {
   return <output data-testid="where">{useLocation().pathname}</output>;
 }
 
-function show(place: AccountButtonPlace = 'sidebar') {
+function show(place: AccountPlace = 'sidebar') {
   return render(
     <MemoryRouter initialEntries={['/sessions/dev-mac/ses-1']}>
       <Routes>
@@ -65,22 +63,13 @@ const items = (): string[] =>
     .getAllByRole('menuitem')
     .map((item) => item.textContent ?? '');
 
-describe('the button at the foot of the sidebar', () => {
-  it('names the account and the gateway’s host', () => {
-    show();
-
-    expect(trigger()).toHaveTextContent('alice');
-    expect(trigger()).toHaveTextContent('rc.example.com');
-    expect(trigger()).toHaveAccessibleName('alice rc.example.com');
-    expect(trigger().querySelector('.avatar')).toHaveTextContent('AL');
-    expect(trigger().querySelector('.avatar')).toHaveAttribute('aria-hidden', 'true');
-  });
-
-  it('draws the initials alone on the rail and in the top bar, named for the account', () => {
-    for (const place of ['rail', 'topbar'] as const) {
+describe('the button', () => {
+  it('draws the initials alone wherever it sits, named for the account', () => {
+    for (const place of ['sidebar', 'rail', 'topbar'] as const) {
       const { unmount } = show(place);
       expect(trigger()).toHaveAccessibleName(strings.accountMenu.button('alice'));
       expect(trigger()).toHaveTextContent(/^AL$/);
+      expect(trigger().querySelector('.avatar')).toHaveAttribute('aria-hidden', 'true');
       unmount();
     }
   });
@@ -101,20 +90,36 @@ describe('the menu', () => {
     expect(within(menu()).getAllByRole('menuitem')[0]).toHaveFocus();
   });
 
-  it('lists Settings and Sign out, under the name, the role and the host', async () => {
+  it('lists the pages, Settings and Sign out, under the name, the role and the host', async () => {
     show();
     await userEvent.click(trigger());
 
     expect(menu()).toHaveAccessibleName('alice Admin · rc.example.com');
-    expect(items()).toEqual(['Settings', 'Sign out']);
+    expect(items()).toEqual(['Sessions', 'Devices', 'Settings', 'Sign out']);
+    expect(screen.getByRole('menuitem', { name: 'Sessions' })).toHaveAttribute('href', '/sessions');
+    expect(screen.getByRole('menuitem', { name: 'Devices' })).toHaveAttribute('href', '/devices');
     expect(screen.getByRole('menuitem', { name: 'Settings' })).toHaveAttribute('href', '/settings');
     expect(within(menu()).getByRole('separator')).toBeInTheDocument();
+  });
+
+  it('leaves the pages the top bar links to out of the top bar’s menu, and keeps them on the rail’s', async () => {
+    for (const [place, pages] of [
+      ['rail', ['Sessions', 'Devices']],
+      ['topbar', []],
+    ] as const) {
+      const { unmount } = show(place);
+      await userEvent.click(trigger());
+
+      expect(items()).toEqual([...pages, 'Settings', 'Sign out']);
+      unmount();
+    }
   });
 
   it('moves with the arrow keys, round the ends', async () => {
     show();
     await userEvent.click(trigger());
-    const [first, last] = within(menu()).getAllByRole('menuitem');
+    const all = within(menu()).getAllByRole('menuitem');
+    const [first, last] = [all[0], all.at(-1)];
 
     await userEvent.keyboard('{ArrowUp}');
     expect(last).toHaveFocus();
@@ -250,7 +255,8 @@ describe('the top bar', () => {
     const button = within(bar).getByRole('button', { name: strings.accountMenu.button('alice') });
     expect(bar.querySelector('.topbar-right')?.lastElementChild).toBe(button);
     expect(within(bar).getByRole('link', { name: strings.nav.devices })).toBeInTheDocument();
-    expect(within(bar).getByText('rc.example.com')).toBeInTheDocument();
+    // Whose gateway it is stands at the head of the menu, not beside the button.
+    expect(within(bar).queryByText(/rc\.example\.com/)).toBeNull();
 
     fireEvent.click(button);
     expect(items()).toEqual(['Settings', 'Sign out']);

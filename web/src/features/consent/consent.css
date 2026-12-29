@@ -13,7 +13,7 @@
   padding-left: var(--sp-5);
   font-size: var(--fs-13);
   line-height: 1.55;
-  color: var(--ink-secondary);
+  color: var(--text-verb);
 }
 
 /* The lines after the points: who keeps what, how to withdraw, and the policy. */
@@ -21,5 +21,5 @@
   margin: 0;
   font-size: var(--fs-13);
   line-height: 1.55;
-  color: var(--ink-secondary);
+  color: var(--text-verb);
 }

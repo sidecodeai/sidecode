@@ -1,18 +1,13 @@
 /**
  * A33 — the words a device page puts on an account and its windows.
- * `docs/DESIGN.md` § "A device has a page" and § "Quota is a meter, drawn for
- * accounts only": the vendor comes from a table of four ids, everything else
- * the device reported is printed as it arrived, and the meter's colour band is
- * the ink colour, the warning colour past 80 and the danger colour at 100.
+ * `docs/DESIGN.md` § "A device has a page": the vendor comes from a table of
+ * four ids, and everything else the device reported is printed as it arrived.
+ * What a window has left is said and drawn by the quota panel's own functions
+ * (`quota-rings.test.ts`).
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  meterTone,
-  resetsText,
-  signInLine,
-  usedPercent,
-  windowName,
-} from '../src/features/devices/accounts';
+import { signInFacts, windowName, windowsOf } from '../src/features/devices/accounts';
+import type { DeviceReading, QuotaWindow } from '../src/stores/quota';
 import { useSettings } from '../src/stores/settings';
 import { strings, vendorLabel } from '../src/strings';
 import type { AgentAccount } from '../src/protocol/types';
@@ -26,7 +21,7 @@ describe('the vendor a credential belongs to', () => {
     expect(vendorLabel('xai')).toBe('xAI');
     // A64: Antigravity's account, with no plan, tier or email to follow it.
     expect(vendorLabel('google')).toBe('Google');
-    expect(signInLine({ provider: 'google', method: 'account' })).toBe('Google account');
+    expect(signInFacts({ provider: 'google', method: 'account' })).toEqual(['Google account']);
   });
 
   it('prints an id it does not know as itself', () => {
@@ -43,32 +38,33 @@ describe('the sign-in line', () => {
       tier: 'Max 5x',
       email: 'me@example.com',
     };
-    expect(signInLine(account)).toBe('Anthropic account · Max · Max 5x · me@example.com');
+    expect(signInFacts(account)).toEqual(['Anthropic account', 'Max', 'Max 5x', 'me@example.com']);
   });
 
   it('raises the plan first letter and leaves the tier exactly as reported', () => {
     expect(
-      signInLine({ provider: 'openai', method: 'account', plan: 'pro', tier: 'gpt-5.4 priority' }),
-    ).toBe('OpenAI account · Pro · gpt-5.4 priority');
+      signInFacts({ provider: 'openai', method: 'account', plan: 'pro', tier: 'gpt-5.4 priority' }),
+    ).toEqual(['OpenAI account', 'Pro', 'gpt-5.4 priority']);
   });
 
   it('draws nothing for what the device did not report', () => {
-    expect(signInLine({ provider: 'xai', method: 'account', plan: null })).toBe('xAI account');
+    expect(signInFacts({ provider: 'xai', method: 'account', plan: null })).toEqual(['xAI account']);
   });
 
   it('leads a key with the vendor too, and names a third-party host when there is one', () => {
-    expect(signInLine({ provider: 'anthropic', method: 'api_key' })).toBe('Anthropic API key');
-    expect(signInLine({ provider: 'openai', method: 'api_key', endpoint: 'api.relay.example' })).toBe(
-      'OpenAI API key · api.relay.example',
-    );
-    expect(signInLine({ provider: 'mistral', method: 'api_key' })).toBe('mistral API key');
+    expect(signInFacts({ provider: 'anthropic', method: 'api_key' })).toEqual(['Anthropic API key']);
+    expect(signInFacts({ provider: 'openai', method: 'api_key', endpoint: 'api.relay.example' })).toEqual([
+      'OpenAI API key',
+      'api.relay.example',
+    ]);
+    expect(signInFacts({ provider: 'mistral', method: 'api_key' })).toEqual(['mistral API key']);
   });
 
   it('keeps the plan, the tier and the email untranslated in Chinese', () => {
     useSettings.setState({ language: 'zh-Hans' });
-    expect(signInLine({ provider: 'anthropic', method: 'account', plan: 'max', email: 'me@example.com' })).toBe(
-      'Anthropic 账户 · Max · me@example.com',
-    );
+    expect(
+      signInFacts({ provider: 'anthropic', method: 'account', plan: 'max', email: 'me@example.com' }),
+    ).toEqual(['Anthropic 账户', 'Max', 'me@example.com']);
   });
 });
 
@@ -81,51 +77,45 @@ describe('a window is named by its length', () => {
     [20160, '14-day'],
     [90, '90-minute'],
   ])('reads %i minutes as %s', (minutes, expected) => {
-    expect(windowName({ window_minutes: minutes, used_percent: 0 })).toBe(expected);
-  });
-
-  it('puts what the window is confined to after it', () => {
-    expect(windowName({ window_minutes: 10080, scope: 'Fable', used_percent: 64 })).toBe(
-      '7-day · Fable',
-    );
+    expect(windowName(minutes)).toBe(expected);
   });
 
   it('names the same window in Chinese', () => {
     useSettings.setState({ language: 'zh-Hans' });
-    expect(windowName({ window_minutes: 300, used_percent: 0 })).toBe('5 小时');
+    expect(windowName(300)).toBe('5 小时');
   });
 });
 
-describe('the meter', () => {
-  it('is the ink colour up to 80, the warning colour past it, the danger colour at 100', () => {
-    expect(meterTone(0)).toBe('ink');
-    expect(meterTone(80)).toBe('ink');
-    expect(meterTone(80.5)).toBe('warn');
-    expect(meterTone(99)).toBe('warn');
-    expect(meterTone(100)).toBe('danger');
+describe('the windows of an account', () => {
+  const account: AgentAccount = { provider: 'anthropic', method: 'account' };
+  const window = (minutes: number): QuotaWindow => ({ minutes, left: 0.5, resetsAt: null });
+  const kept = { plan: null, provider: 'anthropic' } as const;
+  const reading: DeviceReading = {
+    at: 0,
+    accounts: [
+      { ...kept, agent: 'claude', method: 'account', windows: [window(300)] },
+      { ...kept, agent: 'pi', method: 'api_key', windows: [] },
+      { ...kept, agent: 'pi', provider: 'openai', method: 'account', windows: [window(1440)] },
+      { ...kept, agent: 'pi', method: 'account', windows: [window(10080)] },
+    ],
+  };
+
+  it('are what the device last said of that agent, that vendor and that way to sign in', () => {
+    expect(windowsOf(reading, 'claude', account)).toEqual([window(300)]);
+    expect(windowsOf(reading, 'pi', account)).toEqual([window(10080)]);
+    expect(windowsOf(reading, 'pi', { ...account, provider: 'openai' })).toEqual([window(1440)]);
   });
 
-  it('draws a whole percentage inside the track', () => {
-    expect(usedPercent({ window_minutes: 300, used_percent: 16.4 })).toBe(16);
-    expect(usedPercent({ window_minutes: 300, used_percent: 120 })).toBe(100);
-    expect(usedPercent({ window_minutes: 300, used_percent: -1 })).toBe(0);
+  it('are none for an account the device said nothing of, and before it has answered', () => {
+    expect(windowsOf(reading, 'codex', account)).toEqual([]);
+    expect(windowsOf(undefined, 'claude', account)).toEqual([]);
   });
 });
 
-describe('when a window resets', () => {
-  const now = new Date(2026, 8, 15, 9, 0).getTime();
-
-  it('gives the clock alone for a reset later today', () => {
-    expect(resetsText(new Date(2026, 8, 15, 15, 40).getTime(), now)).toBe('resets 15:40');
-  });
-
-  it('names the day for a reset on another one', () => {
-    expect(resetsText(new Date(2026, 8, 22, 22, 0).getTime(), now)).toBe('resets Tue 22:00');
-  });
-
-  it('says it in Chinese with the same clock', () => {
+describe('the line that stands where the meters go', () => {
+  it('is the same two states in Chinese', () => {
     useSettings.setState({ language: 'zh-Hans' });
-    expect(resetsText(new Date(2026, 8, 15, 15, 40).getTime(), now)).toBe('15:40 重置');
     expect(strings.devicePage.checking).toBe('检查中…');
+    expect(strings.devicePage.offlineQuota).toBe('离线 · 无法获取额度');
   });
 });

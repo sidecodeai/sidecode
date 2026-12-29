@@ -5,22 +5,23 @@
  * they leave it: another conversation, another page, the tab hidden or closed.
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { overlayInsets } from './overlayInsets';
 import { savePosition } from './readingPosition';
 
 /** How often reading moves the saved position, at most. */
 const SAVE_EVERY_MS = 1_000;
 
 /**
- * The place of the lowest row whose top is above the bottom of the transcript:
- * the `seq` of its block's first event, which is what rows are ordered by. Rows
- * are drawn in order, so their tops only grow, and the search halves. A send
- * not yet confirmed carries no `seq` and is not counted.
+ * The place of the lowest row whose top is above the dock: the `seq` of its
+ * block's first event, which is what rows are ordered by. Rows are drawn in
+ * order, so their tops only grow, and the search halves. A send not yet
+ * confirmed carries no `seq` and is not counted.
  */
 export function lowestOnScreen(scroller: HTMLElement): number | null {
   const rows = [...scroller.querySelectorAll<HTMLElement>('[data-row-seq]')].filter(
     (row) => row.firstElementChild !== null,
   );
-  const bottom = scroller.getBoundingClientRect().bottom;
+  const bottom = scroller.getBoundingClientRect().bottom - overlayInsets(scroller).bottom;
   let low = 0;
   let high = rows.length - 1;
   let found: HTMLElement | null = null;

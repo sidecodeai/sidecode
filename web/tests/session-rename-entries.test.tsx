@@ -1,9 +1,9 @@
 /**
  * A55 — where Rename is offered in the browser: the chat header's title, and
- * a context menu on the Sessions page's rows and the chat sidebar's items.
+ * the menu of a row, on the Sessions page and in the chat sidebar.
  * Each is offered exactly when the session's agent lists `rename` on its device
  * and the device is online — terminal-held rows and rows in the Archive
- * included — and the row's own Close control is left as it was.
+ * included. The menu's other item, Close, is in tests/session-row-menu.test.tsx.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -73,20 +73,23 @@ describe('the Sessions page', () => {
     );
 
   const rowFor = (title: string): HTMLElement => {
-    const row = screen.getByText(title).closest('.session-row');
+    const row = screen.getByText(title).closest<HTMLElement>('.session-item');
     if (!row) throw new Error(`no row for ${title}`);
-    return row as HTMLElement;
+    return row;
   };
 
-  /** Right-click a row: whether a menu of ours opened, and the browser's own was kept away. */
-  const rightClick = (title: string): { opened: boolean; kept: boolean } => {
+  /** What our menu holds after a right-click on a row, or null where the browser's own is left alone. */
+  const rightClick = (title: string): (string | null)[] | null => {
     const proceed = fireEvent.contextMenu(rowFor(title), { clientX: 200, clientY: 120 });
-    const opened = menu() !== null;
-    if (opened) fireEvent.keyDown(document, { key: 'Escape' });
-    return { opened, kept: !proceed };
+    const open = menu();
+    expect(proceed, title).toBe(open === null);
+    if (!open) return null;
+    const items = within(open).getAllByRole('menuitem').map((item) => item.textContent);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    return items;
   };
 
-  it('opens a menu of Rename alone on a right-click, named for the row', () => {
+  it('opens a menu that begins with Rename on a right-click, named for the row', () => {
     page();
 
     fireEvent.contextMenu(rowFor('iOS push tokens'), { clientX: 200, clientY: 120 });
@@ -94,6 +97,7 @@ describe('the Sessions page', () => {
     const open = screen.getByRole('menu', { name: 'iOS push tokens' });
     expect(within(open).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Rename',
+      'Close session',
     ]);
   });
 
@@ -120,7 +124,7 @@ describe('the Sessions page', () => {
   it('draws the reply’s title on the row when the device answers, and the row stays in its place', async () => {
     const target = named('iOS push tokens');
     const titles = () =>
-      [...document.querySelectorAll('.session-group > .session-list .session-title')].map(
+      [...document.querySelectorAll('.device-head + ul .session-item-title')].map(
         (el) => el.textContent,
       );
     page();
@@ -144,13 +148,20 @@ describe('the Sessions page', () => {
     );
   });
 
-  it('leaves the row’s Close control as it was', () => {
+  it('is behind the row’s More, after its Close', async () => {
     page();
-
     const row = rowFor('iOS push tokens');
-    expect(within(row).getByRole('button', { name: strings.sessions.close })).toBeInTheDocument();
+    const buttons = within(row).getAllByRole('button');
+
     // Rename is not on the row: it is the menu’s, and the header’s.
-    expect(within(row).queryByRole('button', { name: strings.common.rename })).toBeNull();
+    expect(buttons.slice(1).map((button) => button.getAttribute('aria-label'))).toEqual([
+      strings.sessions.close,
+      strings.a11y.openMenu,
+    ]);
+    await userEvent.click(within(row).getByRole('button', { name: strings.a11y.openMenu }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+
+    expect(field()).toHaveValue('iOS push tokens');
   });
 
   it('is offered on every row whose agent lists rename on a device that is online', () => {
@@ -176,7 +187,7 @@ describe('the Sessions page', () => {
       'Sketch the pairing QR flow',
       'Drop the legacy ingest path',
     ]) {
-      expect(rightClick(title), title).toEqual({ opened: true, kept: true });
+      expect(rightClick(title), title).toContain('Rename');
     }
   });
 
@@ -184,11 +195,11 @@ describe('the Sessions page', () => {
     page();
 
     // Grok Build on the device whose leader is off lists no `rename`.
-    expect(rightClick('Profile the wheel build')).toEqual({ opened: false, kept: false });
+    expect(rightClick('Profile the wheel build')).toBeNull();
     expect(grokNoLeader.capabilities).not.toContain('rename');
   });
 
-  it('is not offered while the device is offline, and the browser’s own menu is left alone', () => {
+  it('is not offered while the device is offline', () => {
     useDevices.setState({
       devices: devices.map((d) => (d.device_id === 'dev-mac' ? { ...d, online: false } : d)),
       loaded: true,
@@ -196,9 +207,9 @@ describe('the Sessions page', () => {
     });
     page();
 
-    expect(rightClick('iOS push tokens')).toEqual({ opened: false, kept: false });
+    expect(rightClick('iOS push tokens')).toEqual(['Close session']);
     // The device that is still online keeps it.
-    expect(rightClick('Add OTLP traces')).toEqual({ opened: true, kept: true });
+    expect(rightClick('Add OTLP traces')).toContain('Rename');
   });
 
   it('is not offered for a device from before the amendment, whatever version it runs', () => {
@@ -220,14 +231,12 @@ describe('the Sessions page', () => {
     });
     page();
 
-    expect(rightClick('iOS push tokens')).toEqual({ opened: false, kept: false });
+    expect(rightClick('iOS push tokens')).toEqual(['Close session']);
   });
 
   it('opens from the keyboard on the ContextMenu key and on Shift+F10', async () => {
     page();
-    const open = within(rowFor('iOS push tokens')).getByRole('button', {
-      name: strings.sessions.open,
-    });
+    const open = within(rowFor('iOS push tokens')).getByRole('button', { name: /iOS push tokens/ });
 
     open.focus();
     await userEvent.keyboard('{ContextMenu}');
@@ -287,7 +296,7 @@ describe('the chat sidebar', () => {
   const sidebar = () =>
     render(
       <MemoryRouter>
-        <Sidebar activeKey="" onNewSession={vi.fn()} />
+        <Sidebar activeKey={null} deviceId={null} onNewSession={vi.fn()} />
       </MemoryRouter>,
     );
 
@@ -297,7 +306,7 @@ describe('the chat sidebar', () => {
     return item as HTMLElement;
   };
 
-  it('opens a menu of Rename on a right-click, and the dialog from it', async () => {
+  it('opens the menu on a right-click, and the dialog from it', async () => {
     const target = named('iOS push tokens');
     answerWith(target, 'Push tokens, renamed');
     sidebar();
@@ -307,7 +316,7 @@ describe('the chat sidebar', () => {
       within(screen.getByRole('menu', { name: 'iOS push tokens' }))
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Rename']);
+    ).toEqual(['Rename', 'Close session']);
     await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
     expect(field()).toHaveValue('iOS push tokens');
     await userEvent.clear(field());
@@ -378,6 +387,7 @@ describe('the chat sidebar', () => {
       const open = screen.getByRole('menu', { name: 'iOS push tokens' });
       expect(within(open).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
         'Rename',
+        'Close session',
       ]);
       expect(more('iOS push tokens')).toHaveAttribute('aria-expanded', 'true');
       await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
@@ -408,7 +418,7 @@ describe('the chat sidebar', () => {
 
     /**
      * While the menu is up, the pointer and focus are in its portal, not on the
-     * row: the row says so itself, and More stays drawn over faded text.
+     * row: the row says so itself, and More stays drawn over the time.
      */
     it('marks its row while the menu is open, whether More or a right-click opened it', async () => {
       sidebar();
@@ -425,21 +435,27 @@ describe('the chat sidebar', () => {
       expect(more('iOS push tokens')).toHaveAttribute('aria-expanded', 'true');
     });
 
-    it('is drawn, with the title and the sub-line faded under it, while the row’s menu is open', () => {
-      const sidebarCss = readFileSync(
-        join(process.cwd(), 'src', 'features', 'chat', 'sidebar.css'),
+    /** The selectors of every rule that sets `declaration`, where the pointer can hover and where not. */
+    const selectorsWith = (declaration: string): string[] => {
+      const rowCss = readFileSync(
+        join(process.cwd(), 'src', 'features', 'sessions', 'sessionLine.css'),
         'utf8',
       ).replace(/\/\*[\s\S]*?\*\//g, '');
-      const selectorsWith = (declaration: string): string[] =>
-        [...sidebarCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-          .filter((rule) => (rule[2] ?? '').includes(declaration))
-          .flatMap((rule) => (rule[1] ?? '').split(',').map((selector) => selector.trim()));
+      return [...rowCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter((rule) => (rule[2] ?? '').includes(declaration))
+        .flatMap((rule) => (rule[1] ?? '').split(',').map((selector) => selector.trim()));
+    };
 
-      expect(selectorsWith('opacity: 1')).toContain('.sidebar-row.menu-open .sidebar-more');
-      expect(selectorsWith('mask-image')).toEqual(
+    it('is drawn, and the time fades out under it, while the row’s menu is open', () => {
+      expect(selectorsWith('opacity: 1')).toContain('.session-item.menu-open > .icon-btn');
+      expect(selectorsWith('opacity: 0')).toContain('.session-item.menu-open .session-item-time');
+    });
+
+    it('comes out for the keyboard as it does for the pointer', () => {
+      expect(selectorsWith('opacity: 1')).toEqual(
         expect.arrayContaining([
-          '.sidebar-row.has-more.menu-open .sidebar-title',
-          '.sidebar-row.has-more.menu-open .sidebar-sub',
+          '.session-item:has(:focus-visible) > .icon-btn',
+          '.session-item:hover > .icon-btn',
         ]),
       );
     });
@@ -457,11 +473,8 @@ describe('the chat header', () => {
         <ChatHeader
           session={over.session ?? target}
           agent={over.agent === undefined ? claudeAgent : over.agent}
-          deviceName="mac-studio-office"
-          deviceOnline={over.deviceOnline ?? true}
+          device={{ ...devices[0]!, online: over.deviceOnline ?? true }}
           todos={[]}
-          stopping={false}
-          onStop={vi.fn()}
         />
       </MemoryRouter>,
     );
@@ -539,15 +552,7 @@ describe('the chat header', () => {
       const live = useSessions((s) => s.sessions[keyOf(target)]!);
       return (
         <MemoryRouter>
-          <ChatHeader
-            session={live}
-            agent={claudeAgent}
-            deviceName="mac-studio-office"
-            deviceOnline
-            todos={[]}
-            stopping={false}
-            onStop={vi.fn()}
-          />
+          <ChatHeader session={live} agent={claudeAgent} device={devices[0]!} todos={[]} />
         </MemoryRouter>
       );
     }

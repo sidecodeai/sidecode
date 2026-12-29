@@ -1,0 +1,89 @@
+/*
+ * One line of the transcript, or of a list of folders, 34 px tall: what was
+ * done in the plain grey, what to in a heavier one, the rest fainter.
+ */
+.hint-row {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  height: 34px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-verb);
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: 0.006em;
+  text-align: left;
+}
+
+.hint-icon {
+  flex: none;
+  display: grid;
+  margin-right: 8px;
+  color: var(--icon);
+}
+
+.hint-icon > svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
+}
+
+/*
+ * The parts of the line are laid side by side, so that when it is too long the
+ * object alone gives way, in its own place, and the count behind it stays. The
+ * spaces between them are the sentence's own.
+ */
+.hint-words {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.hint-obj {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 1.3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-object);
+  font-weight: 600;
+  word-spacing: 0.08em;
+}
+
+.hint-extra {
+  flex: none;
+  color: var(--text-extra);
+}
+
+.hint-bad {
+  color: var(--state-fail-quiet);
+}
+
+.hint-chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: 6px;
+  color: var(--chevron);
+  stroke-width: 2;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+button.hint-row[aria-expanded='true'] > .hint-chevron {
+  transform: rotate(90deg);
+}
+
+@media (hover: hover) {
+  button.hint-row:hover {
+    color: var(--text-object);
+  }
+
+  button.hint-row:hover > .hint-chevron {
+    color: var(--icon);
+  }
+}

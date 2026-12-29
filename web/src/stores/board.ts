@@ -35,7 +35,7 @@ const KNOWN_STATES = ['off', 'unavailable', 'current', 'updating', 'stale'];
 
 const OFF: BoardStatus = { state: 'off', reason: null };
 
-/** A gateway that keeps no boards: the chip goes, as for `board.enabled: false`. */
+/** A gateway that keeps no boards: nothing offers one, as for `board.enabled: false`. */
 const UNSUPPORTED: BoardStatus = { state: 'unavailable', reason: 'unsupported' };
 
 /** A state this build does not know reads as `stale`: the board stays and Retry is offered. */

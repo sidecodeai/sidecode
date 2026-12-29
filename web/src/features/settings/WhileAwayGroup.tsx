@@ -9,6 +9,7 @@ import { Switch } from '../../components/Switch';
 import { currentPushState, disablePush, enablePush, type PushState } from '../../push/webpush';
 import { strings } from '../../strings';
 import { useAuth } from '../../stores/auth';
+import { useConnection } from '../../stores/connection';
 import { usePreferences } from '../../stores/preferences';
 import { SettingsGroup } from './SettingsGroup';
 import { SettingsRow } from './SettingsRow';
@@ -24,7 +25,8 @@ export function WhileAwayGroup() {
 
 function NotifyRow() {
   const config = useAuth((s) => s.config);
-  const [push, setPush] = useState<PushState>('unsupported');
+  // Null until the browser has answered, when the switch waits and gives no reason.
+  const [push, setPush] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -52,7 +54,7 @@ function NotifyRow() {
         <Switch
           label={strings.settings.notify}
           checked={push === 'subscribed'}
-          disabled={reason !== null || busy}
+          disabled={push === null || reason !== null || busy}
           onChange={async () => {
             setBusy(true);
             try {
@@ -71,13 +73,15 @@ function NotifyRow() {
 
 function ResumeRow() {
   // A35: the account's own switch, which the gateway holds. `undefined` is a
-  // gateway that predates it, not a switch that is off.
+  // gateway that predates it, or one that has not spoken yet, not a switch that
+  // is off.
   const preferences = usePreferences((s) => s.preferences);
+  const greeted = useConnection((s) => s.helloAt !== null);
   const setResumeAfterLimit = usePreferences((s) => s.setResumeAfterLimit);
   const [error, setError] = useState<string | null>(null);
 
   const sentence =
-    preferences === undefined
+    preferences === undefined && greeted
       ? strings.settings.resumeUnavailable
       : (error ?? strings.settings.resumeAfterLimitNote);
 

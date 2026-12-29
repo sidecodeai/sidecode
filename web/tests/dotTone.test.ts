@@ -69,8 +69,7 @@ describe('dotTone', () => {
   });
 
   it('marks a blocked session differently from a running one', () => {
-    // A question pulses amber and a running turn breathes green, and only the
-    // first is asking for anything, so the two must not share a tone.
+    // Only the first is asking for anything, so the two must not share a tone.
     expect(dotTone('running', 'remote', true)).toBe('working');
     expect(dotTone('needs_input', 'remote', true)).toBe('waiting');
     expect(dotTone('needs_approval', 'remote', true)).toBe('waiting');

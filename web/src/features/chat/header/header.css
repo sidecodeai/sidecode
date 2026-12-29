@@ -1,0 +1,249 @@
+/*
+ * What floats over the head of the conversation (`ChatHeader.tsx`): the way back, the title's
+ * capsule, and the capsule of controls (`ChatControls.tsx`).
+ */
+
+/*
+ * The box is as wide as the column and takes no pointer, so what scrolls by between its parts can
+ * be read and pressed. The title stands in the middle while the sides leave it there, moves over
+ * for the wider of them, and is cut short only when that is not enough: the sides are never pushed.
+ */
+.chat-header {
+  position: absolute;
+  z-index: 6;
+  /* The title is the taller, and all three are centred on one line. */
+  top: calc(var(--bar-top) - (var(--title-h) - var(--bar-h)) / 2 + env(safe-area-inset-top, 0px));
+  right: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  align-items: center;
+  gap: var(--sp-3);
+  /* The way back keeps its place while it is alone here (`NoConversation.tsx`). */
+  min-height: var(--title-h);
+  padding: 0 var(--sp-4);
+  pointer-events: none;
+}
+
+.chat-header > * {
+  pointer-events: auto;
+}
+
+/* A panel under the capsule may be as tall as the window: over the dock, then, not under it. */
+.chat-header:has(.header-panel) {
+  z-index: 7;
+}
+
+/* The sidebar is the way back wherever it is drawn. */
+.chat-back {
+  display: none;
+  grid-column: 1;
+}
+
+/* --- the title --------------------------------------------------------- */
+
+.chat-title {
+  --c: 22px;
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  max-width: 560px;
+  min-height: var(--title-h);
+  padding: 0 22px 0 6px;
+  border-radius: 22px;
+  white-space: nowrap;
+}
+
+.chat-title > .agent-disc {
+  pointer-events: none;
+}
+
+.chat-title-words {
+  min-width: 0;
+}
+
+.chat-title h1 {
+  font-size: var(--fs-14);
+  font-weight: 600;
+  line-height: 1.286;
+  color: var(--text-name);
+}
+
+.chat-title-btn {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: inherit;
+}
+
+/* The whole capsule is the button. It lies under the words, where the pointer still finds them. */
+.chat-title-btn::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 22px;
+}
+
+.chat-title-btn:focus-visible {
+  outline: none;
+}
+
+.chat-title-btn:focus-visible::after {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.chat-title-text,
+.chat-title-place {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-title-place {
+  font-size: var(--fs-12);
+  line-height: 1.25;
+  letter-spacing: 0.005em;
+  color: var(--text-group);
+}
+
+/* --- the controls ------------------------------------------------------ */
+
+.chat-controls {
+  grid-column: 3;
+  justify-self: end;
+  position: relative;
+}
+
+.chat-capsule {
+  --c: 20px;
+  display: flex;
+  align-items: center;
+  min-height: var(--bar-h);
+  padding: 4px;
+  border-radius: 20px;
+  color: #2c2c2e;
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Inside the capsule by its padding, so the two corners share a centre. */
+.chat-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 16px;
+  background: transparent;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.chat-cell[data-opens='menu'] {
+  padding: 0;
+}
+
+.chat-cell:first-child:not(:last-child) {
+  padding-left: 9px;
+}
+
+/* A press on the capsule's own rim is a press on the cell beside it. */
+.chat-cell::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+
+.chat-cell:first-child::after {
+  left: -4px;
+}
+
+.chat-cell:last-child::after {
+  right: -4px;
+}
+
+.chat-cell[aria-expanded='true'] {
+  background: var(--hover);
+}
+
+.chat-cell-count {
+  color: var(--text-verb);
+}
+
+.chat-cell-pill {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: rgba(214, 212, 222, 0.45);
+  font-size: var(--fs-12);
+  color: #3f3f42;
+}
+
+.todo-ring {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke-width: 2.2;
+}
+
+.todo-ring-track {
+  stroke: #dcdce2;
+}
+
+.todo-ring-done {
+  stroke: var(--icon);
+  stroke-linecap: round;
+}
+
+/* The voice assistant while a call is on, as large as the other cells. */
+.chat-capsule > .live-entry {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+
+/* A little apart from the words before it, which its dot is not a badge of. */
+.chat-cell + .live-entry {
+  margin-left: 4px;
+}
+
+/* A tap leaves its hover behind on a touch screen, so only a pointer has one. */
+@media (hover: hover) {
+  .chat-title:has(.chat-title-btn:hover) {
+    background: linear-gradient(var(--hover), var(--hover)) var(--glass-body);
+  }
+
+  .chat-cell:hover {
+    background: var(--hover);
+  }
+}
+
+@media (max-width: 1023px) {
+  .chat-back {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 640px) {
+  .chat-header {
+    gap: var(--sp-2);
+  }
+
+  .chat-title {
+    padding-right: 16px;
+  }
+}

@@ -1,0 +1,217 @@
+/*
+ * A21 — the model card (`ModelCard.tsx`): the tier and the model on one row, the
+ * effort under it. The glass around it is the popover's.
+ */
+
+/*
+ * A box as wide as the widest label it can hold. The visible content and every
+ * alternative share one grid cell, so the grid takes the widest of them and the
+ * text inside never moves its neighbours. The alternatives are laid out and not
+ * painted, which `display: none` could not do.
+ */
+.sized-box {
+  display: grid;
+  align-items: center;
+}
+
+.sized-box > * {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.sized-box-ghost {
+  visibility: hidden;
+}
+
+.model-card-name-box {
+  flex: 1;
+}
+
+.model-card-name-box > * {
+  align-items: baseline;
+  gap: 6px;
+}
+
+.model-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 254px;
+  padding: 4px 7px 7px;
+}
+
+/* The models take the card's place in the card's width, so nothing jumps. */
+.model-card-list {
+  min-width: 254px;
+}
+
+.model-card-top {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 -4px;
+}
+
+.speed-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-verb);
+}
+
+.speed-toggle:hover {
+  background: var(--hover);
+}
+
+.speed-toggle.on {
+  background: var(--attention-soft);
+  color: var(--attention);
+}
+
+.model-card-name {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-body);
+  font-size: var(--fs-14);
+  text-align: left;
+}
+
+.model-card-name:hover:not(.static) {
+  background: var(--hover);
+}
+
+.model-card-name.static {
+  cursor: default;
+}
+
+.model-card-effort {
+  color: var(--text-verb);
+  font-size: var(--fs-13);
+}
+
+.model-card-chevron {
+  color: var(--chevron);
+}
+
+/*
+ * One stop per effort level. A thick pill, filled to the thumb, with one small
+ * dot at every stop so the number of levels is visible before anything moves.
+ * Nothing else is drawn: no numbers, no labels under the track — the word
+ * beside the model name is what the thumb is saying.
+ *
+ * The native range input is kept for the interaction and the keyboard and is
+ * drawn transparent on top: the pill is this wrapper's background, and the fill
+ * and the dots are layers under the input. Both sit inside a box inset by half
+ * a thumb, because that is the span the thumb's centre travels.
+ */
+.effort-track {
+  position: relative;
+  height: 28px;
+  border-radius: 14px;
+  background: var(--fill-count);
+}
+
+.effort-fill-layer,
+.effort-dots {
+  position: absolute;
+  inset: 0 14px;
+}
+
+.effort-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -14px;
+  width: calc(var(--fill, 0%) + 28px);
+  border-radius: 14px;
+  background: var(--ink);
+}
+
+.effort-dot {
+  position: absolute;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--chevron);
+  transform: translate(-50%, -50%);
+}
+
+.effort-dot.filled {
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.effort-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: block;
+  width: calc(100% - 4px);
+  height: 28px;
+  margin: 0 2px;
+  background: transparent;
+}
+
+/* Every engine needs its own transparent track, or it paints over the pill. */
+.effort-slider::-webkit-slider-runnable-track {
+  height: 28px;
+  background: transparent;
+}
+
+.effort-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(10, 10, 28, 0.24);
+}
+
+.effort-slider::-moz-range-track {
+  height: 28px;
+  background: transparent;
+}
+
+.effort-slider::-moz-range-progress {
+  background: transparent;
+}
+
+.effort-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(10, 10, 28, 0.24);
+}
+
+.effort-slider:focus-visible {
+  outline: none;
+}
+
+.effort-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 1px 3px rgba(10, 10, 28, 0.24), 0 0 0 3px rgba(10, 10, 28, 0.22);
+}
+
+.effort-slider:focus-visible::-moz-range-thumb {
+  box-shadow: 0 1px 3px rgba(10, 10, 28, 0.24), 0 0 0 3px rgba(10, 10, 28, 0.22);
+}

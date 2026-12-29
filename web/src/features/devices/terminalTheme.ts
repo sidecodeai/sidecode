@@ -16,11 +16,11 @@ export const TERMINAL_FONT_SIZE = 13;
 export const TERMINAL_SCROLLBACK = 5_000;
 
 export const terminalTheme: ITerminalOptions['theme'] = {
-  background: '#fafaf9',
+  background: '#fafafb',
   foreground: '#111111',
   cursor: '#111111',
-  cursorAccent: '#fafaf9',
-  selectionBackground: 'rgba(17, 17, 17, 0.14)',
+  cursorAccent: '#fafafb',
+  selectionBackground: 'rgba(10, 10, 28, 0.14)',
 
   black: '#111111',
   red: '#c23a2c',

@@ -278,10 +278,11 @@ describe('useVoice', () => {
 });
 
 /**
- * The composer can be taken away mid-dictation — the device goes offline, or
- * the terminal takes the session back. `enabled` is what says so, and a run
- * already in flight used to keep the microphone open and keep streaming audio
- * to the gateway for as long as the tab lived.
+ * The composer can be taken away mid-dictation — the terminal takes the session
+ * back. `enabled` is what says so, and a run already in flight used to keep the
+ * microphone open and keep streaming audio to the gateway for as long as the tab
+ * lived. That the computer is offline takes nothing away: see
+ * composer-offline.test.tsx.
  */
 describe('a composer that stops accepting dictation', () => {
   it('ends a run already in flight and keeps what it recognised', async () => {

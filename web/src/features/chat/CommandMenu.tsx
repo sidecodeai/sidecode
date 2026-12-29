@@ -70,7 +70,7 @@ export function CommandMenu({
   };
 
   return (
-    <div className="command-menu">
+    <div className="command-menu popover-panel">
       <ul className="command-list" role="listbox" id={listId} aria-label={strings.commands.menu}>
         {sections.map((section) =>
           section.group === null ? (
@@ -99,7 +99,7 @@ export function CommandMenu({
  */
 export function CommandHint({ command }: { command: Command }) {
   return (
-    <div className="command-hint" role="note">
+    <div className="command-hint popover-panel" role="note">
       <span className="mono command-name">/{command.name}</span>
       <span className="command-desc">{command.description}</span>
       {command.argument ? <span className="command-arg">{command.argument}</span> : null}

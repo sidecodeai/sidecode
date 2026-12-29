@@ -2,22 +2,27 @@ import { lazy, useCallback, useEffect, useLayoutEffect, type ReactNode } from 'r
 import { Route, Routes, useLocation, useNavigate } from 'react-router';
 import { ChunkBoundary } from './components/ChunkBoundary';
 import { AppLayout } from './layout/AppLayout';
+import { Handover } from './layout/Handover';
 import { Landing } from './layout/Landing';
 import { LoginPage } from './features/login/LoginPage';
 import { DevicePage } from './features/devices/DevicePage';
 import { DevicesPage } from './features/devices/DevicesPage';
 import { PairPage } from './features/devices/PairPage';
 import { SessionsPage } from './features/sessions/SessionsPage';
+import { NewSessionPage } from './features/sessions/start/NewSessionPage';
 import { ChatPage } from './features/chat/ChatPage';
+import { fetchMarkdownAhead } from './features/chat/markdownRenderer';
 import { SettingsPage } from './features/settings/SettingsPage';
 import { UsersPage } from './features/users/UsersPage';
 import { ConnectPage } from './features/connect/ConnectPage';
 import { CONNECT_PATH } from './features/connect/connectPath';
+import { CallCorner } from './features/live/CallCorner';
 import { useLiveHost } from './features/live/useLiveHost';
 import { usePageTop } from './lib/usePageTop';
 import { useAppBadge } from './push/useAppBadge';
 import { useServiceWorkerNavigation } from './push/useServiceWorkerNavigation';
 import { useAuth } from './stores/auth';
+import { useConnectedAppsLoad } from './stores/connectedApps';
 import { useConnection } from './stores/connection';
 import { signOut } from './stores/signOut';
 import { readSettingsFor, useSettings } from './stores/settings';
@@ -52,9 +57,6 @@ export function App() {
   const connect = useConnection((s) => s.connect);
   const navigate = useNavigate();
   const location = useLocation();
-  // Every screen reads `strings`, which is a view on the table this names. The
-  // routes carry it as their key so the words change on every open screen at
-  // once, while the socket and the session probe above stay untouched.
   const language = useSettings((s) => s.language);
 
   useServiceWorkerNavigation();
@@ -63,6 +65,8 @@ export function App() {
   usePageTop();
   // The experimental voice assistant's call belongs to the page, not to a screen.
   useLiveHost();
+
+  useConnectedAppsLoad(status === 'signed-in' ? username : null);
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -91,7 +95,18 @@ export function App() {
   useEffect(() => {
     if (status === 'signed-in') connect(onUnauthorized);
     if (status === 'signed-out') signOut();
-  }, [status, connect, onUnauthorized]);
+    if (status === 'handover') {
+      // Emptied as on signing out, but whoever signed in stays so: the gateway says who that is.
+      signOut();
+      void check();
+    }
+  }, [status, connect, check, onUnauthorized]);
+
+  // What draws the replies is fetched beside the connection, so that it is here
+  // when the first of them is.
+  useEffect(() => {
+    if (status === 'signed-in') void fetchMarkdownAhead();
+  }, [status]);
 
   useEffect(() => {
     if (status === 'signed-out' && location.pathname !== '/login') {
@@ -102,6 +117,24 @@ export function App() {
     }
   }, [status, location.pathname, location.search, location.hash, navigate]);
 
+  return (
+    <>
+      {/* A microphone that is open is on show on every page, and can be closed there. */}
+      <CallCorner key={language} />
+      <Screens />
+    </>
+  );
+}
+
+/** What is on screen at this address, for whoever is signed in or for nobody. */
+function Screens() {
+  const status = useAuth((s) => s.status);
+  // Every screen reads `strings`, which is a view on the table this names. The
+  // routes carry it as their key so the words change on every open screen at
+  // once, while the socket and the session probe of `App` stay untouched.
+  const language = useSettings((s) => s.language);
+
+  if (status === 'handover') return <Handover />;
   if (status === 'unknown') return <div className="boot" aria-busy="true" />;
 
   // Signed out, every path is the login screen. Rendering the requested page
@@ -120,6 +153,7 @@ export function App() {
       <Route path="/login" element={<LoginPage />} />
       {/* A71: an app asking to connect to the account. */}
       <Route path={CONNECT_PATH} element={<ConnectPage />} />
+      <Route path="/sessions/new" element={<NewSessionPage />} />
       <Route path="/sessions/:deviceId/:sessionId" element={<ChatPage />} />
       {/* A38: a shell on one device, full screen — the emulator wants the page. */}
       <Route

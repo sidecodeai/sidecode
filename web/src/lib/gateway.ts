@@ -4,7 +4,7 @@
  */
 import type { RequestParams, RequestResult, RequestType } from '../protocol/frames';
 import type { AppSocket } from './ws';
-import { RequestError } from './ws';
+import { noConnection } from './ws';
 
 let socket: AppSocket | null = null;
 
@@ -21,8 +21,6 @@ export function rpc<T extends RequestType>(
   params: RequestParams<T>,
   options?: { id?: string; timeoutMs?: number },
 ): Promise<RequestResult<T>> {
-  if (!socket) {
-    return Promise.reject(new RequestError({ code: 'internal', message: '' }));
-  }
+  if (!socket) return Promise.reject(noConnection());
   return socket.request(type, params, options);
 }

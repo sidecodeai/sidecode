@@ -21,6 +21,7 @@ import { emptyTimeline } from '../src/stores/timeline';
 import { strings } from '../src/strings';
 import { codexAgent, devices as deviceFixtures } from '../mock/fixtures';
 import type { QueuedMessage, Session } from '../src/protocol/types';
+import { composerField as field } from './composerField';
 
 const { rpcMock } = vi.hoisted(() => ({ rpcMock: vi.fn() }));
 
@@ -106,8 +107,6 @@ const snapshot = (seq: number, pending: QueuedMessage[]) =>
     useChat.getState().ingestEvent('ses-a', { seq, ts: 1, kind: 'queue', pending }, 'dev-mac');
   });
 
-const field = (): HTMLTextAreaElement =>
-  screen.getByLabelText(strings.composer.placeholder) as HTMLTextAreaElement;
 const strip = () => screen.queryByText(strings.composer.editingQueued);
 const sends = () => rpcMock.mock.calls.filter((call) => call[0] === 'session.send');
 
@@ -156,12 +155,22 @@ describe('the draft store holds the edit', () => {
     expect(useDrafts.getState().drafts.k).toEqual({
       text: 'queued words',
       attachments: [],
+      returned: null,
+      returnedCommand: null,
+      returnedFiles: [],
       editing: {
         ts: 7,
         original: 'queued words',
-        aside: { text: 'half a thought', attachments: [FILE] },
+        aside: {
+          text: 'half a thought',
+          attachments: [FILE],
+          returned: null,
+          returnedCommand: null,
+          returnedFiles: [],
+        },
         sending: false,
       },
+      refused: [],
     });
 
     // An empty field is still an edit: the words that were queued are not lost.
@@ -175,7 +184,11 @@ describe('the draft store holds the edit', () => {
     expect(useDrafts.getState().drafts.k).toEqual({
       text: 'half a thought',
       attachments: [FILE],
+      returned: null,
+      returnedCommand: null,
+      returnedFiles: [],
       editing: null,
+      refused: [],
     });
   });
 
@@ -223,7 +236,7 @@ describe('an edit through the page', () => {
   it('takes the entry out, then puts the edited words back in its place', async () => {
     const user = userEvent.setup();
     renderChat();
-    expect(screen.getByText('Codex is working · your message will steer the turn')).toBeInTheDocument();
+    expect(field()).toHaveAttribute('placeholder', strings.compose.steer);
 
     await editFirst(user);
     expect(rpcMock).toHaveBeenCalledWith('session.queue_remove', {
@@ -232,11 +245,11 @@ describe('an edit through the page', () => {
     });
     snapshot(1, QUEUE.slice(1));
     expect(screen.getByRole('button', { name: strings.composer.upNextCount(2) })).toBeInTheDocument();
-    // The field's message goes back into the line, and the line says so.
-    expect(screen.getByText('Codex is working · your message will be queued')).toBeInTheDocument();
+    // The field's message goes back into the line, and the field's hint says so.
+    expect(field()).toHaveAttribute('placeholder', strings.compose.queue);
 
     await user.keyboard(' And the linters.');
-    await user.click(screen.getByRole('button', { name: strings.composer.queue }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     await waitFor(() => expect(sends()).toHaveLength(1));
     expect(sends()[0]?.[1]).toEqual({
       session_id: 'ses-a',
@@ -252,10 +265,10 @@ describe('an edit through the page', () => {
       ...QUEUE.slice(1),
     ]);
     expect(screen.getByRole('button', { name: strings.composer.upNextCount(3) })).toBeInTheDocument();
-    expect(screen.getByText('Codex is working · your message will steer the turn')).toBeInTheDocument();
+    expect(field()).toHaveAttribute('placeholder', strings.compose.steer);
   });
 
-  it('says under the field that the message was already sent, and draws no banner', async () => {
+  it('says over the field that the message was already sent, and draws no banner', async () => {
     const user = userEvent.setup();
     rpcMock.mockImplementation((type: string) =>
       type === 'session.queue_remove'
@@ -284,7 +297,7 @@ describe('an edit through the page', () => {
     renderChat();
     await editFirst(user);
 
-    await user.click(screen.getByRole('button', { name: strings.composer.queue }));
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
     // Uncertain is not refused: the edit ends, and the page offers the Retry.
     await waitFor(() => expect(strip()).not.toBeInTheDocument());
     await user.click(await screen.findByRole('button', { name: strings.common.retry }));
@@ -293,6 +306,31 @@ describe('an edit through the page', () => {
     const [first, second] = sends();
     expect((second?.[2] as { id: string }).id).toBe((first?.[2] as { id: string }).id);
     expect(second?.[1]).toMatchObject({ mode: 'queue', queue_ts: 1_000 });
+  });
+
+  it('says why the words are still in the field to whoever left while they were on their way', async () => {
+    const user = userEvent.setup();
+    let refuse: (reason: unknown) => void = () => undefined;
+    rpcMock.mockImplementation((type: string) =>
+      type === 'session.send'
+        ? new Promise((_, reject) => {
+            refuse = reject;
+          })
+        : Promise.resolve({}),
+    );
+    renderChat();
+    await editFirst(user);
+    await user.keyboard(' Edited.');
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
+
+    await user.click(screen.getByRole('button', { name: /Session B/ }));
+    await act(async () => refuse(new RequestError({ code: 'device_offline', message: '' })));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /Session A/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent(strings.errors.deviceOffline);
+    expect(field()).toHaveValue(`${QUEUE[0]!.text} Edited.`);
+    expect(strip()).toBeInTheDocument();
   });
 
   it('keeps the edit with its session when another conversation is opened', async () => {

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { rpc } from '../../lib/gateway';
+import { RequestError } from '../../lib/ws';
 import type { GitResult } from '../../protocol/frames';
 
+/** `idle` is nothing known: no path to look at, or a device that could not say. */
 export type DirStatus = 'idle' | 'checking' | 'exists' | 'missing';
 
 export interface DirectoryProbe {
@@ -34,8 +36,9 @@ export function useDirectoryProbe(deviceId: string | null, path: string): Direct
           git = null;
         }
         if (!cancelled) setResult({ key, status: 'exists', git });
-      } catch {
-        if (!cancelled) setResult({ key, status: 'missing', git: null });
+      } catch (err) {
+        const missing = err instanceof RequestError && err.code === 'not_found';
+        if (!cancelled) setResult({ key, status: missing ? 'missing' : 'idle', git: null });
       }
     }, DEBOUNCE_MS);
     return () => {

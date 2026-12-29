@@ -11,6 +11,7 @@ import { Timeline } from '../src/features/chat/Timeline';
 import { useSettings } from '../src/stores/settings';
 import { applyEvent, emptyTimeline, type TimelineState } from '../src/stores/timeline';
 import type { SessionEvent } from '../src/protocol/types';
+import { cover, resized, stubResizeObserver } from './resizes';
 
 // jsdom has no layout: the scroller's geometry is simulated as in
 // `Timeline.test.tsx`, and what is on screen is said by the observer below.
@@ -50,12 +51,14 @@ class FakeObserver {
   static made: FakeObserver[] = [];
   readonly observed = new Set<Element>();
   readonly root: Element | null;
+  readonly rootMargin: string | undefined;
 
   constructor(
     readonly callback: IntersectionObserverCallback,
     options?: IntersectionObserverInit,
   ) {
     this.root = options?.root instanceof Element ? options.root : null;
+    this.rootMargin = options?.rootMargin;
     FakeObserver.made.push(this);
   }
 
@@ -91,11 +94,13 @@ beforeEach(() => {
   scrollHeight = 1000;
   FakeObserver.made = [];
   vi.stubGlobal('IntersectionObserver', FakeObserver);
+  stubResizeObserver();
   useSettings.setState({ timelineDetail: 'detailed' });
 });
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -272,6 +277,44 @@ describe('back to latest beside a pending request', () => {
     if (!button) throw new Error('the control should be on screen');
     await user.click(button);
     expect(h.button()).toBeNull();
+  });
+
+  /**
+   * The composer floats over the transcript, so a button can be inside the
+   * scroller and still be out of the reader's sight.
+   */
+  it('does not count a button the dock covers as on screen', () => {
+    const insets = { top: 84, bottom: 96 };
+    cover(insets);
+    const h = setup(stateOf(notice(1, 'one'), approval(2, 'pending')));
+    const actions = one('.approval .approval-actions');
+    expect(h.observer.rootMargin).toBe('-84px 0px -96px 0px');
+
+    h.scrollAway();
+    h.observer.sight([actions], true);
+    expect(h.button()).toBeNull();
+
+    // Four lines are typed, and the field now lies over the buttons.
+    insets.bottom = 196;
+    resized(h.scroller);
+    const next = FakeObserver.made.at(-1);
+    if (!next) throw new Error('the timeline should watch its pending controls');
+    expect(next).not.toBe(h.observer);
+    expect(next.rootMargin).toBe('-84px 0px -196px 0px');
+    expect([...next.observed]).toEqual([actions]);
+    expect(h.observer.observed.size).toBe(0);
+    // Until layout has been read again, what was on screen stands.
+    expect(h.button()).toBeNull();
+
+    next.sight([actions], false);
+    expect(h.button()).not.toBeNull();
+  });
+
+  it('keeps its observer while the header and the dock cover the same', () => {
+    cover({ top: 84, bottom: 96 });
+    const h = setup(stateOf(notice(1, 'one'), approval(2, 'pending')));
+    resized(h.scroller);
+    expect(FakeObserver.made).toEqual([h.observer]);
   });
 
   it("watches a plan's choices, then the field for what to change", async () => {

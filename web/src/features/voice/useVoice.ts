@@ -1,12 +1,13 @@
 /**
  * Dictation into the composer's own field.
  *
- * The mic button starts listening; listening ends only when the user taps Done,
- * reaches for the field, or the microphone fails. There is no time limit here:
- * one gateway socket carries at most 120 s of audio, so a long dictation is cut
- * into segments whose transcripts are joined in order, and the replacement
- * socket is taking audio before the outgoing one is told to stop, so the seam
- * drops nothing. Nothing is ever sent by the act of stopping the recording.
+ * The mic button starts listening; listening ends only when the user taps Done
+ * or Cancel, reaches for the field, or the microphone fails. There is no time
+ * limit here: one gateway socket carries at most 120 s of audio, so a long
+ * dictation is cut into segments whose transcripts are joined in order, and the
+ * replacement socket is taking audio before the outgoing one is told to stop, so
+ * the seam drops nothing. Nothing is ever sent by the act of stopping the
+ * recording.
  *
  * Every dictation is a run of its own. The composer follows one run at a time;
  * a run it lets go of — the session is left, or a batch dictation's field is
@@ -15,7 +16,7 @@
  * A57: a live run shows its words as the gateway recognises them. A batch run
  * asks for none while the person speaks, holds each segment's final text, and
  * hands the whole transcript over once, at its end; no way of ending it early
- * drops what was said.
+ * drops what was said but Cancel, which is asked for in so many words.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { strings } from '../../strings';
@@ -84,6 +85,7 @@ interface Run {
 }
 
 interface Options {
+  /** The composer takes dictation. One under way ends when it no longer does. */
   enabled: boolean;
   /**
    * The transcript so far. `isFinal` marks the last call of a dictation, after
@@ -117,6 +119,12 @@ export interface VoiceController {
   start: (mode: DictationMode) => void;
   /** Stop listening and keep the transcript. Sending stays a separate click. */
   done: () => void;
+  /**
+   * Stop listening and keep nothing: the audio not yet transcribed is dropped
+   * and no word is published any more. What a live run has already written into
+   * the field is the composer's to take back.
+   */
+  cancel: () => void;
   /**
    * The person reached for the field. A live run ends here, publishing
    * nothing: its words are in the field already. A batch run has none there
@@ -478,7 +486,7 @@ export function useVoice({
   );
 
   /** Drop the composer's run without publishing: its words are in the field already. */
-  const cancel = useCallback(
+  const discard = useCallback(
     (run: Run) => {
       end(run);
       release(run);
@@ -488,12 +496,16 @@ export function useVoice({
     [end, release, move],
   );
 
+  const cancel = useCallback(() => {
+    if (current.current) discard(current.current);
+  }, [discard]);
+
   const takeover = useCallback(() => {
     const run = current.current;
     if (!run) return;
-    if (run.mode === 'live' || stateRef.current === 'starting') cancel(run);
+    if (run.mode === 'live' || stateRef.current === 'starting') discard(run);
     else if (!handOver(run)) done();
-  }, [cancel, handOver, done]);
+  }, [discard, handOver, done]);
 
   const dismissError = useCallback(() => {
     setError(null);
@@ -510,12 +522,12 @@ export function useVoice({
   }, [state]);
 
   /**
-   * The composer can be taken away mid-dictation: the device goes offline, or
-   * the terminal takes the session back. The field greys out, and a run left
-   * going would keep the microphone open and keep streaming audio to the
-   * gateway for as long as the tab lived. It ends here instead, the way a hand
-   * on the field ends it: a live run keeps the words already in the field, and
-   * a batch run goes on to the job store, so the ones it holds still land.
+   * The composer can be taken away mid-dictation: the terminal takes the session
+   * back. Take over then stands where Done was, and a run left going would keep
+   * the microphone open and keep streaming audio to the gateway for as long as
+   * the tab lived. It ends here instead, the way a hand on the field ends it: a
+   * live run keeps the words already in the field, and a batch run goes on to the
+   * job store, so the ones it holds still land.
    */
   useEffect(() => {
     if (enabled || !current.current) return;
@@ -543,6 +555,7 @@ export function useVoice({
     error,
     start,
     done,
+    cancel,
     takeover,
     dismissError,
   };

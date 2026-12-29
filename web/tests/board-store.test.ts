@@ -163,7 +163,7 @@ describe('the board a conversation asks for', () => {
     expect(entry()).toEqual({ board: board(4), status: UPDATING });
   });
 
-  it('reads a gateway that keeps no boards as unsupported, which takes the chip away', async () => {
+  it('reads a gateway that keeps no boards as unsupported, so that nothing offers one', async () => {
     rpcMock.mockRejectedValue(new RequestError({ code: 'unsupported', message: 'no boards' }));
 
     await useBoards.getState().get(DEVICE, SESSION);
