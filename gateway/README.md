@@ -70,6 +70,7 @@ own client over an in-process transport.
 | `rc_gateway/devices.py` | pairing codes and device tokens (hashed, single use) |
 | `rc_gateway/index.py` | SQLite session index |
 | `rc_gateway/unseen.py` | when a session carries the A47 mark: set on working to waiting, shown only while the session is open and held, and what clears it |
+| `rc_gateway/activity/` | the one line on what each session is doing (A73): read from its events, worded and masked for a list, kept in memory, and laid over the sessions apps are sent (`docs/ARCHITECTURE.md` § "What a session is doing, in one line") |
 | `rc_gateway/migrations.py` | additive column migrations applied when a store opens |
 | `rc_gateway/hub.py`, `connections.py`, `replay.py` | WebSocket routing core |
 | `rc_gateway/catchup.py` | what the hub fetches from a device that the gateway lacks: the bounded request, the gate that limits fetches per session and device, and the hold that keeps live events behind a fetch (A56) |

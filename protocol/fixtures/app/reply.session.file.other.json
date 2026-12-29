@@ -1,0 +1,11 @@
+{
+  "type": "reply",
+  "id": "e7b2d9f4-1c5a-4e08-93bd-4f6a0c8e2d17",
+  "ok": true,
+  "result": {
+    "path": "/Users/me/dev/gateway/dist/gateway.zip",
+    "size": 4821133,
+    "modified": 1788944402000,
+    "kind": "other"
+  }
+}

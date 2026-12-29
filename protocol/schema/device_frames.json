@@ -44,7 +44,8 @@
         "arch": { "$ref": "objects.json#/$defs/Arch" },
         "agents": { "type": "array", "items": { "$ref": "objects.json#/$defs/AgentInfo" } },
         "sessions": { "type": "array", "items": { "$ref": "objects.json#/$defs/Session" } },
-        "terminal": { "type": "boolean", "description": "Whether this device offers a shell over the gateway (7.3, A38)." }
+        "terminal": { "type": "boolean", "description": "Whether this device offers a shell over the gateway (7.3, A38)." },
+        "files": { "type": "boolean", "description": "Whether this device shows its files to its owner's apps (`session.file`, A77)." }
       },
       "required": ["type", "protocol", "client_version", "name", "platform", "hostname", "arch", "agents", "sessions"]
     },

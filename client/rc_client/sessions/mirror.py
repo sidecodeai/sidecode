@@ -39,6 +39,7 @@ from ..rounds import ROUND_LIMIT, own_thread, run_round
 from . import offsets, titles
 from .hub import SessionEntry, SessionHub
 from .limits import TurnEnd
+from .rosters import ClaudeRosters
 from .scan_timing import ScanTimer
 
 log = logger("rc_client.mirror")
@@ -67,8 +68,9 @@ def _turn_end(tailer: Tailer) -> TurnEnd:
     """How the rows just read say the turn ended (amendments A32, A35).
 
     Only a Claude transcript records the marker the CLI leaves where the person
-    interrupted a turn, and the 429 row it writes when the vendor's usage limit
-    stopped one; every other tailer lets its turns run out.
+    interrupted a turn, and the row it makes up where a request to the API
+    failed, the usage limit's among them; every other tailer lets its turns run
+    out.
     """
     if isinstance(tailer, transcripts.TranscriptTailer):
         return TurnEnd(tailer.stop_reason, tailer.limit)
@@ -132,6 +134,7 @@ class MirrorService:
         self._claude: dict[str, ClaudeMirror] = {}
         self._codex: dict[str, CodexMirror] = {}
         self._grok: dict[str, GrokMirror] = {}
+        self._rosters = ClaudeRosters()
         # Title-only tails for Claude sessions this device drives itself.
         self._titles: dict[str, transcripts.TitleTail] = {}
         # Sessions whose transcript has already been read once for the settings
@@ -889,8 +892,23 @@ class MirrorService:
             if entry is None:
                 continue
             await self._tail_one(session_id, entry, grok_mirror.tailer)
+        await self._report_rosters()
         await self._read_titles()
         await self._mark_driven()
+
+    async def _report_rosters(self) -> None:
+        """Keep the list of subagents of every Claude session in the apps (A76)."""
+        watched: dict[str, SessionEntry] = {}
+        for session_id, entry in list(self.hub.entries.items()):
+            if entry.session.agent != "claude" or entry.session.archived:
+                continue
+            if session_id in self._claude or entry.runner is not None:
+                watched[session_id] = entry
+        self._rosters.keep(watched)
+        for entry in watched.values():
+            transcript = await self._driven_transcript(entry)
+            if transcript is not None:
+                await self._rosters.report(entry, transcript)
 
     async def _mark_driven(self) -> None:
         """Keep the mark of every terminal session the device drives at its end.
@@ -1072,6 +1090,9 @@ class MirrorService:
                 )
         if emit.kind == "todos":
             await entry.channel.publish_todos(list(emit.fields.get("items") or []))
+            return
+        if emit.kind == "subagents":
+            await entry.channel.publish_subagents(emit.fields.get("subagents"))
             return
         # Amendment A40: a `terminal` row may be the device's own keystrokes
         # coming back. A command it typed is not the person speaking, and the

@@ -233,6 +233,23 @@ with `seq` continuing. A fifth `open` is `conflict`, an unknown id `not_found` (
 terminal is logged — only that one opened and closed. `tests/test_terminal.py` runs the whole flow
 on a real pseudo-terminal with `/bin/sh` and kills what it starts.
 
+## Showing a file an agent names
+
+`session.file` (A77) lets an app show the picture an agent took or the report it wrote. `files.py`
+finds the path as the agent wrote it: a full one, one from `~`, or one from the session's `cwd`; a
+relative path that is not there is looked for in the repository `cwd` is in (`git.py`, the tracked
+files and the new ones Git does not ignore) and means the one file whose path ends in it. It opens
+regular files alone, tells an image, a text and anything else apart by the first bytes, and answers
+with at most 512 KiB, off the event loop. The app asks for the next piece with the full path, and for
+an image with the `modified` time of the first, so one that is written meanwhile is a `conflict` and
+never two halves of different images. No file is too large: an app reads an image whole, and a text
+as far as the person does.
+
+It reads what the user the daemon runs as may read, as the terminal and the agents do, for the owner
+of the session alone. Nothing is written, and neither the file nor its path is logged.
+`[files] enabled = true` in `config.toml` (the default) is announced as `hello.files`; with `false`
+the device answers `unsupported`. `tests/test_files.py` covers it.
+
 ## Updating a device
 
 Bringing a host to a newer client used to mean going to that machine and re-running the installer,
@@ -638,6 +655,35 @@ follows a thinking block the CLI does not show is still one block, streamed and 
 Taking the position instead would publish such an answer twice, once finished and once still
 streaming.
 
+What a turn failed with is told once, as an `error`, and not as a reply. When a request to the API
+fails, for the usage limit, a login that ran out or a server error, Claude Code makes up a message
+that says so and marks it with `AssistantMessage.error`. In a session the device drives, the SDK
+translator publishes those words as one `error` as soon as they come, below whatever was streamed
+before them. A turn that goes on after that, as it may when the response broke off after a call, so
+has the failure where it happened, above the reply that follows. The turn's `ResultMessage` says
+again what the turn ended with, and its words are published only where nothing told that failure
+before. What a subagent's request failed with stays among what the subagent said, because the turn
+it works for goes on.
+
+In its transcript, which a mirrored or attached session is read from, that message is a row the CLI
+marks `isApiErrorMessage`, whatever went wrong, and its words are one `error` there as well. An
+attached session's turn ends with `stop_reason: "error"`, at the usage limit with its `limit`
+("Usage limits, and resuming after one"). A session the device only watches has no `turn_completed`
+to say so (A7); it comes to rest, and the gateway takes a turn on which an error was the last word
+for a failed one (A73). The turn goes on only where the response broke off after a call whose result
+is still to come, because the CLI runs the call and asks again; and one that is answered after its
+failure ends as the answer does (`agents/claude/transcripts.py`). A subagent's failure is in a file
+of its own and ends nothing here.
+
+Codex says a failure twice: in an `error` notification, whose words are in `error.message`, and in
+the `turn/completed` of the turn it ended. The device publishes the notification, and the reason in
+`turn/completed` only where it is another one, or where nothing was told of that turn. A
+notification with `willRetry: true` publishes nothing: the app-server is trying again by itself and
+the turn is still running, so nothing has failed yet. The shared daemon and a private app-server are
+read alike (`agents/codex/translate.py`). `tests/test_claude_errors.py`,
+`tests/test_claude_transcript_errors.py` and `tests/test_codex_errors.py` hold all of it, the first
+also that a driven session and a transcript tell the same turn alike.
+
 `device.mkdir {device_id, path, name}` makes the folder a session will work in (A37): `fs.make_dir`
 checks the name as one path component — non-empty, no `/`, no `\\`, no NUL, no leading `.`, at most
 255 bytes of UTF-8 — and answers `bad_request` with a sentence a person can act on when it is not;
@@ -871,6 +917,22 @@ because it goes on with the conversation and the CLI must be able to finish writ
 The apps offer this Close only where the agent lists the capability: Claude Code, Codex and pi
 always, Grok Build while its leader mode is ready, as `rename`.
 
+### The list of subagents
+
+`Session.subagents` (A76) is drawn up per agent program and published only when it changed, without
+moving the session in the lists (`SessionChannel.publish_subagents`; the format and its bounds are
+`agents/roster.py`). Claude Code: `agents/claude/roster.py` reads `agent-<id>.meta.json` beside each
+subagent's transcript for its name and task, the transcript's first row for when it began and its last
+one for how it is, by the rule below, on every tail pass (`sessions/rosters.py`); a teammate that has
+answered is `idle` while `~/.claude/teams/<team>/config.json` lists it. Codex:
+`agents/codex/daemon/roster.py` follows the parent's `subAgentActivity` rows, which name a subagent by
+its path and say when it starts and ends, and nothing of what it was asked; the nickname, the role,
+the task and the state an older Codex gives in the child's thread and in `collabAgentToolCall` fill in
+what those leave out. Grok: `agents/grok/roster.py` follows `subagent_spawned`, `subagent_progress` and
+`subagent_finished`. Both were checked against a real turn on 2026-12-29 (Codex 0.180.0, Grok
+1.0.122). Antigravity and pi have none to read. A session
+nobody runs has its working ones shown as stopped.
+
 ### Working means all of it
 
 `docs/DESIGN.md` § "Working means all of it": a session is `running`
@@ -1025,6 +1087,22 @@ the thread loaded, so the index being a scan behind no longer matters. Waiting f
 — which a TUI's `codex resume <id>` may never produce for other clients (unverified) — is what left
 a resumed session in the Archive while it worked. A thread that is merely in the loaded list, and
 says nothing, stays where it was.
+
+### Why an agent asks (A73)
+
+An `approval` says in its `title` what the agent wants to do, and in its `reason` why, when the
+agent itself said why (PROTOCOL.md 5.7). The device passes those words on, as one line of at most
+200 characters (`approval_reason` in `events.py`), and writes none of its own:
+
+| Agent | Its `reason` |
+| --- | --- |
+| Claude Code | The `description` the model writes beside a `Bash` command, from `can_use_tool` and from the channel's relay alike. The relay describes every other tool too, but in Claude Code's words, which say what the tool does and not why it is used now, and it says "Run shell command" of a command the model did not describe; neither is a reason |
+| Codex | The request's `reason`, for a command as for a change of files, on the shared daemon and on a process of the device's own. A request for permissions has it as its `title` already, and the card does not say it twice |
+| Grok Build | The `description` in the call's `rawInput`, except an MCP tool's, which is an argument like any other: the text of an issue to open, for one |
+| pi, Antigravity | None |
+
+Grok's approval also carries the `tool` and the `tool_kind` of the call it asks about, read off the
+request as off the call's own row (`agents/grok/translate.py`).
 
 ### Titles
 
@@ -1371,7 +1449,7 @@ transcript:
 
 | `control` | Meaning | What the apps do |
 | --- | --- | --- |
-| `terminal` | A live CLI process owns the session | Composer disabled, "Controlled by the terminal · Take over" |
+| `terminal` | A live CLI process owns the session | The composer is disabled and says that a terminal has the session, with Take over where the agent has it |
 | `shared` | A live CLI process owns it **and the device is attached** | Composer and approvals as for `remote`; see "Attached terminal sessions" |
 | `none` | No process holds it and the device does not hold it; the session is resumable | Sending resumes it, control moves to `remote`, and the device holds it until it is closed (A58) |
 | `remote` | This daemon is driving it, or holds it with no process running yet (A58) | Normal |
@@ -2608,6 +2686,15 @@ carries `originator: "codex-tui"` and `source: "vscode"`. On top of the connecti
   `allow_always` and `deny`. Whoever answers first wins; when somebody else answers,
   `serverRequest/resolved` closes our block with `decision: {option_id: "elsewhere", by: "terminal"}`
   and our late reply is discarded silently.
+- The approval of a patch carries no patch. The change was streamed before it, as a `fileChange`
+  item, and the card has its title and its diff from there, as the step has (`change_fields` in
+  `agents/codex/changes.py`), on the daemon and on a process of the device's own. Codex gives an
+  updated file as a unified diff, and one that is added or deleted as its whole content without a
+  sign on any line; the device writes the hunk and the signs and counts the lines. Several files,
+  and a single one that is new or goes, stand under their two names as in any patch, `/dev/null` on
+  the side they do not exist on, and with a hunk even where no line changed, because an app knows
+  the names by the hunk under them. The patch of one updated file is passed on as Codex gave it, and
+  a file that is moved ends with `Moved to: <path>`, read from a rollout as well (PROTOCOL.md 5.5).
 - A request the device does not present is left unanswered, not refused. The daemon sends a thread's
   request to every subscribed client and the first reply of any kind, an error included, settles
   it, so an error from the device would decline a tool call before the terminal's person was asked
@@ -3797,6 +3884,12 @@ and Codex out of step.
   to the terminal, and declined when a turn an app started has no terminal in the thread. One left
   to a terminal that then exits is not decided again, and waits for Stop.
 - A successful `session.takeover` has not been exercised end to end; the refusal path has.
+- Claude Code delivers nothing over a channel, the development flag included, where the organisation
+  keeps channels off, as a claude.ai Team or Enterprise plan does until an Owner turns them on, and
+  it has none at all through Amazon Bedrock, Google Cloud or Microsoft Foundry. The bridge may
+  connect all the same, and the device cannot tell: a session started through the shim then reads as
+  `shared`, and what an app sends to it never reaches the agent. This is from Claude Code's
+  documentation, read on 2026-12-24, and has not been tried.
 - `todos` events were unit-tested but never driven through a live agent.
 - The session-scoped grant (`allow_session`) and an approval for a command have not been exercised
   end to end, so it is unconfirmed that a second tool call runs unattended after a session grant.

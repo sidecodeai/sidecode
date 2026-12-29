@@ -16,6 +16,8 @@ MAX_OUTPUT_BYTES = 16 * 1024
 MAX_PATCH_BYTES = 32 * 1024
 MAX_EVENT_BYTES = 64 * 1024
 MAX_BLOCK_BYTES = 1024 * 1024
+# An approval's `reason` is one line of a card and of a list (A73).
+MAX_REASON_CHARS = 200
 DELTA_FLUSH_MS = 80
 # How much of a tool call's input a brief history page keeps (A60).
 BRIEF_INPUT_BYTES = 1024
@@ -58,8 +60,27 @@ def truncate_text(value: str, limit: int) -> tuple[str, bool]:
     return encoded[:room].decode("utf-8", "ignore") + TRUNCATION_MARKER, True
 
 
+def approval_reason(words: Any, title: str) -> dict[str, str]:
+    """An approval's `reason`, as the field to add to it: the agent's own words for why it asks.
+
+    There is none when the agent gave none, or when the title is made of those words already and
+    the card would say them twice.
+    """
+    reason = " ".join(words.split()) if isinstance(words, str) else ""
+    if not reason or reason == " ".join(title.split()):
+        return {}
+    if len(reason) > MAX_REASON_CHARS:
+        reason = reason[: MAX_REASON_CHARS - 1].rstrip() + "…"
+    return {"reason": reason}
+
+
 def _json_size(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False, default=str).encode("utf-8"))
+
+
+def fits_input(value: dict[str, Any]) -> bool:
+    """Whether an event carries `value` as its `input` whole, with nothing of it cut."""
+    return _json_size(value) <= MAX_INPUT_BYTES
 
 
 def bound_object(value: dict[str, Any], limit: int) -> tuple[dict[str, Any], bool]:

@@ -52,14 +52,10 @@
         "block_id": "5e808f56-b645-41fa-bba5-9a49992f3d57",
         "tool": "shell",
         "tool_kind": "shell",
-        "title": "npm run typecheck",
+        "title": "/bin/zsh -lc 'npm run typecheck'",
         "status": "running",
         "input": {
-          "command": [
-            "npm",
-            "run",
-            "typecheck"
-          ],
+          "command": "/bin/zsh -lc 'npm run typecheck'",
           "cwd": "/Users/me/dev/web"
         },
         "started_at": 1788945013000
@@ -72,14 +68,10 @@
         "block_id": "5e808f56-b645-41fa-bba5-9a49992f3d57",
         "tool": "shell",
         "tool_kind": "shell",
-        "title": "npm run typecheck",
+        "title": "/bin/zsh -lc 'npm run typecheck'",
         "status": "failed",
         "input": {
-          "command": [
-            "npm",
-            "run",
-            "typecheck"
-          ],
+          "command": "/bin/zsh -lc 'npm run typecheck'",
           "cwd": "/Users/me/dev/web"
         },
         "output": "src/state/sessions.ts(74,11): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.\n",

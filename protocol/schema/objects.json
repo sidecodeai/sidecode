@@ -598,6 +598,10 @@
         "terminal": {
           "type": "boolean",
           "description": "True when the device offers a shell over the gateway (7.3, A38). Absent on a client older than A38."
+        },
+        "files": {
+          "type": "boolean",
+          "description": "True when the device shows its files to its owner's apps (`session.file`, A77). Absent on a client older than A77."
         }
       },
       "required": [
@@ -644,6 +648,168 @@
       "required": [
         "total",
         "done"
+      ]
+    },
+    "SessionActivity": {
+      "description": "One line on what a session is doing now, or on how its last turn ended (A73). The gateway reads it from the session's events, keeps it in memory only and never takes it from a device.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "step",
+            "think",
+            "write",
+            "ask",
+            "reply",
+            "failed",
+            "limit"
+          ]
+        },
+        "tool_kind": {
+          "$ref": "events.json#/$defs/ToolKind",
+          "description": "Of a step, and of an ask that is an approval."
+        },
+        "text": {
+          "description": "One line, already reduced to a file's name or a site's host, with secrets masked.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[^\\r\\n]*$"
+        },
+        "described": {
+          "description": "Of a step that runs a command, when text is what the agent says the command is for, with a verb of its own, and not the command. Absent otherwise.",
+          "const": true
+        },
+        "resets_at": {
+          "description": "Of a limit only: when the vendor's window opens again, or null when the vendor named no time.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "kind",
+        "at"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "step"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "tool_kind"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "described"
+            ]
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "const": "step"
+              },
+              "tool_kind": {
+                "const": "shell"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          }
+        }
+      ]
+    },
+    "SessionSubagents": {
+      "description": "The agents a session's agent put to work, as they stand now (A76).",
+      "type": "object",
+      "properties": {
+        "working": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 24,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 60
+              },
+              "task": {
+                "type": "string",
+                "maxLength": 160
+              },
+              "state": {
+                "enum": [
+                  "working",
+                  "idle",
+                  "done",
+                  "failed",
+                  "stopped"
+                ]
+              },
+              "started_at": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Timestamp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ended_at": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Timestamp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "task",
+              "state",
+              "started_at",
+              "ended_at"
+            ]
+          }
+        }
+      },
+      "required": [
+        "working",
+        "items"
       ]
     },
     "Session": {
@@ -776,6 +942,28 @@
         "unseen": {
           "type": "boolean",
           "description": "True while the session waits for the person and nobody on the account has opened it since it stopped working (A47). The gateway's alone; absent is false."
+        },
+        "activity": {
+          "description": "What the session is doing now or how its last turn ended, or null/absent when the gateway knows of nothing (A73). The gateway's alone, and gone when it restarts.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionActivity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subagents": {
+          "description": "Null when the session has none, or its agent's cannot be read; absent from a device older than A76.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionSubagents"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

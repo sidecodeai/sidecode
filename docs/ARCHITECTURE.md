@@ -10,7 +10,7 @@ do. `protocol/PROTOCOL.md` is the normative contract; this document explains the
 | `rc_gateway` | Your VPS, in Docker | Authentication, device enrollment, routing between apps and devices, the session index, a bounded replay buffer, the speech-to-text proxy, dictation polish, push, the MCP connector and its OAuth server (A71), the project summaries for connected apps (A74), and serving the web app and the installer |
 | `rc-client` | Every developer machine | Agent discovery, session lifecycle, the Claude, Codex, Grok Build and pi adapters, terminal-session mirroring and attaching, the full event history, and the local `seq` counter |
 | `web` | A browser | The four screens, live rendering of the block timeline, voice capture, Web Push |
-| SideCode apps | iPhone, Android, Mac, Windows | Distributed separately, not in this repository. The same screens natively, speaking the same `WS /ws/app` and `/api` surface as the web app to any gateway, the official one or yours; on-device or gateway dictation; their own notifications (§ "Push") |
+| SideCode apps | iPhone, iPad, Android, Mac, Windows | Distributed separately, not in this repository. The same screens natively, speaking the same `WS /ws/app` and `/api` surface as the web app to any gateway, the official one or yours; on-device or gateway dictation; their own notifications (§ "Push") |
 
 Two WebSocket endpoints carry everything: `WS /ws/device` for daemons and `WS /ws/app` for apps.
 Everything else is a small HTTP surface under `/api`, plus `GET /install.sh` and `GET /dist/*.whl`,
@@ -38,11 +38,12 @@ before its `hello_ack`: the connection holds whatever is sent to it during the h
 it behind the ack and the preferences, so a request that was parked for a returning device cannot
 cost it the link.
 
-The gateway never inspects message text, tool input or tool output. It parses the envelope (`type`,
-`id`, `device_id`, `session_id`, `seq`) and the `Session` summaries it indexes, and treats the rest
-as opaque bytes bounded by size limits. That is the forwarding path. The voice assistant, the task
-board, the MCP connector and the project summaries read conversations for what they do, and
-dictation polish is given messages by the app; each has its section below.
+The gateway routes without looking inside: it parses the envelope (`type`, `id`, `device_id`,
+`session_id`, `seq`) and the `Session` summaries it indexes, and treats message text, tool input and
+tool output as opaque bytes bounded by size limits. One reader follows the events themselves, in
+memory: the line a list draws under a session's title (A73, "What a session is doing, in one line").
+The voice assistant, the task board, the MCP connector and the project summaries read conversations
+for what they do, and dictation polish is given messages by the app; each has its section below.
 
 ### What one process is allowed to hold
 
@@ -56,6 +57,7 @@ with a 142 MiB peak, so the bounds are chosen as a budget rather than one at a t
 | Large frames in flight through the forward path | one maximal frame, 72 MiB of payload (`rc_gateway/budget.py`) | Two would reach 592 MiB against a 512 MiB limit. A sender beyond it gets a `too_large` reply, not an OOM kill that takes every link with it |
 | Replay buffers kept at once | 16, so 64 MiB at the §6 per-session maximum | The map is bounded because each buffer is; evicting the coldest costs the next subscriber a `resync: true` |
 | `queue` snapshots and session owners kept at once | 512 and 8192 | Both are keyed by a session id a device chose, and both fall back cheaply: a snapshot is simply absent, an owner is re-read from the index |
+| Sessions whose `activity` is kept (A73) | 256 for an account and 16,384 in all, each a line of at most 120 characters and 6,500 bytes of open calls, approvals and questions: below 200 MiB whatever devices send, and about 64 MiB when it is full of ordinary sessions | An account that is full loses its own quietest session's line and nobody else's, and the session's next event brings one back. The bytes hold seventeen calls at once with the words they usually have, and past that the oldest goes, which would be shown last. Words and ids are kept as hashes, since a device decides how long they are |
 | `/ws/app` sockets per account | 8, oldest closed with 4009 | Every broadcast is linear in them, on the shared event loop, so one account's sockets are everybody's fan-out cost |
 | Agents a device may announce | 16 entries, each at most 64 KiB | `POST /api/devices/enroll` has always truncated to 16; `hello` and `agents.updated` now agree, because the blob is stored, returned by `GET /api/devices` and re-broadcast to every app socket. A gateway limit, not a wire rule: the protocol says nothing about how many agents a machine may have |
 
@@ -229,6 +231,44 @@ makes a reconnecting app resynchronise, which the protocol already handles. Rout
 an app to a device is answered from the in-memory owner map for the same reason: only the owning
 device id is needed to forward, and reading the whole summary back from SQLite would put a disk
 read in front of every message anyone sends.
+
+## What a session is doing, in one line
+
+A list draws one line under each session's title (`Session.activity`, A73): the step the agent is
+on, what it asks, or what it last said. `rc_gateway/activity/` works it out from the events the hub
+publishes, so it is there for a device of any version, costs the device nothing and calls no model.
+
+- `reader.py` follows one session. It goes forward by `seq` only, passes over a sub-agent's events,
+  and takes the end of a turn from whatever says so first, because a terminal session the device
+  only watches has no `turn_completed` (A7). Nothing says there that a turn failed either: it did if
+  an error is the last word on it when the session comes to rest.
+- `wording.py` and `masking/` make the text fit for a screen others can see: a file's name, and
+  of several the first one's with how many more there are, a site's host, what the agent wrote a
+  command is for or else its first line, never a command's output or a change's content. Codex titles
+  a command with the shell it hands it to, `/bin/zsh -lc '…'`; `shell_call.py` takes the command out
+  by the rules the web reads a conversation with, and before anything is masked. Masking
+  leans towards masking: where a secret usually stands in a command, a field or an address, whatever
+  stands there goes. In a sentence the words between its name and the secret vary, and a mask on one
+  of them would leave the secret behind it, so there only what can be a value goes. It cannot know a
+  password in a sentence that does not say it is one, nor one made of several plain words.
+- `table.py` keeps the lines, each account in a room of its own. They are in memory only: a restart
+  begins with none, and the index, pushes, logs, the voice assistant, task boards and connected apps
+  never see one.
+- `feed.py` sends them. What asks for the person or ends a turn goes out at once, and the steps of a
+  turn at most every two seconds, the last of them always.
+
+An app learns of a line from four kinds of frame, made at different moments. So a frame never carries the line it was made with: the
+hub lays the current one over it as it joins the socket's queue, and no app is sent an older line
+after a newer one. For the same reason the feed never skips a change for being equal to what it sent
+last: another frame may have shown the app something else in between.
+
+What the gateway did not see, it does not guess. A device that comes back from an outage in which a
+session went on, with nobody watching and so nothing fetched (A56), or whose fetch failed, takes the
+line with it: an approval drawn from before the outage may have been answered since. Events that are
+fetched are read like any other, but history has no `status`, and that is all that ends a turn in a
+terminal session the device only watches. So the catch-up hands the feed the session as the `hello`
+has it, right behind the last event the `hello` counts and before anything that has come since, and
+its state is read in place of the `status`.
 
 ## Terminal sessions: mirroring, attaching, takeover
 

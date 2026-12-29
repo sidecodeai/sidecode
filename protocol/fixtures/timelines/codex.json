@@ -284,13 +284,9 @@
         "request_id": "89dac789-f956-41ad-bab8-196b43d681c7",
         "tool": "shell",
         "tool_kind": "shell",
-        "title": "npm run typecheck",
+        "title": "/bin/zsh -lc 'npm run typecheck'",
         "input": {
-          "command": [
-            "npm",
-            "run",
-            "typecheck"
-          ],
+          "command": "/bin/zsh -lc 'npm run typecheck'",
           "cwd": "/Users/me/dev/web"
         },
         "options": [
@@ -341,13 +337,9 @@
         "request_id": "89dac789-f956-41ad-bab8-196b43d681c7",
         "tool": "shell",
         "tool_kind": "shell",
-        "title": "npm run typecheck",
+        "title": "/bin/zsh -lc 'npm run typecheck'",
         "input": {
-          "command": [
-            "npm",
-            "run",
-            "typecheck"
-          ],
+          "command": "/bin/zsh -lc 'npm run typecheck'",
           "cwd": "/Users/me/dev/web"
         },
         "options": [
@@ -399,14 +391,10 @@
         "block_id": "5e808f56-b645-41fa-bba5-9a49992f3d57",
         "tool": "shell",
         "tool_kind": "shell",
-        "title": "npm run typecheck",
+        "title": "/bin/zsh -lc 'npm run typecheck'",
         "status": "running",
         "input": {
-          "command": [
-            "npm",
-            "run",
-            "typecheck"
-          ],
+          "command": "/bin/zsh -lc 'npm run typecheck'",
           "cwd": "/Users/me/dev/web"
         },
         "started_at": 1788945013000
@@ -423,14 +411,10 @@
         "block_id": "5e808f56-b645-41fa-bba5-9a49992f3d57",
         "tool": "shell",
         "tool_kind": "shell",
-        "title": "npm run typecheck",
+        "title": "/bin/zsh -lc 'npm run typecheck'",
         "status": "failed",
         "input": {
-          "command": [
-            "npm",
-            "run",
-            "typecheck"
-          ],
+          "command": "/bin/zsh -lc 'npm run typecheck'",
           "cwd": "/Users/me/dev/web"
         },
         "output": "src/state/sessions.ts(74,11): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.\n",
@@ -671,15 +655,10 @@
         "block_id": "660933a2-6377-4675-aa00-ef4902e60065",
         "tool": "shell",
         "tool_kind": "shell",
-        "title": "npm test -- --run",
+        "title": "/bin/zsh -lc 'npm test -- --run'",
         "status": "running",
         "input": {
-          "command": [
-            "npm",
-            "test",
-            "--",
-            "--run"
-          ],
+          "command": "/bin/zsh -lc 'npm test -- --run'",
           "cwd": "/Users/me/dev/web"
         },
         "started_at": 1788945031000
@@ -696,15 +675,10 @@
         "block_id": "660933a2-6377-4675-aa00-ef4902e60065",
         "tool": "shell",
         "tool_kind": "shell",
-        "title": "npm test -- --run",
+        "title": "/bin/zsh -lc 'npm test -- --run'",
         "status": "succeeded",
         "input": {
-          "command": [
-            "npm",
-            "test",
-            "--",
-            "--run"
-          ],
+          "command": "/bin/zsh -lc 'npm test -- --run'",
           "cwd": "/Users/me/dev/web"
         },
         "output": "Test Files  14 passed (14)\n     Tests  96 passed (96)\n  Duration  17.44s\n",

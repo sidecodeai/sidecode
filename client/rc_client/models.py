@@ -275,6 +275,8 @@ class Session:
     todos: dict[str, int] | None = None
     usage: dict[str, Any] | None = None
     queued: int = 0
+    # The session's subagents as they are now (A76), null when it has none. Never stored.
+    subagents: dict[str, Any] | None = None
     # The resume the device has scheduled after a usage limit, null when there
     # is none (amendment A35). Always published, so an app that redraws from a
     # summary is never left holding one the device has dropped.
@@ -307,12 +309,17 @@ class Session:
             "todos": self.todos,
             "usage": self.usage,
             "queued": self.queued,
+            "subagents": self.subagents,
             "resume": self.resume.to_dict() if self.resume else None,
         }
 
     def record(self) -> dict[str, Any]:
-        """What the registry keeps: the wire object, and whether the device holds it (A58)."""
+        """What the registry keeps: the wire object, and whether the device holds it (A58).
+
+        Without its subagents (A76): a restart ends some and hears nothing of others.
+        """
         stored = self.to_dict()
+        del stored["subagents"]
         if self.held:
             stored["held"] = True
         return stored
@@ -343,6 +350,7 @@ class Session:
             todos=data.get("todos"),
             usage=data.get("usage"),
             queued=int(data.get("queued") or 0),
+            subagents=data.get("subagents"),
             resume=SessionResume.from_dict(resume) if isinstance(resume, dict) else None,
             held=data.get("held") is True,
         )

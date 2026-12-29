@@ -632,8 +632,19 @@
         "title": {
           "type": "string"
         },
+        "reason": {
+          "description": "Why the agent asks, in its own words, when it says (A73).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\r\\n]*$"
+        },
         "input": {
           "type": "object"
+        },
+        "input_truncated": {
+          "description": "input was cut to 8 KiB of JSON; session.block returns the whole of it.",
+          "type": "boolean"
         },
         "diff": {
           "$ref": "#/$defs/Diff"

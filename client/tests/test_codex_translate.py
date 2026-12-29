@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from rc_client.agents.codex.models import parse_catalog
 from rc_client.agents.codex.translate import CodexTranslator, camel, normalise
 
@@ -80,6 +82,90 @@ def test_command_execution_items_become_shell_tool_rows() -> None:
     assert done.fields["output"] == "1 failed"
     assert done.fields["summary"] == "exit 1"
     assert done.fields["duration_ms"] == 1000
+
+
+def read_action(path: str) -> dict[str, str]:
+    return {"type": "read", "command": f"cat {path}", "name": path.split("/")[-1], "path": path}
+
+
+def command_row(cwd: str | None = "/repo", **item: Any) -> dict[str, Any]:
+    """The row of a command that has ended, `item` being what Codex says of it."""
+    command = {"type": "commandExecution", "id": "exec-3", "command": "cat …", "cwd": "/repo"}
+    ended = {"status": "completed", "exitCode": 0, **command, **item}
+    row: dict[str, Any] = only(CodexTranslator(cwd=cwd).item(ended, True), "tool_call").fields
+    return row
+
+
+def test_a_command_that_only_reads_a_file_is_a_reading() -> None:
+    command = "/bin/zsh -lc \"sed -n '1,80p' web/app.ts\""
+    row = command_row(
+        command=command,
+        commandActions=[read_action("/repo/web/app.ts")],
+        aggregatedOutput="const app = 1;",
+    )
+    assert (row["tool"], row["tool_kind"], row["title"]) == ("Read", "read", "web/app.ts")
+    assert row["input"] == {"command": command, "cwd": "/repo"}, "what it ran is still there"
+    assert row["output"] == "const app = 1;"
+
+
+def test_a_reading_is_one_from_the_start_and_when_it_fails() -> None:
+    translator = CodexTranslator(cwd="/repo")
+    item = {
+        "type": "commandExecution",
+        "id": "exec-4",
+        "command": "cat gone.md",
+        "commandActions": [read_action("/repo/gone.md")],
+    }
+    started = translator.notification(
+        "item/started", {"startedAtMs": 1, "item": {**item, "status": "inProgress"}}
+    )
+    more = translator.notification(
+        "item/commandExecution/outputDelta", {"itemId": "exec-4", "delta": "cat: gone.md: No"}
+    )
+    ended = translator.notification(
+        "item/completed", {"completedAtMs": 2, "item": {**item, "status": "failed", "exitCode": 1}}
+    )
+    rows = [only(emits, "tool_call").fields for emits in (started, more, ended)]
+    assert {(row["tool_kind"], row["title"]) for row in rows} == {("read", "gone.md")}
+    assert [row["status"] for row in rows] == ["running", "running", "failed"]
+
+
+def test_several_files_are_named_as_several_changes_are() -> None:
+    paths = ["/repo/a.py", "/repo/b.py", "/repo/a.py", "/etc/hosts"]
+    row = command_row(commandActions=[read_action(path) for path in paths])
+    assert row["title"] == "a.py +2 more"
+    outside = command_row(commandActions=[read_action("/etc/hosts")])
+    assert outside["title"] == "/etc/hosts"
+
+
+def test_a_stored_command_reads_as_the_live_one_did() -> None:
+    row = command_row(
+        type="CommandExecution",
+        command=["/bin/zsh", "-lc", "cat web/app.ts"],
+        parsed_cmd=[
+            {"type": "read", "cmd": "cat web/app.ts", "name": "app.ts", "path": "web/app.ts"}
+        ],
+    )
+    assert (row["tool_kind"], row["title"]) == ("read", "web/app.ts")
+
+
+@pytest.mark.parametrize(
+    "actions",
+    [
+        None,
+        [],
+        "read",
+        ["read"],
+        [{"type": "read", "command": "cat a.py", "name": "a.py"}],
+        [{"type": "unknown", "command": "npm test"}],
+        [{"type": "listFiles", "command": "ls", "path": None}],
+        [read_action("/repo/a.py"), {"type": "search", "command": "rg b", "query": "b"}],
+        [read_action("/repo/a.py"), {"type": "unknown", "command": "rm a.py"}],
+    ],
+)
+def test_a_command_that_is_not_all_reading_stays_a_command(actions: Any) -> None:
+    row = command_row(command="cat a.py; rm a.py", commandActions=actions)
+    assert (row["tool"], row["tool_kind"], row["title"]) == ("Shell", "shell", "cat a.py; rm a.py")
 
 
 def test_command_output_deltas_republish_the_block_with_more_output() -> None:

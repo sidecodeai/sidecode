@@ -29,6 +29,8 @@ from .tools import todos_from_input, tool_kind, tool_title
 
 MAX_TRANSCRIPTS = 50
 MAX_AGE_DAYS = 14
+# How much of what a failed request said is shown, as in a session the device drives.
+MAX_ERROR_CHARS = 2000
 # Tags a typed command leaves behind that say nothing to a reader: the caveat
 # is an instruction to the model, and the other two only repeat the command's
 # own name and argument, which `markers.typed_command` already read.
@@ -457,9 +459,9 @@ class TranscriptTailer:
     # the person at the keyboard, this device's own injection, or another agent
     # whose words the CLI filed as a user turn.
     turn_trigger: str = "terminal"
-    # How that turn ended (amendment A32). Only the marker the CLI leaves where
-    # the person stopped a turn makes it anything but `completed`, and the next
-    # turn to start clears it.
+    # How that turn ended: `completed`, unless the marker the CLI leaves where
+    # the person stopped it (amendment A32) or the row of a failed request says
+    # otherwise. The next turn to start clears it.
     stop_reason: str = "completed"
     # The text of the last user message published, which is how the second
     # record the CLI keeps of one typed command is recognised (amendment A32).
@@ -475,6 +477,8 @@ class TranscriptTailer:
     # A slash command was just typed: the hidden row that follows it, if any,
     # is what the command expands to, and the turn it starts (A51).
     expanding: bool = field(default=False, init=False)
+    # The calls of the turn whose results have not been read.
+    open_calls: set[str] = field(default_factory=set, init=False)
     # Which of the rows read were only a rename's own (A55).
     names: NameRows = field(default_factory=NameRows, init=False)
 
@@ -733,6 +737,7 @@ class TranscriptTailer:
         self.turn_trigger = trigger
         self.stop_reason = "completed"
         self.limit = None
+        self.open_calls.clear()
 
     def _publish(self, row: dict[str, Any], text: str, source: str) -> list[Emit]:
         """The bubble, with the paths of a device's attachments taken off the words (A49)."""
@@ -760,14 +765,24 @@ class TranscriptTailer:
         messages into a turn that was still running.
         """
         self.expanding = False
-        limited = self._limit_row(row)
-        if limited is not None:
-            return limited
+        if row.get("isApiErrorMessage"):
+            return self._failed_request(row)
+        message = row.get("message") or {}
+        goes_on = message.get("stop_reason") == "tool_use" or _has_call(message)
+        if not self.awaiting_reply and (goes_on or self.stop_reason == "error"):
+            # A turn the rows never showed starting is under way all the same, and
+            # so was one that is answered after a request of it had failed.
+            self._begin_turn(self.turn_trigger)
+        if not goes_on:
+            self.awaiting_reply = False
+        return self._blocks(row)
+
+    def _blocks(self, row: dict[str, Any]) -> list[Emit]:
+        """What an assistant row holds, as the apps show it: words, a thought, a call."""
         message = row.get("message") or {}
         message_id = str(message.get("id") or row.get("uuid") or "msg")
         first = _first_block_index(row)
         emits: list[Emit] = []
-        has_tool = False
         for position, block in enumerate(message.get("content") or []):
             if not isinstance(block, dict):
                 continue
@@ -786,31 +801,33 @@ class TranscriptTailer:
                         Emit("thinking", {"block_id": block_id, "text": text, "done": True})
                     )
             elif block_type == "tool_use":
-                has_tool = True
                 emits.extend(self._tool_use(block))
-        if not has_tool and message.get("stop_reason") != "tool_use":
-            self.awaiting_reply = False
-        elif not self.awaiting_reply:
-            # A turn the rows never showed starting is under way all the same.
-            self._begin_turn(self.turn_trigger)
         return emits
 
-    def _limit_row(self, row: dict[str, Any]) -> list[Emit] | None:
-        """The 429 row the CLI writes when the vendor's usage window is used up.
+    def _failed_request(self, row: dict[str, Any]) -> list[Emit]:
+        """The row the CLI makes up where a request to the API failed.
 
-        Amendment A35: this is not the agent speaking, so its sentence goes out
-        as an `error` rather than as `assistant_text`, and the turn it ends is
-        an `error` stop carrying the window and its reset.
+        This is not the agent speaking, so its sentence goes out once, as an
+        `error`, as in a session the device drives, and the turn ends as one.
+        Where the vendor's usage window is used up, the end carries the window
+        and its reset as well (amendment A35).
+
+        A response that broke off after a call it had made does not end the
+        turn: the CLI runs the call and asks again. So a turn with a call still
+        open goes on, unless the row says that the response had made none. Then
+        the CLI may have taken the open one back, and its result never comes.
         """
+        if row.get("isSidechain"):
+            # A subagent's stays among what the subagent said: this turn is not its own.
+            return self._blocks(row)
         limit = claude_row_limit(row)
-        if limit is None:
-            return None
-        self.awaiting_reply = False
-        self.stop_reason = "error"
-        self.limit = limit
+        if limit is not None or not self.open_calls or row.get("failedResponseHadNoToolCall"):
+            self.awaiting_reply = False
+            self.stop_reason = "error"
+            self.limit = limit
         message = row.get("message") or {}
         said = _text_of(message.get("content")).strip()
-        return [Emit("error", {"message": said})] if said else []
+        return [Emit("error", {"message": said[:MAX_ERROR_CHARS]})] if said else []
 
     def _tool_use(self, block: dict[str, Any]) -> list[Emit]:
         name = str(block.get("name") or "Tool")
@@ -819,6 +836,7 @@ class TranscriptTailer:
         block_id = str(block.get("id") or "")
         if not block_id:
             return []
+        self.open_calls.add(block_id)
         started_at = now_ms()
         self.tools[block_id] = {"tool": name, "input": tool_input, "started_at": started_at}
         if name == "TodoWrite":
@@ -843,6 +861,7 @@ class TranscriptTailer:
         block_id = str(block.get("tool_use_id") or "")
         if not block_id:
             return []
+        self.open_calls.discard(block_id)
         record = self.tools.get(block_id, {})
         name = str(record.get("tool") or "Tool")
         if name == "TodoWrite":
@@ -884,6 +903,14 @@ def _handed_over(attachment: dict[str, Any]) -> list[str]:
         if isinstance(text, str)
         for found in _CHANNEL_TAG_ID.finditer(text)
     ]
+
+
+def _has_call(message: dict[str, Any]) -> bool:
+    """Whether an assistant row holds a tool call."""
+    return any(
+        isinstance(block, dict) and block.get("type") == "tool_use"
+        for block in message.get("content") or []
+    )
 
 
 def _first_block_index(row: dict[str, Any]) -> int:

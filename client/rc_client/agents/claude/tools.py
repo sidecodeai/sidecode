@@ -6,6 +6,7 @@ import os
 from typing import Any
 
 from ...attachments import is_session_file
+from ..paths import within
 
 _KIND_BY_TOOL = {
     "Bash": "shell",
@@ -27,18 +28,16 @@ _KIND_BY_TOOL = {
 }
 
 
+# What Claude Code tells a channel of a `Bash` call the model gave no `description`.
+_NOT_DESCRIBED = "Run shell command"
+
+
 def tool_kind(tool: str) -> str:
     if tool in _KIND_BY_TOOL:
         return _KIND_BY_TOOL[tool]
     if tool.startswith("mcp__"):
         return "mcp"
     return "other"
-
-
-def _relative(path: str, cwd: str | None) -> str:
-    if cwd and path.startswith(cwd.rstrip("/") + "/"):
-        return path[len(cwd.rstrip("/")) + 1 :]
-    return path
 
 
 def tool_title(tool: str, tool_input: dict[str, Any], cwd: str | None = None) -> str:
@@ -48,11 +47,11 @@ def tool_title(tool: str, tool_input: dict[str, Any], cwd: str | None = None) ->
         return command.splitlines()[0][:200] if command else tool
     if tool in {"Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "NotebookRead"}:
         path = str(tool_input.get("file_path") or tool_input.get("path") or "")
-        return _relative(path, cwd) or tool
+        return within(path, cwd) or tool
     if tool == "Grep":
         pattern = str(tool_input.get("pattern") or "")
         where = str(tool_input.get("path") or "")
-        return f"{pattern} in {_relative(where, cwd)}" if where else pattern or tool
+        return f"{pattern} in {within(where, cwd)}" if where else pattern or tool
     if tool == "Glob":
         return str(tool_input.get("pattern") or tool)
     if tool == "WebFetch":
@@ -69,6 +68,15 @@ def tool_title(tool: str, tool_input: dict[str, Any], cwd: str | None = None) ->
         if isinstance(value, str) and value.strip():
             return os.path.basename(value) if key.endswith("path") else value.splitlines()[0][:200]
     return tool
+
+
+def described(tool: str, description: Any) -> Any:
+    """What the model wrote a call is for, or None.
+
+    Only a `Bash` call has it. Claude Code describes every other tool in words of its own, which say
+    what the tool does and not why it is used now.
+    """
+    return description if tool == "Bash" and description != _NOT_DESCRIBED else None
 
 
 def reads_session_file(session_id: str, tool: str, tool_input: dict[str, Any]) -> bool:

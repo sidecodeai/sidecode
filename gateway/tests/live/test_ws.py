@@ -205,7 +205,7 @@ def test_a_call_is_relayed_between_the_browser_and_the_service(
         assert server.path == "/v1/live/sessions"
         [start] = server.of("session.start")
         session = start["session"]
-        assert session["model"] == "gpt-live-1"
+        assert session["model"] == "gpt-live-1.2"
         assert session["audio"]["format"] == {"type": "audio/pcm", "rate": 24000}
         assert session["delegation"]["type"] == "responses"
         names = {tool["name"] for tool in session["delegation"]["responses"]["tools"]}

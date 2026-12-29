@@ -42,6 +42,9 @@ FORWARDED_BY_SESSION = frozenset(
         "session.set",
         SESSION_HISTORY,
         "session.block",
+        # A77: a file of the computer, read when the person presses its name. The gateway passes it
+        # on to the one connection that asked, as every reply, and keeps nothing of it.
+        "session.file",
         "session.commands",
         "session.command",
         "session.queue_remove",

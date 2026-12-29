@@ -242,10 +242,12 @@ async def test_a_device_that_refused_is_not_asked_again_while_a_session_is_runni
     await rig.hub.handle_device_hello(rig.device, device_hello(client_build=OLD_BUILD))
     ask = await next_ask(rig.device)
     assert ask is not None
-    await rig.hub.handle_device_frame(rig.device, refused(ask, "1 session is running"))
+    # The session is known before the refusal: after it, a slow machine would let `update_retry`
+    # pass and be asked again while no session runs yet.
     await rig.hub.handle_device_frame(
         rig.device, {"type": "session.updated", "session": running_session(rig.device_id)}
     )
+    await rig.hub.handle_device_frame(rig.device, refused(ask, "1 session is running"))
 
     assert await next_ask(rig.device, timeout=SETTLE_SECONDS) is None
 
@@ -353,10 +355,9 @@ async def test_a_device_that_never_comes_back_remembers_the_build_it_failed_on(
     assert ask is not None
     await rig.hub.handle_device_frame(rig.device, accepted(ask))
 
-    await asyncio.sleep(0.2)
+    assert await wait_for_state(rig, UPDATE_FAILED) == UPDATE_FAILED
     record = await rig.devices.get(rig.device_id)
     assert record is not None
-    assert record.update_state == UPDATE_FAILED
     assert record.update_message == UPDATE_TIMEOUT_MESSAGE
     assert record.update_failed_build == SERVED_BUILD
     await rig.hub.stop()

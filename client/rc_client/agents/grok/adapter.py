@@ -445,6 +445,9 @@ class GrokRunner:
         if emit.kind == "todos":
             await self.channel.publish_todos(list(emit.fields.get("items") or []))
             return
+        if emit.kind == "subagents":
+            await self.channel.publish_subagents(emit.fields.get("subagents"))
+            return
         await self.channel.emit(emit.kind, **emit.fields)
 
     async def _finish_turn(self, completion: dict[str, Any], prompt_id: str | None = None) -> None:

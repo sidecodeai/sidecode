@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from rc_gateway.live.digest import CONTEXT_MAX_CHARS
+from rc_gateway.live.errors import LiveError
 from rc_gateway.live.gate import READBACK_SECONDS
 from rc_gateway.live.tools import sent_draft
 
@@ -221,6 +222,20 @@ async def test_a_new_draft_replaces_the_old_and_cancel_drops_it(tmp_path: Path) 
     second = await rig.call("prepare_message", session=MINE, text="two")
     assert (await rig.call("confirm_send", draft_id=first["draft_id"]))["error"] == "no_such_draft"
     assert rig.drafts.cancel(second["draft_id"]) is True
+    assert rig.drafts.pending() is None
+
+
+async def test_a_draft_replaced_on_its_way_out_does_not_come_back(tmp_path: Path) -> None:
+    rig = await live_rig(tmp_path)
+    await _two_sessions(rig)
+    first = await rig.call("prepare_message", session=MINE, text="one")
+    sending = asyncio.create_task(rig.tools.send_draft(first["draft_id"], spoken=False))
+    await rig.send_reached_device()
+    second = await rig.call("prepare_message", session=MINE, text="two")
+    assert rig.drafts.cancel(second["draft_id"]) is True
+    await rig.refuse_device()
+    with pytest.raises(LiveError, match="device_busy"):
+        await sending
     assert rig.drafts.pending() is None
 
 

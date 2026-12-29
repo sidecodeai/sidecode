@@ -132,6 +132,7 @@ class RolloutTailer:
 
     def __post_init__(self) -> None:
         self.tail = FileTail(path=self.path)
+        self.translator.cwd = self.cwd
 
     @property
     def offset(self) -> int:

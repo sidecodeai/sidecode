@@ -1,0 +1,14 @@
+{
+  "type": "reply",
+  "id": "0a4c1e7b-6a0e-4f5c-b0d3-7c2f9e8d1a36",
+  "ok": true,
+  "result": {
+    "path": "/Users/me/dev/gateway/shots/login.png",
+    "size": 786432,
+    "modified": 1788944428000,
+    "kind": "image",
+    "mime": "image/png",
+    "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "next": 524288
+  }
+}

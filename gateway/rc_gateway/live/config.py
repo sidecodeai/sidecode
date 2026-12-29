@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from ..accounts import normalize_username
 
 DEFAULT_BASE_URL = "https://api.openai.com"
-DEFAULT_MODEL = "gpt-live-1"
+DEFAULT_MODEL = "gpt-live-1.2"
 DEFAULT_BACKEND_MODEL = "gpt-6-luna"
 DEFAULT_MAX_CONCURRENT_CALLS = 2
 DEFAULT_COOLDOWN_SECONDS = 10.0

@@ -13,6 +13,8 @@ from .errors import RcError
 from .helper_process import run_helper
 
 GIT_TIMEOUT = 8.0
+#: A person waits for this one, and a repository can be of any size.
+FIND_TIMEOUT = 3.0
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
 
@@ -58,6 +60,28 @@ async def _git(cwd: str, *args: str, timeout: float = GIT_TIMEOUT) -> tuple[int,
     except TimeoutError:
         return 124, "", "git timed out"
     return done.code, done.out.decode("utf-8", "replace"), done.err.decode("utf-8", "replace")
+
+
+async def files_ending_in(cwd: str, tail: str) -> list[Path]:
+    """The files of the repository `cwd` is in whose path ends in `tail`, ignored ones left out."""
+    if not Path(cwd).is_dir():
+        return []
+    literal = re.sub(r"([\\*?\[\]])", r"\\\1", tail)
+    code, out, _ = await _git(
+        cwd,
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        f":(top,glob)**/{literal}",
+        timeout=FIND_TIMEOUT,
+    )
+    if code != 0:
+        return []
+    # Relative to `cwd`; a file with a conflict is listed once for each side.
+    return [Path(cwd) / name for name in dict.fromkeys(out.split("\0")) if name]
 
 
 async def git_info(path: str) -> dict[str, Any]:

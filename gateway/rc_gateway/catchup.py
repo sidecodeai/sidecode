@@ -15,6 +15,7 @@ account has.
 from __future__ import annotations
 
 import asyncio
+import bisect
 import functools
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
@@ -221,6 +222,8 @@ class CatchUp:
     known: int
     #: The sockets that were waiting in the gap when it was planned.
     behind: tuple[AppConnection, ...]
+    #: The session as the hello has it, at `tip`.
+    summary: Frame
 
 
 @dataclass
@@ -273,6 +276,12 @@ class CatchUpHost:
     owner_of: Callable[[str], Awaitable[str | None]]
     #: The account that owns a device, from memory.
     device_account: Callable[[str], str]
+    #: Told of a session whose missing events will not come, and up to which `seq` they are
+    #: missing, before any newer one is published.
+    missed: Callable[[str, int], None]
+    #: Told a session's summary in the hello once everything fetched up to it is published, and
+    #: before any newer event is.
+    caught_up: Callable[[Frame], None]
     #: How long one request waits for its device.
     timeout: Callable[[], float]
     #: How long a fetch may take in all, the wait for its turn included.
@@ -355,12 +364,12 @@ class CatchUps:
         owner = host.device_account(connection.device_id)
         waiting = self._waiting(owner)
         plan = []
-        for session_id, tip in _session_tips(summaries).items():
+        for session_id, (tip, summary) in _sessions(summaries).items():
             # Only the device that owns a session may have events published into it.
             if session_id in self._holds or host.session_owner(session_id) != connection.device_id:
                 continue
             item = self._plan_one(
-                session_id, owner, tip, known.get(session_id, tip), waiting.get(session_id, [])
+                summary, owner, tip, known.get(session_id, tip), waiting.get(session_id, [])
             )
             if item is not None:
                 plan.append(item)
@@ -368,12 +377,13 @@ class CatchUps:
 
     def _plan_one(
         self,
-        session_id: str,
+        summary: Frame,
         owner: str,
         tip: int,
         known: int,
         waiting: list[tuple[AppConnection, int]],
     ) -> CatchUp | None:
+        session_id = text_field(summary, "session_id")
         behind = [(app, cursor) for app, cursor in waiting if cursor < tip]
         buffer = self._host.buffers.get(session_id)
         cursors = [cursor for _, cursor in behind]
@@ -388,6 +398,7 @@ class CatchUps:
             tip=tip,
             known=known,
             behind=tuple(app for app, _ in behind),
+            summary=summary,
         )
 
     def _waiting(self, owner: str) -> dict[str, list[tuple[AppConnection, int]]]:
@@ -504,11 +515,14 @@ class CatchUps:
         for app in behind:
             app.mark_stale(item.session_id)
         reserved, over = _reserve(behind, item.session_id, batch)
+        newer = bisect.bisect_right(batch, item.tip, key=lambda entry: _seq(entry[0]))
         done = 0
         try:
             for event, frame, fetched in batch:
                 if not self._intact(item, hold):
                     return False
+                if done == newer:
+                    host.caught_up(item.summary)
                 await host.publish(
                     connection,
                     item.session_id,
@@ -525,6 +539,8 @@ class CatchUps:
                 self._cut_short(item, hold, held, batch, done)
         if not self._intact(item, hold):
             return False
+        if done == newer:
+            host.caught_up(item.summary)
         # The device has nothing more of the kinds history carries, so those that waited at an
         # older cursor are as current as the device's own count says, and owe no resync.
         for app in behind:
@@ -559,6 +575,7 @@ class CatchUps:
         """
         if self._holds.get(item.session_id) is not hold:
             return
+        self._host.missed(item.session_id, item.tip)
         for app in self._behind(item):
             app.mark_stale(item.session_id)
         buffer = self._host.buffers.get(item.session_id)
@@ -580,6 +597,7 @@ class CatchUps:
         another mark covers, and an event stored in the buffer before its fan-out was cut would be
         refused as a duplicate when it is published again.
         """
+        self._host.missed(item.session_id, item.tip)
         for app, _ in self._waiting(item.owner).get(item.session_id, []):
             app.mark_stale(item.session_id)
         self._host.buffers.pop(item.session_id, None)
@@ -714,12 +732,12 @@ def _merged(session_id: str, fetched: list[Frame], held: list[tuple[Frame, Frame
     return [merged[seq] for seq in sorted(merged)]
 
 
-def _session_tips(summaries: list[Frame]) -> dict[str, int]:
-    """Where each session of a hello says it has got to, by session id."""
-    tips: dict[str, int] = {}
+def _sessions(summaries: list[Frame]) -> dict[str, tuple[int, Frame]]:
+    """Where each session of a hello says it has got to, with its summary, by session id."""
+    sessions: dict[str, tuple[int, Frame]] = {}
     for summary in summaries:
         session_id = text_field(summary, "session_id")
         tip = int_field(summary, "last_seq")
         if session_id and tip is not None:
-            tips[session_id] = tip
-    return tips
+            sessions[session_id] = (tip, summary)
+    return sessions

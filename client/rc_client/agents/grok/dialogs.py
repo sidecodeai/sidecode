@@ -23,10 +23,12 @@ from typing import Any
 
 from ...attachments import is_session_file
 from ...errors import RcError
+from ...events import approval_reason
 from ...logging_setup import logger
 from ...sessions.channel import SessionChannel
 from .acp import INTERACTIONS, PERMISSION_REQUEST, QUESTION_REQUEST
 from .questions import DECLINED, Asked, accepted, answered_elsewhere, asked, ended
+from .translate import PATH_KEYS, described, tool_descriptor, tool_kind
 
 log = logger("rc_client.grok.dialogs")
 
@@ -40,10 +42,9 @@ ALWAYS_APPROVE = "enable-always-approve"
 ELSEWHERE = "elsewhere"
 # The one option an attachment read is answered with: this call, nothing more.
 ALLOW_ONCE = "allow-once"
-# What Grok's own `read_file` may carry in `rawInput`: where the file is, how
-# much of it to read, and the variant it names itself by. A key outside these
-# is something this device does not understand, and is asked about.
-READ_PATH_KEYS = ("target_file", "file_path", "path")
+# What Grok's own `read_file` may carry in `rawInput` besides where the file is:
+# how much of it to read, and the variant it names itself by. A key outside
+# these is something this device does not understand, and is asked about.
 READ_OTHER_KEYS = ("variant", "pages", "format", "offset", "limit")
 CANCELLED: dict[str, Any] = {"outcome": {"outcome": "cancelled"}}
 # How a wait ended when nobody here answered.
@@ -274,12 +275,16 @@ class DialogDesk:
         future = self._expect(self._approvals, request_id)
         if tool_call_id:
             self._tool_calls[tool_call_id] = request_id
+        title = _permission_title(call)
         base: dict[str, Any] = {
             "block_id": f"approval:{request_id}",
             "request_id": request_id,
-            "tool": str(call.get("title") or call.get("kind") or "Tool"),
-            "tool_kind": "other",
-            "title": _permission_title(call),
+            "tool": str(
+                tool_descriptor(call).get("name") or call.get("title") or call.get("kind") or "Tool"
+            ),
+            "tool_kind": tool_kind(call),
+            "title": title,
+            **approval_reason(described(call), title),
             "options": options,
         }
         raw_input = call.get("rawInput")
@@ -332,11 +337,11 @@ class DialogDesk:
         named = _tool_input(call)
         if not _is_read_file(call) or not isinstance(raw, dict) or named is None:
             return False
-        known = {*READ_PATH_KEYS, *READ_OTHER_KEYS}
+        known = {*PATH_KEYS, *READ_OTHER_KEYS}
         if not set(raw) <= known or not set(named) <= known:
             return False
         locations = call.get("locations") or []
-        paths = [given[key] for given in (raw, named) for key in READ_PATH_KEYS if key in given]
+        paths = [given[key] for given in (raw, named) for key in PATH_KEYS if key in given]
         paths += [place.get("path") if isinstance(place, dict) else None for place in locations]
         session_id = self._channel.session.session_id
         return bool(paths) and all(is_session_file(session_id, path) for path in paths)
@@ -460,7 +465,7 @@ def _allow_once(options: Any) -> str | None:
 def _permission_title(call: dict[str, Any]) -> str:
     raw = call.get("rawInput")
     if isinstance(raw, dict):
-        for key in ("command", "file_path", "path", "query"):
+        for key in ("command", *PATH_KEYS, "query"):
             value = raw.get(key)
             if isinstance(value, str) and value.strip():
                 return value.strip().splitlines()[0][:200]

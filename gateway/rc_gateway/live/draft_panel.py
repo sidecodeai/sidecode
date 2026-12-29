@@ -4,7 +4,7 @@ The panel shows the one draft the assistant is waiting for a yes on, and its Sen
 answer here. The card is kept in step with the draft box, except while a send is under way: the
 computer has the message until it replies, so what ends the send (a press of Send, or a spoken yes)
 says what became of it with ``draft.result`` before the panel learns that the card is gone, and a
-send that fails leaves the card where it was.
+send that fails leaves the card where it was, unless the draft was cancelled meanwhile.
 """
 
 from __future__ import annotations
@@ -61,11 +61,13 @@ class DraftPanel:
     async def cancel(self, draft_id: str) -> None:
         """The panel's Cancel button."""
         if self._drafts.cancel(draft_id):
-            self._gate.forget()
-            await self._tell_model(
-                "The developer cancelled the pending draft with the Cancel button."
-            )
+            await self._cancelled()
         await self.publish()
+
+    async def _cancelled(self) -> None:
+        """The draft is gone unsent: nothing is confirmed any more, and the model must not ask."""
+        self._gate.forget()
+        await self._tell_model("The developer cancelled the pending draft with the Cancel button.")
 
     def begin_send(self) -> None:
         """A send is under way: the card stays until what ends it has been said."""
@@ -84,6 +86,8 @@ class DraftPanel:
         """Show the card as the draft box holds it now, when that is not what the panel was told."""
         if self._sends:
             return
+        if self._drafts.take_dropped():
+            await self._cancelled()
         draft = self._drafts.pending()
         identifier = draft.draft_id if draft is not None else None
         if identifier == self._published:

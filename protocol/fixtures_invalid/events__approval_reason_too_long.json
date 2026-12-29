@@ -1,0 +1,33 @@
+{
+  "seq": 19,
+  "ts": 1788944410400,
+  "kind": "approval",
+  "block_id": "3db744e1-a6c3-4f21-bc51-a8ca32c6cd9a",
+  "request_id": "0f99737c-e8c1-4242-ac23-42f50fe1654e",
+  "tool": "Bash",
+  "tool_kind": "shell",
+  "title": "uv sync --frozen",
+  "reason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "input": {
+    "command": "uv sync --frozen",
+    "description": "Install the locked dependencies before running the test suite."
+  },
+  "options": [
+    {
+      "id": "allow",
+      "label": "Allow",
+      "style": "primary"
+    },
+    {
+      "id": "allow_session",
+      "label": "Allow for this session",
+      "style": "secondary"
+    },
+    {
+      "id": "deny",
+      "label": "Deny",
+      "style": "danger"
+    }
+  ],
+  "status": "pending"
+}

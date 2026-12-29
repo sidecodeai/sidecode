@@ -437,18 +437,20 @@ def test_an_announced_agent_list_is_bounded_on_the_socket_too(
     assert all(item["agent"].startswith("agent-") for item in listed[0]["agents"])
 
 
+@pytest.mark.timeout(20)
 def test_a_binary_frame_does_not_drop_the_socket(client: TestClient, auth: dict[str, str]) -> None:
     """GW-12: `receive_text` raised `KeyError` on one, costing the peer its link silently."""
     enrolled = enroll_device(client, auth)
     with client.websocket_connect("/ws/device", headers=_device_headers(enrolled)) as device:
         device.send_json(device_hello())
         device.receive_json()
-        device.send_bytes(b"\x00\x01\x02")
-        summary = session_summary(SESSION_ID, enrolled["device_id"])
-        device.send_json({"type": "session.updated", "session": summary})
         with client.websocket_connect("/ws/app", headers=auth) as app:
-            hello = drain_until(app, "hello")
-    assert [item["session_id"] for item in hello["sessions"]] == [SESSION_ID]
+            drain_until(app, "hello")
+            device.send_bytes(b"\x00\x01\x02")
+            summary = session_summary(SESSION_ID, enrolled["device_id"])
+            device.send_json({"type": "session.updated", "session": summary})
+            pushed = drain_until(app, "session.updated")
+    assert pushed["session"]["session_id"] == SESSION_ID
 
 
 def test_a_run_of_binary_frames_closes_with_a_protocol_error(

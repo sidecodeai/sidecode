@@ -1,0 +1,34 @@
+{
+  "seq": 41,
+  "ts": 1788944655200,
+  "kind": "approval",
+  "block_id": "c41f0b7e-52d3-4a8e-9f16-7e0a3d95b268",
+  "request_id": "5b9e2d14-08c7-4f6b-8a31-e4c7f2160d9a",
+  "tool": "Bash",
+  "tool_kind": "shell",
+  "title": "cat > docs/moving-to-the-new-tables.md <<'EOF'",
+  "reason": "Write the migration guide",
+  "input": {
+    "command": "cat > docs/moving-to-the-new-tables.md <<'EOF'\n# Moving to the new tables\n\nStop the workers before anything else: a job that is still running\nwrites to the old tables.\n\n1. Take a copy of the database.\n2. Run the migration on the copy and compare the row counts.\n\n…[truncated]",
+    "description": "Write the migration guide"
+  },
+  "input_truncated": true,
+  "options": [
+    {
+      "id": "allow",
+      "label": "Allow",
+      "style": "primary"
+    },
+    {
+      "id": "allow_session",
+      "label": "Allow for this session",
+      "style": "secondary"
+    },
+    {
+      "id": "deny",
+      "label": "Deny",
+      "style": "danger"
+    }
+  ],
+  "status": "pending"
+}

@@ -16,6 +16,7 @@ from typing import Any
 from ...attachments import split_prompt, without_paths
 from ...models import now_ms
 from ..base import Emit
+from .roster import FINISHED, PROGRESS, SPAWNED, GrokRoster
 
 Handler = Callable[[dict[str, Any], dict[str, Any]], list[Emit]]
 
@@ -29,6 +30,8 @@ UPDATE_METHODS = frozenset({"session/update", "_x.ai/session/update", "_x.ai/ses
 MAX_OUTPUT_CHARS = 200_000
 USD_PER_TICK = 1e-10
 
+# How Grok's tools name the file they are for, in `rawInput`.
+PATH_KEYS = ("target_file", "file_path", "path")
 _TOOL_KIND_BY_ACP = {
     "execute": "shell",
     "read": "read",
@@ -82,6 +85,37 @@ def session_update(method: str, params: dict[str, Any]) -> tuple[str, dict[str, 
         return None
     kind = str(update.get("sessionUpdate") or "")
     return (kind, update) if kind else None
+
+
+def tool_descriptor(call: dict[str, Any]) -> dict[str, Any]:
+    """Grok names the real tool under `_meta["x.ai/tool"]`; ACP has no field for it."""
+    meta = call.get("_meta")
+    descriptor = meta.get("x.ai/tool") if isinstance(meta, dict) else None
+    return descriptor if isinstance(descriptor, dict) else {}
+
+
+def tool_kind(call: dict[str, Any]) -> str:
+    """What a call does (5.5), read alike off an update and off a request for permission."""
+    descriptor = tool_descriptor(call)
+    # A call without the descriptor is titled with its tool's bare name, or names an ACP kind.
+    name = str(descriptor.get("name") or call.get("title") or "")
+    if name in _TOOL_KIND_BY_NAME:
+        return _TOOL_KIND_BY_NAME[name]
+    namespace = str(descriptor.get("namespace") or "")
+    if namespace and namespace != "grok_build":
+        return "mcp"
+    acp_kind = str(call.get("kind") or descriptor.get("kind") or "").lower()
+    return _TOOL_KIND_BY_ACP.get(acp_kind, "other")
+
+
+def described(call: dict[str, Any]) -> Any:
+    """What the model wrote a call is for, or None.
+
+    Only a call of Grok's own tools says it so. An MCP tool's `description` is an argument like any
+    other: the text of an issue to open, for one.
+    """
+    raw = call.get("rawInput")
+    return raw.get("description") if isinstance(raw, dict) and tool_kind(call) != "mcp" else None
 
 
 def text_of(content: Any) -> str:
@@ -151,6 +185,7 @@ class GrokTranslator:
         self._open: dict[str, _Stream] = {}
         self._tools: dict[str, _Tool] = {}
         self._prompt_id = ""
+        self._roster = GrokRoster()
         self._handlers: dict[str, Handler] = {
             "agent_message_chunk": self._on_agent_message_chunk,
             "agent_thought_chunk": self._on_agent_thought_chunk,
@@ -163,6 +198,7 @@ class GrokTranslator:
             "current_mode_update": self._on_current_mode_update,
             "config_option_update": self._on_config_option_update,
             "error": self._on_error,
+            **{kind: self._subagents_update(kind) for kind in (SPAWNED, PROGRESS, FINISHED)},
         }
 
     # ------------------------------------------------------------- entry point
@@ -244,12 +280,11 @@ class GrokTranslator:
         call_id = str(update.get("toolCallId") or "")
         if not call_id:
             return []
-        descriptor = self._descriptor(update)
-        name = str(descriptor.get("name") or update.get("title") or "tool")
+        name = str(tool_descriptor(update).get("name") or update.get("title") or "tool")
         tool = _Tool(
             block_id=call_id,
             tool=name,
-            tool_kind=self._tool_kind(update, descriptor),
+            tool_kind=tool_kind(update),
             title=self._title(update, name),
             started_at=int(meta.get("agentTimestampMs") or now_ms()),
         )
@@ -264,12 +299,11 @@ class GrokTranslator:
         tool = self._tools.get(call_id)
         if tool is None:
             # A status update for a call started before this mirror attached.
-            descriptor = self._descriptor(update)
-            name = str(descriptor.get("name") or update.get("title") or "tool")
+            name = str(tool_descriptor(update).get("name") or update.get("title") or "tool")
             tool = _Tool(
                 block_id=call_id,
                 tool=name,
-                tool_kind=self._tool_kind(update, descriptor),
+                tool_kind=tool_kind(update),
                 title=self._title(update, name),
                 started_at=int(meta.get("agentTimestampMs") or now_ms()),
             )
@@ -281,28 +315,10 @@ class GrokTranslator:
             self._tools.pop(call_id, None)
         return [emit]
 
-    @staticmethod
-    def _descriptor(update: dict[str, Any]) -> dict[str, Any]:
-        """Grok names the real tool under `_meta["x.ai/tool"]`; ACP has no field for it."""
-        meta = update.get("_meta")
-        descriptor = meta.get("x.ai/tool") if isinstance(meta, dict) else None
-        return descriptor if isinstance(descriptor, dict) else {}
-
-    @staticmethod
-    def _tool_kind(update: dict[str, Any], descriptor: dict[str, Any]) -> str:
-        name = str(descriptor.get("name") or "")
-        if name in _TOOL_KIND_BY_NAME:
-            return _TOOL_KIND_BY_NAME[name]
-        namespace = str(descriptor.get("namespace") or "")
-        if namespace and namespace != "grok_build":
-            return "mcp"
-        acp_kind = str(update.get("kind") or descriptor.get("kind") or "").lower()
-        return _TOOL_KIND_BY_ACP.get(acp_kind, "other")
-
     def _title(self, update: dict[str, Any], name: str) -> str:
         raw = update.get("rawInput")
         if isinstance(raw, dict):
-            for key in ("command", "file_path", "path", "pattern", "query", "description"):
+            for key in ("command", *PATH_KEYS, "pattern", "query", "description"):
                 value = raw.get(key)
                 if isinstance(value, str) and value.strip():
                     return _first_line(value)
@@ -409,6 +425,16 @@ class GrokTranslator:
             fields["ended_at"] = finished
             fields["duration_ms"] = max(0, finished - tool.started_at)
         return Emit("tool_call", fields)
+
+    # -------------------------------------------------------------- subagents
+
+    def _subagents_update(self, kind: str) -> Handler:
+        """A subagent began, went on or ended: the session's list of them (A76)."""
+
+        def handle(update: dict[str, Any], meta: dict[str, Any]) -> list[Emit]:
+            return [Emit("subagents", {"subagents": self._roster.update(kind, update)})]
+
+        return handle
 
     # ------------------------------------------------------------------ plans
 

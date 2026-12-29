@@ -13,9 +13,13 @@ from typing import Any
 from ...models import now_ms
 from ...sessions.limits import codex_turn_limit
 from ..base import COMPACTION_NOTICE, Emit
+from ..paths import named, within
+from .changes import change_fields, file_changes
+from .reads import files_read
 
 _SNAKE = re.compile(r"_([a-z0-9])")
 MAX_OUTPUT_CHARS = 200_000
+MAX_ERROR_CHARS = 2000
 
 _TOOL_KIND_BY_ITEM = {
     "commandExecution": "shell",
@@ -93,26 +97,6 @@ def _command_text(command: Any) -> str:
     return str(command or "")
 
 
-def _file_changes(item: dict[str, Any]) -> list[dict[str, Any]]:
-    """Both `changes` shapes: a list of `{path, diff}` or a path-keyed object."""
-    changes = item.get("changes")
-    result: list[dict[str, Any]] = []
-    if isinstance(changes, list):
-        for entry in changes:
-            if isinstance(entry, dict):
-                result.append(
-                    {"path": str(entry.get("path") or ""), "diff": str(entry.get("diff") or "")}
-                )
-    elif isinstance(changes, dict):
-        for path, entry in changes.items():
-            if isinstance(entry, dict):
-                diff = (
-                    entry.get("unifiedDiff") or entry.get("unified_diff") or entry.get("diff") or ""
-                )
-                result.append({"path": str(path), "diff": str(diff)})
-    return result
-
-
 def _plan_items(plan: Any) -> list[dict[str, str]]:
     items: list[dict[str, str]] = []
     for index, step in enumerate((plan or [])[:128]):
@@ -124,6 +108,12 @@ def _plan_items(plan: Any) -> list[dict[str, str]]:
             mapped = "pending"
         items.append({"id": str(index), "text": str(step.get("step") or ""), "status": mapped})
     return items
+
+
+def _reason(holder: dict[str, Any]) -> str:
+    """What Codex says went wrong, in the `error` of a notification or of a turn."""
+    error = holder.get("error")
+    return str(error.get("message") or "")[:MAX_ERROR_CHARS] if isinstance(error, dict) else ""
 
 
 class CodexTranslator:
@@ -144,20 +134,16 @@ class CodexTranslator:
         # reviewer is given arrives as a `userMessage` item. Nobody typed it, so
         # it is not a bubble (A27).
         self._reviewing = False
+        # The failure last told and the turn it was of, which the end of that
+        # turn carries once more.
+        self._told: tuple[str, str] | None = None
         self._started_at: dict[str, int] = {}
         self._items: dict[str, dict[str, Any]] = {}
         self._output: dict[str, str] = {}
 
-    def pending_diff(self, item_id: str) -> dict[str, Any] | None:
-        """The `tool_call.diff` payload for a streamed item, if we have one."""
-        item = self._items.get(item_id)
-        if item is None:
-            return None
-        emit = self._tool_emit(
-            item, item_type(item), item_id, self._started_at.get(item_id, 0), False, None
-        )
-        diff = emit.fields.get("diff")
-        return diff if isinstance(diff, dict) else None
+    def pending_change(self, item_id: str) -> dict[str, Any]:
+        """What a patch that was streamed gives its approval, a `title` and a `diff`, or nothing."""
+        return change_fields(file_changes(self._items.get(item_id) or {}), self.cwd)
 
     # ------------------------------------------------------------ live feed
 
@@ -188,7 +174,7 @@ class CodexTranslator:
         if method == "thread/tokenUsage/updated":
             return self._token_usage(data.get("tokenUsage") or {})
         if method == "error":
-            return [Emit("error", {"message": str(data.get("message") or "codex error")[:2000]})]
+            return self._failure(data)
         return []
 
     def _delta(self, kind: str, data: dict[str, Any]) -> list[Emit]:
@@ -220,6 +206,17 @@ class CodexTranslator:
             )
         ]
 
+    def _failure(self, data: dict[str, Any]) -> list[Emit]:
+        """An `error` notification, unless the server is trying again by itself.
+
+        With `willRetry` nothing has failed: the turn is still running.
+        """
+        if data.get("willRetry"):
+            return []
+        reason = _reason(data) or "codex error"
+        self._told = (str(data.get("turnId") or self.turn_id or ""), reason)
+        return [Emit("error", {"message": reason})]
+
     def _turn_completed(self, turn: dict[str, Any]) -> list[Emit]:
         status = str(turn.get("status") or "completed")
         stop_reason = {
@@ -239,11 +236,10 @@ class CodexTranslator:
         if self.usage:
             fields["usage"] = dict(self.usage)
         self.turn_id = None
-        emits: list[Emit] = []
-        error = turn.get("error")
-        if isinstance(error, dict) and error.get("message"):
-            emits.append(Emit("error", {"message": str(error["message"])[:2000]}))
-        emits.append(Emit("turn_completed", fields))
+        emits = [Emit("turn_completed", fields)]
+        reason = _reason(turn)
+        if reason and (str(turn.get("id") or ""), reason) != self._told:
+            emits.insert(0, Emit("error", {"message": reason}))
         return emits
 
     def _token_usage(self, usage: dict[str, Any]) -> list[Emit]:
@@ -343,6 +339,7 @@ class CodexTranslator:
             "started_at": started_at,
         }
         if kind == "commandExecution":
+            fields.update(self._as_read(item))
             fields["input"] = {
                 "command": _command_text(item.get("command")),
                 "cwd": str(item.get("cwd") or ""),
@@ -356,26 +353,10 @@ class CodexTranslator:
                 if completed and exit_code != 0:
                     fields["status"] = "failed"
         elif kind == "fileChange":
-            changes = _file_changes(item)
-            if changes:
-                first = changes[0]
-                patch = "\n".join(entry["diff"] for entry in changes)
-                fields["diff"] = {
-                    "path": first["path"],
-                    "additions": sum(
-                        1
-                        for line in patch.splitlines()
-                        if line.startswith("+") and not line.startswith("+++")
-                    ),
-                    "deletions": sum(
-                        1
-                        for line in patch.splitlines()
-                        if line.startswith("-") and not line.startswith("---")
-                    ),
-                    "patch": patch,
-                }
-                if len(changes) > 1:
-                    fields["summary"] = f"{len(changes)} files"
+            changes = file_changes(item)
+            fields.update(change_fields(changes, self.cwd))
+            if len(changes) > 1:
+                fields["summary"] = f"{len(changes)} files"
         elif kind == "mcpToolCall":
             fields["input"] = {
                 "server": str(item.get("server") or ""),
@@ -396,6 +377,11 @@ class CodexTranslator:
             )
         return Emit("tool_call", fields)
 
+    def _as_read(self, item: dict[str, Any]) -> dict[str, str]:
+        """What makes a command that only reads files a reading, like that of any other agent."""
+        paths = [within(path, self.cwd) for path in files_read(item)]
+        return {"tool": "Read", "tool_kind": "read", "title": named(paths)} if paths else {}
+
     def _tool_name(self, item: dict[str, Any], kind: str) -> str:
         if kind == "mcpToolCall":
             return f"{item.get('server') or 'mcp'}.{item.get('tool') or 'tool'}"
@@ -410,11 +396,7 @@ class CodexTranslator:
             command = _command_text(item.get("command"))
             return command.splitlines()[0][:200] if command else "shell"
         if kind == "fileChange":
-            changes = _file_changes(item)
-            if not changes:
-                return "apply patch"
-            first = changes[0]["path"]
-            return first if len(changes) == 1 else f"{first} +{len(changes) - 1} more"
+            return "apply patch"
         if kind == "webSearch":
             return str(item.get("query") or "web search")
         if kind == "mcpToolCall":

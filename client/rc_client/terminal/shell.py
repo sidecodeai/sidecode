@@ -322,7 +322,12 @@ class Terminal:
         if self._pid <= 0:
             return
         with contextlib.suppress(OSError):
-            os.killpg(os.getpgid(self._pid), number)
+            group = os.getpgid(self._pid)
+            if group == os.getpgrp():
+                # Just forked, the child is still in the daemon's own group.
+                os.kill(self._pid, number)
+            else:
+                os.killpg(group, number)
 
     async def _reap(self) -> int | None:
         """Collect the child without blocking the loop; SIGKILL if it lingers."""

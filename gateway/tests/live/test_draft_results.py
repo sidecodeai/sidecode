@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from .fakes import FakeClock, until
+import pytest
+
+from .fakes import QUIET, FakeClock, until
 from .harness import (
     Harness,
     confirm,
@@ -152,4 +154,91 @@ async def test_a_button_press_the_computer_refuses_says_so_and_keeps_the_card(
     assert draft_traffic(h) == ["draft", "draft.result"]
     assert h.rig.drafts.pending() is not None
     await card_can_still_be_cleared(h, draft_id)
+    await h.stop()
+
+
+# ---- a cancel while the computer has the message ----
+
+BOTH_WAYS = pytest.mark.parametrize("way", ["voice", "button"])
+
+
+async def draft_out(tmp_path: Path, way: str) -> tuple[Harness, str]:
+    """A draft that is at the computer, sent by a spoken yes or by the button, and not answered."""
+    clock = FakeClock()
+    h, draft_id = await prepared(tmp_path, clock)
+    if way == "voice":
+        await read_back_and_agree(h, clock)
+        h.upstream.push(function_call("confirm_send", {"draft_id": draft_id}, "c2"))
+    else:
+        h.browser.command(type="draft.send", draft_id=draft_id)
+    await h.rig.send_reached_device()
+    return h, draft_id
+
+
+async def cancel_meanwhile(h: Harness, draft_id: str, presses: int = 1) -> None:
+    for _ in range(presses):
+        h.browser.command(type="draft.cancel", draft_id=draft_id)
+    # A frame of the microphone comes after them: once it has gone up, they have been read.
+    heard = len(h.upstream.of("session.input_audio.append"))
+    h.browser.mic(QUIET)
+    await until(lambda: len(h.upstream.of("session.input_audio.append")) == heard + 1)
+
+
+def told_of_a_cancel(h: Harness) -> int:
+    quiet_words = [event["content"] for event in h.upstream.of("session.thinking.append")]
+    return sum("cancelled" in words for words in quiet_words)
+
+
+@BOTH_WAYS
+async def test_a_draft_cancelled_on_its_way_out_does_not_come_back_when_the_send_fails(
+    tmp_path: Path, way: str
+) -> None:
+    h, draft_id = await draft_out(tmp_path, way)
+    await cancel_meanwhile(h, draft_id, presses=2)
+    # What the cancel comes to is not known before the computer has answered.
+    assert draft_traffic(h) == ["draft"]
+    assert told_of_a_cancel(h) == 0
+
+    await h.rig.refuse_device()
+    await until(lambda: len(h.browser.of("draft")) == 2)
+    assert h.browser.of("draft")[1] == {"type": "draft", "draft": None}
+    # A press of Send is told what became of it; a spoken yes that fails tells the panel nothing.
+    results = [(r["ok"], r["error"]) for r in h.browser.of("draft.result")]
+    assert results == ([(False, "send_failed")] if way == "button" else [])
+    assert h.rig.drafts.pending() is None
+    # The yes that was said for it finds nothing any more.
+    assert (await confirm(h, draft_id, "c3"))["error"] == "no_such_draft"
+    assert told_of_a_cancel(h) == 1
+    await h.stop()
+
+
+@BOTH_WAYS
+async def test_a_cancel_is_too_late_for_a_draft_the_computer_takes(
+    tmp_path: Path, way: str
+) -> None:
+    h, draft_id = await draft_out(tmp_path, way)
+    await cancel_meanwhile(h, draft_id)
+    await h.rig.answer_device()
+    await until(lambda: len(h.browser.of("draft")) == 2)
+    assert h.browser.of("draft.result") == [{**SENT, "draft_id": draft_id}]
+    assert draft_traffic(h) == ["draft", "draft.result", "draft"]
+    await h.upstream.settled()
+    assert told_of_a_cancel(h) == 0
+    await h.stop()
+
+
+async def test_a_cancel_of_the_draft_on_its_way_out_leaves_a_newer_one_waiting(
+    tmp_path: Path,
+) -> None:
+    h, draft_id = await draft_out(tmp_path, "button")
+    h.upstream.push(function_call("prepare_message", {"session": "auth", "text": "Again"}, "c2"))
+    await until(lambda: h.rig.drafts.pending() is not None)
+    await cancel_meanwhile(h, draft_id)
+    await h.rig.refuse_device()
+    await until(lambda: len(h.browser.of("draft")) == 2)
+    card = h.browser.of("draft")[1]["draft"]
+    assert (card["text"], card["id"] == draft_id) == ("Again", False)
+    await h.upstream.settled()
+    # "The pending draft" would be the newer one.
+    assert told_of_a_cancel(h) == 0
     await h.stop()

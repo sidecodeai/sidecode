@@ -78,11 +78,12 @@ from ..agents.claude.calls import Call
 from ..agents.claude.plans import PLAN_TOOL, fit_plan, plan_fields, verdict
 from ..agents.claude.questions import QUESTION_TOOL, answers_for_tool, answers_from_tool
 from ..agents.claude.subagents import SUBAGENT_STALE_S
-from ..agents.claude.tools import reads_session_file, tool_kind, tool_title
+from ..agents.claude.tools import described, reads_session_file, tool_kind, tool_title
 from ..agents.questions import normalise_questions
 from ..channel.versions import continues_after_limit
 from ..channel.wire import AGENT_EVENTS, LIMIT_EVENT
 from ..errors import RcError
+from ..events import approval_reason
 from ..logging_setup import logger
 from ..models import now_ms
 from . import titles
@@ -734,12 +735,12 @@ class SharedControl:
         turn (amendment A30). An injection of our own names itself when it goes
         out and is still in flight here, which is what `waiting` protects.
         `end` is how those rows say the turn ended: `completed` unless the
-        person interrupted it (amendment A32) or the vendor's usage limit
-        stopped it (A35), which is a stop that may leave the CLI at its menu
-        (A63); the rows say so on every read until the next turn, and it counts
-        once. A held message is handed over by the hub's drain task, never
-        from here: a settings change being typed holds the session's lock until
-        this reader confirms it (A40).
+        person interrupted it (amendment A32) or a request to the API failed,
+        which at the vendor's usage limit (A35) is a stop that may leave the
+        CLI at its menu (A63); the rows say so on every read until the next
+        turn, and it counts once. A held message is handed over by the hub's
+        drain task, never from here: a settings change being typed holds the
+        session's lock until this reader confirms it (A40).
         """
         state = entry.shared
         if state is None:
@@ -2130,12 +2131,14 @@ class SharedControl:
         status: str,
         decision: dict[str, str] | None = None,
     ) -> None:
+        words = described(approval.tool, approval.input.get("description"))
         fields: dict[str, Any] = {
             "block_id": approval.block_id,
             "request_id": approval.request_id,
             "tool": approval.tool,
             "tool_kind": tool_kind(approval.tool),
             "title": approval.title,
+            **approval_reason(words, approval.title),
             "input": dict(approval.input),
             "options": [dict(option) for option in APPROVAL_OPTIONS],
             "status": status,

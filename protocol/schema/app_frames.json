@@ -20,6 +20,9 @@
           "$ref": "#/$defs/SessionUpdated"
         },
         {
+          "$ref": "#/$defs/SessionActivity"
+        },
+        {
           "$ref": "#/$defs/SessionRemoved"
         },
         {
@@ -78,6 +81,9 @@
         },
         {
           "$ref": "#/$defs/SessionBlock"
+        },
+        {
+          "$ref": "#/$defs/SessionFile"
         },
         {
           "$ref": "#/$defs/SessionCommands"
@@ -170,6 +176,9 @@
         },
         {
           "$ref": "#/$defs/SessionBlock"
+        },
+        {
+          "$ref": "#/$defs/SessionFile"
         },
         {
           "$ref": "#/$defs/SessionCommands"
@@ -415,6 +424,37 @@
       "required": [
         "type",
         "session"
+      ]
+    },
+    "SessionActivity": {
+      "description": "Gateway -> app. Only the session's `activity` changed (A73).",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "session.activity"
+        },
+        "device_id": {
+          "$ref": "objects.json#/$defs/Uuid"
+        },
+        "session_id": {
+          "$ref": "objects.json#/$defs/Id"
+        },
+        "activity": {
+          "anyOf": [
+            {
+              "$ref": "objects.json#/$defs/SessionActivity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "device_id",
+        "session_id",
+        "activity"
       ]
     },
     "SessionRemoved": {
@@ -922,6 +962,44 @@
         "block_id"
       ]
     },
+    "SessionFile": {
+      "description": "One piece of a file on the session's computer, for a preview (6.3, A77).",
+      "allOf": [
+        {
+          "$ref": "#/$defs/RequestBase"
+        }
+      ],
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "session.file"
+        },
+        "session_id": {
+          "$ref": "objects.json#/$defs/Id"
+        },
+        "path": {
+          "description": "As the agent wrote it, without a line number: full, from `~`, or relative to the session's cwd.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "offset": {
+          "description": "Where in the file to read on; 0 when it is left out.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "modified": {
+          "description": "The `modified` of the first piece; a file written since is a `conflict`.",
+          "$ref": "objects.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "session_id",
+        "path"
+      ]
+    },
     "SessionCommands": {
       "allOf": [
         {
@@ -1242,6 +1320,98 @@
         "event"
       ]
     },
+    "ResultSessionFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The full path the file was found at.",
+          "type": "string",
+          "minLength": 1
+        },
+        "size": {
+          "description": "Of the whole file, in bytes.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "modified": {
+          "$ref": "objects.json#/$defs/Timestamp"
+        },
+        "kind": {
+          "description": "Told by how the file begins. `other` cannot be shown and has no `data`.",
+          "enum": [
+            "image",
+            "text",
+            "other"
+          ]
+        },
+        "mime": {
+          "description": "Of an image.",
+          "enum": [
+            "image/png",
+            "image/jpeg",
+            "image/gif",
+            "image/webp"
+          ]
+        },
+        "data": {
+          "description": "Base64 of at most 512 KiB of the file, from `offset` on.",
+          "type": "string",
+          "maxLength": 699052
+        },
+        "next": {
+          "description": "The `offset` of the next piece, or null after the last one.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        }
+      },
+      "required": [
+        "path",
+        "size",
+        "modified",
+        "kind"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "other"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "data"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "data",
+              "next"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "image"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "mime"
+            ]
+          }
+        }
+      ]
+    },
     "ResultDeviceDirs": {
       "type": "object",
       "properties": {
@@ -1407,6 +1577,19 @@
       "properties": {
         "result": {
           "$ref": "#/$defs/ResultSessionBlock"
+        }
+      }
+    },
+    "ReplySessionFile": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ReplyOk"
+        }
+      ],
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/$defs/ResultSessionFile"
         }
       }
     },

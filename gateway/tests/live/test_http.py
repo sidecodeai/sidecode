@@ -44,7 +44,7 @@ def test_the_feature_is_off_unless_enabled_and_given_a_key() -> None:
 def test_the_defaults() -> None:
     config = load_live_config(BASE)
     assert config is not None
-    assert config.model == "gpt-live-1"
+    assert config.model == "gpt-live-1.2"
     assert (config.idle_seconds, config.max_call_seconds) == (90.0, 1200.0)
     assert config.allowed_users == frozenset()
     assert (config.max_concurrent_calls, config.cooldown_seconds) == (2, 10.0)

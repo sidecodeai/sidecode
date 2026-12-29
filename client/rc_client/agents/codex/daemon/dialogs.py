@@ -14,9 +14,10 @@ from collections.abc import Callable
 from typing import Any
 
 from ....errors import RcError
+from ....events import approval_reason, fits_input
 from ....logging_setup import logger
 from ....sessions.channel import SessionChannel
-from ..prompts import answers_payload, question_blocks
+from ..prompts import answers_payload, question_blocks, shown_answers
 from . import approvals
 from .rpc import NoReply
 
@@ -28,7 +29,7 @@ QUESTION_METHOD = "item/tool/requestUserInput"
 # approval of an MCP tool call. Only a terminal can answer one today.
 ELICITATION_METHOD = "mcpServer/elicitation/request"
 
-DiffLookup = Callable[[str], dict[str, Any] | None]
+ChangeLookup = Callable[[str], dict[str, Any]]
 BusyCheck = Callable[[], bool]
 
 
@@ -46,6 +47,18 @@ def elicitation_decline() -> dict[str, Any]:
     return {"action": "decline", "content": None, "_meta": None}
 
 
+def _asked_to_run(params: dict[str, Any], cwd: str) -> dict[str, Any]:
+    """The `input` of a command approval.
+
+    `command_actions` is the command over again, taken apart. Where there is no room for both it
+    goes, so that a person sees all of a command they could be shown whole, and one that is too
+    long by itself is cut for its own length alone.
+    """
+    asked = {"command": str(params.get("command") or ""), "cwd": str(params.get("cwd") or cwd)}
+    both = {**asked, "command_actions": list(params.get("commandActions") or [])}
+    return both if fits_input(both) else asked
+
+
 def approval_block(method: str, params: dict[str, Any], cwd: str) -> dict[str, Any]:
     """The tool identity, title and `input` an approval card carries (A11 5.7)."""
     if method == approvals.COMMAND_METHOD:
@@ -54,11 +67,7 @@ def approval_block(method: str, params: dict[str, Any], cwd: str) -> dict[str, A
             "tool": "shell",
             "tool_kind": "shell",
             "title": (command.splitlines()[0][:200] if command else "run a command"),
-            "input": {
-                "command": command,
-                "cwd": str(params.get("cwd") or cwd),
-                "command_actions": list(params.get("commandActions") or []),
-            },
+            "input": _asked_to_run(params, cwd),
         }
     if method == approvals.FILE_CHANGE_METHOD:
         return {
@@ -100,12 +109,12 @@ class DialogDesk:
         *,
         cwd: str,
         busy: BusyCheck,
-        pending_diff: DiffLookup,
+        pending_change: ChangeLookup,
     ) -> None:
         self._channel = channel
         self._cwd = cwd
         self._busy = busy
-        self._pending_diff = pending_diff
+        self._pending_change = pending_change
         self._waiting: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._daemon_ids: dict[str, Any] = {}
         self._offers: dict[str, approvals.ApprovalOptions] = {}
@@ -205,12 +214,9 @@ class DialogDesk:
             "options": options.wire(),
         }
         self._offers[request_id] = options
-        item_id = str(params.get("itemId") or "")
-        if method == approvals.FILE_CHANGE_METHOD and item_id:
-            diff = self._pending_diff(item_id)
-            if diff:
-                base["diff"] = diff
-                base["title"] = str(diff.get("path") or base["title"])
+        if method == approvals.FILE_CHANGE_METHOD:
+            base.update(self._pending_change(str(params.get("itemId") or "")))
+        base.update(approval_reason(params.get("reason"), base["title"]))
         await self._channel.emit("approval", status="pending", **base)
         await self._channel.set_state("needs_approval")
         outcome = await self._wait(request_id, daemon_id)
@@ -259,7 +265,7 @@ class DialogDesk:
         await self._channel.emit(
             "question",
             status="resolved" if reply else "expired",
-            **({"answers": answers} if reply else {}),
+            **({"answers": shown_answers(questions, answers)} if reply else {}),
             **base,
         )
         await self._settle()

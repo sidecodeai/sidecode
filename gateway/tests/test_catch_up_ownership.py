@@ -142,7 +142,13 @@ async def test_a_fetch_is_published_after_its_sessions_owner_left_the_cache(tmp_
 def _hold_of(rig: HubRig, device: DeviceConnection) -> tuple[CatchUp, Hold]:
     """A hold on the rig's session in the name of a device, which may not be its owner."""
     item = CatchUp(
-        session_id=SESSION_ID, owner="mallory", after=50, tip=60, known=50, behind=(rig.app,)
+        session_id=SESSION_ID,
+        owner="mallory",
+        after=50,
+        tip=60,
+        known=50,
+        behind=(rig.app,),
+        summary=session_summary(SESSION_ID, device.device_id, last_seq=60),
     )
     hold = Hold(device, item)
     rig.hub._catchups._holds[SESSION_ID] = hold

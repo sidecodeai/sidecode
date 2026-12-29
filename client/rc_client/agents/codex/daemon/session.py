@@ -31,6 +31,7 @@ from ..reports import ThreadFacts
 from ..translate import CodexTranslator, item_type, normalise, text_of
 from .children import ChildWatch, child_states
 from .dialogs import DialogDesk
+from .roster import CodexRoster
 from .rpc import DaemonClient
 
 log = logger("rc_client.codex.daemon.session")
@@ -131,6 +132,7 @@ class CodexDaemonSession:
         # The subagents this thread spawned, and the completion its own turn
         # reported while they were still working.
         self._children = ChildWatch()
+        self._roster = CodexRoster()
         self._held: HeldTurn | None = None
         self._turn_epoch = 0
         self._activity_epoch = 0
@@ -142,7 +144,7 @@ class CodexDaemonSession:
             channel,
             cwd=cwd,
             busy=lambda: self.busy,
-            pending_diff=self._translator.pending_diff,
+            pending_change=self._translator.pending_change,
         )
         self._last_output_flush: dict[str, float] = {}
         self._echoes = EchoLog()
@@ -609,15 +611,26 @@ class CodexDaemonSession:
             await self._after_turn_end()
 
     async def _child_activity(self, child_id: str, active: bool) -> bool:
+        self._roster.activity(child_id, active)
+        await self.channel.publish_subagents(self._roster.summary())
         if self._children.note(child_id, active):
             return await self._release()
         return False
+
+    async def child_introduced(self, child_id: str, thread: dict[str, Any]) -> None:
+        """A thread this session spawned says who it is (A76)."""
+        async with self._notification_lock:
+            self._roster.introduce(child_id, thread)
+            await self.channel.publish_subagents(self._roster.summary())
 
     async def check_children(self) -> None:
         """Let go of subagents that have gone silent, on the scan interval."""
         async with self._notification_lock:
             settled = False
-            if self._held is not None and not self._children.working:
+            working = self._children.working
+            self._roster.let_go(self._children.ids)
+            await self.channel.publish_subagents(self._roster.summary())
+            if self._held is not None and not working:
                 settled = await self._release()
         if settled:
             await self._after_turn_end()
@@ -638,7 +651,10 @@ class CodexDaemonSession:
         it started is still running.
         """
         settled = False
-        for child_id, active in child_states(normalise(raw), completed).items():
+        item = normalise(raw)
+        self._roster.item(item, completed)
+        await self.channel.publish_subagents(self._roster.summary())
+        for child_id, active in child_states(item, completed).items():
             settled = await self._child_activity(child_id, active) or settled
         return settled
 

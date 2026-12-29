@@ -60,7 +60,8 @@ iOS app     ──┘              HTTP /api/*, /ws/stt                  └─�
 
 Devices dial out only. The gateway parses just the envelope fields it needs for routing (`type`,
 `id`, `device_id`, `session_id`, `seq`) plus the session summaries it indexes; every other payload is
-forwarded opaquely.
+forwarded opaquely. It also reads the session events that pass through it for the one line a list
+draws under a session's title, which it keeps in memory only (`activity`, 4.4, A73).
 
 ---
 
@@ -158,10 +159,13 @@ authoritative and clear stored credentials before returning to login.
 | Limit | Value |
 | --- | --- |
 | Session event frame | 64 KiB. The gateway drops larger frames and logs. |
-| `tool_call.input` | 8 KiB of JSON, then `input_truncated: true` |
+| `tool_call.input`, `approval.input` | 8 KiB of JSON, then `input_truncated: true`; a plan's own bound is in 5.7 (A54) |
 | `tool_call.output` | 16 KiB, then `output_truncated: true` |
 | `diff.patch` | 32 KiB, then `patch_truncated: true` |
+| `approval.reason` | one line of 200 characters, cut with `…` (A73) |
+| `SessionActivity.text` | one line of 120 characters, cut with `…` (A73) |
 | `session.block` reply | 1 MiB |
+| `session.file` reply | 512 KiB of the file, decoded; `path` in the request 4 KiB (A77) |
 | `session.send` text | 64 KiB |
 | `session.send` attachments | 8 attachments, 6 MiB each decoded |
 | `session.history` limit | 200 by default, 1000 maximum |
@@ -476,6 +480,7 @@ person then agrees again to the service now named.
 | GET | `/api/sessions` | `device_id`, `archived` | `SessionListResponse` |
 
 This reads the gateway index, so it renders the last known summaries even while a device is offline.
+Each carries its `unseen` (A47) and `activity` (A73) as the gateway has them now.
 
 ### 3.5 Authenticated — speech to text and dictation polish
 
@@ -1055,6 +1060,9 @@ and `openWorldHint: false`. The names are exact.
 | `wait_for_session` | Wait for a session | true | false | true | `session_id`, `timeout_seconds?` (default 45, at most 50) | Returns as soon as the current turn ends or the session needs the person, and otherwise at the timeout, within 55 seconds of the call in all, with what `get_session` returns for `messages: 10` and `changed` (boolean). |
 | `get_project_summary` (A74) | Summarize a project | true | false | true | `folder`, `computer_id?`, `timeout_seconds?` (default 45, 0 to 50) | Listed only where the gateway makes project summaries (below). Where the project in `folder` stands: an overview, and a short summary of each open session in it, made from their whole conversations. |
 
+In a conversation, what an `error` event says (5.14) is told as the agent's own words, `role`
+`agent`.
+
 Not in A71: attachments, slash commands, archiving, device terminals, renaming, MCP resources,
 prompts, apps and tasks, elicitation, and anything pushed to the client.
 
@@ -1326,6 +1334,7 @@ Schema: `schema/objects.json`. These objects appear in HTTP bodies and in frames
 | `update_state` | `idle` \| `updating` \| `failed` | no | An update the gateway (A36) or an app (A22) asked for, in flight or failed; absent means idle |
 | `update_message` | string \| null | no | Why the last update failed (A22) |
 | `terminal` | boolean | no | True when the device offers a shell (7.3, A38); absent on a client older than A38 |
+| `files` | boolean | no | True when the device shows its files to its owner's apps (`session.file`, 6.3, A77); absent on a client older than A77 |
 | `online` | boolean | yes | True while the device socket is live |
 | `last_seen` | timestamp | yes | |
 | `created_at` | timestamp | yes | Enrollment time |
@@ -1400,7 +1409,7 @@ The agent and option arrays are shortened here; the fixture holds the full objec
 | `available` | boolean | yes | False when the binary is missing or will not start |
 | `version` | string \| null | yes | |
 | `path` | string \| null | yes | Resolved binary path |
-| `models` | `LabeledId[]` | yes | Native model ids with human labels |
+| `models` | `LabeledId[]` | yes | Native model ids with human labels. The label of an alias names the model it runs where the device knows that: `opus` is "Opus 5.6", and `default` is "Default (Opus 5.6)", whose first word an app says in its own language |
 | `default_model` | string \| null | yes | |
 | `permission_modes` | `LabeledId[]` | yes | See 4.3 for the ids each agent exposes. Empty for an agent with no permission system (A25): an app then draws no permission picker and `session.set` refuses `permission_mode` with `unsupported`. No shipped agent is empty today: pi's modes are the device's own, enforced by the extension it installs (A26) |
 | `default_permission_mode` | string \| null | yes | |
@@ -1595,6 +1604,23 @@ examples of A25 and A26, and `agent.antigravity.json` that of A64.
 | `queued` | integer | yes | Number of queued remote messages |
 | `resume` | `SessionResume` \| null | no | The resume the device has scheduled for this session after a usage limit (7.2), or null or absent when there is none (A35) |
 | `unseen` | boolean | no | True while the session waits for the person and nobody on the account has opened it since it stopped working (A47, below); the gateway's alone — a device never sends it — and absent is false |
+| `activity` | `SessionActivity` \| null | no | One line on what the session is doing now, or on how its last turn ended (A73, below); the gateway's alone — a device never sends it — and null or absent when the gateway knows of nothing |
+| `subagents` | `{working, items}` \| null | no | The agents this session's agent put to work, as they stand now (A76, below), or null when it has none. Absent from a device older than A76, and null for an agent whose subagents cannot be read |
+
+`subagents` (A76) has `working`, how many are at work, and `items`, at most 24 of them: those at work
+first, in the order they began, then the others, the last to stop first. An item is:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | The agent program's own id, which names it within the session and nowhere else |
+| `name` | string | What its agent calls it, or the kind of agent it is; at most 60 characters, empty when neither is known |
+| `task` | string | What it was asked, in one line of at most 160 characters; empty when it is not known, as from Codex 0.180 |
+| `state` | `working` \| `idle` \| `done` \| `failed` \| `stopped` | `idle` has answered and waits for more; the last three have ended |
+| `started_at` | timestamp \| null | |
+| `ended_at` | timestamp \| null | When it last stopped working; null while it works |
+
+Nothing is sent to a subagent through this, and `working` can count more than `items` shows. A session
+nobody runs has none at work. A session is `running` while any works, by the rule it already had.
 
 #### `unseen` (A47)
 
@@ -1618,6 +1644,72 @@ end of its interrupted turn included, marks nothing and sends no notification. T
 gateway restart; every change reaches the account's apps as `session.updated`. The transition is
 read from the states alone: a turn that ended while the device was offline still marks the session
 when the device reports it.
+
+#### `activity` (A73)
+
+What a list draws under a session's title: the step the agent is on, what it waits for, or what it
+last said. The gateway reads it from the session events that pass through it and lays it over every
+summary it sends an app. `SessionActivity`:
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `kind` | see below | yes | |
+| `tool_kind` | see 5.5 | no | Of a `step`, always, and of an `ask` that is an approval |
+| `text` | string | no | One line, at most 120 characters |
+| `described` | boolean | no | Of a `step` that runs a command (`shell`) only, and then true: `text` is what the agent says the command is for, not the command |
+| `resets_at` | timestamp \| null | no | Of a `limit` only: when the vendor's window opens again, or null when the vendor named no time |
+| `at` | timestamp | yes | When it began, on the device's clock |
+
+| `kind` | What it says | `text` |
+| --- | --- | --- |
+| `step` | A tool call is running; of several, the one that started last | What the call acts on, from its `title`; of a command, what the agent wrote it is for where it did (`description` in the call's `input`), with `described: true` |
+| `think` | A turn is under way and none of the others holds | – |
+| `write` | The agent is writing its reply | – |
+| `ask` | An approval or a question waits; of several, an approval before a question, then the oldest | The approval's `reason` (5.7), else its `title`; the first question's `prompt` |
+| `reply` | The last turn ended, or was stopped | The first line of the last thing the agent said in it, without its Markdown |
+| `failed` | The last turn ended in an error | The first line of the error |
+| `limit` | The last turn ended at the vendor's usage limit | – |
+
+A turn that ended with nothing said leaves null, and an `ask` that is answered gives way to what it
+interrupted. Events with a `parent_block_id` belong to a sub-agent and are passed over: the call
+that started it is the step. The gateway goes forward by `seq` only, so an event it fetches or is
+sent again (A56) never takes the line back. What it fetches after an outage has no `status` (6.4),
+which is all that ends a turn in a session the device only watches (A7). So once it has read the
+events up to the `last_seq` in the device's `hello`, it takes the session's `state` from there as
+that `status`.
+
+A terminal session the device only watches has no `turn_completed` to say that a turn failed (A7).
+Such a turn is `failed` when an `error` that names no block is the last thing in it as the session
+comes to rest, and not when the agent said something or called a tool after the error, or something
+else was asked by then. One that ended at the vendor's usage limit is `failed` as well, with the
+vendor's sentence, because nothing there carries its `limit`. The gateway also takes a
+`user_message` for the beginning of such a turn, since a request that fails at once may be over
+before the device looks at the file again, and then no `status` tells of it.
+
+`text` is made for a list that anyone near the screen can read. A file is its name; several are the
+first one's name and a count, `App.tsx +3 more`, as a title has them (5.5). The count is never cut,
+and an app puts it into words. A web address is its host, a command is its first line, taken out of
+the shell Codex hands it to (5.5) and without a leading `cd … &&`, and the values of `NAME=value`,
+of an option such as `--token`, of an `Authorization` header and of anything that looks like a key
+are masked with `•••`. A command's output and the content of a change are never in it.
+
+A command is often long and hard to read, and Claude Code and Grok Build write in a few words what
+each one is for, "Run the auth tests". `described` tells an app that `text` is such a sentence,
+which has a verb of its own and is in the language the agent wrote it in (rule 26).
+
+The gateway keeps `activity` in memory, for the 256 sessions of each account that were active last,
+and nowhere else: it is not in the index on disk, in a push (3.7) or in a log, and neither the voice
+assistant, a task board (A62) nor a connected app (3.10) reads it. One account's sessions never take
+the place of another's. A restart forgets it, and the session's next events bring it back. It also
+goes when the session is archived or deleted, and when its device comes back from an outage in which
+the session went on and the gateway cannot fetch what it missed (7.1). What a device puts under that
+name in a summary, or in the session of a reply, is dropped.
+
+A change of `activity` alone leaves `updated_at` as it is and does not send the summary again: the
+account's apps get `session.activity` (6.1). An `ask`, a `reply`, a `failed`, a `limit` and a null
+go out at once; `step`, `think` and `write` at most once every two seconds for a session, and the
+last of them always does. Whichever frame brings it, what an app is sent is never older than what it
+was sent before.
 
 #### `control` values
 
@@ -2452,7 +2544,7 @@ final event. The content may be a summary rather than the full reasoning.
 | `output` | string | no | At most 16 KiB |
 | `output_truncated` | boolean | no | |
 | `summary` | string | no | Short result badge, for example `2 failed` |
-| `diff` | `{path, additions, deletions, patch?, patch_truncated?}` | no | `patch` is at most 32 KiB |
+| `diff` | `{path, additions, deletions, patch?, patch_truncated?}` | no | `patch` is at most 32 KiB. Of a change to several files `path` is the first and the two numbers are the totals, and in `patch` each file has its own `---` and `+++` lines, with `/dev/null` for the side it does not exist on, always followed by an `@@` line; the patch of one file may go without the two. A file that is moved ends with two empty lines and `Moved to: <path>` |
 | `started_at` | timestamp | yes | |
 | `ended_at` | timestamp | no | Present once the call finishes |
 | `duration_ms` | integer | no | |
@@ -2460,6 +2552,19 @@ final event. The content may be a summary rather than the full reasoning.
 A device emits the same `block_id` twice: once with `status: "running"` (optionally with partial
 `output` for a live output box) and once with the terminal status. Use `session.block` to fetch the
 untruncated version.
+
+Codex has no tool for reading: it runs a command, and says part by part what it makes of it. The
+device reports a command that does nothing but read files as the reading it is, as other agents'
+devices do: `tool: "Read"`, `tool_kind: "read"` and the file as `title`, `a.py +2 more` for three of
+them, with the command still in `input`. Any other command stays a `shell` call, one that reads and
+does something else as well included, and so does one Codex cannot tell. An approval of a command is
+always `shell` (5.7): what is asked is whether it may run.
+
+Codex hands every command to a shell, and the device reports it so, in a call and in an approval
+alike: the `command` in `input` is `/bin/zsh -lc 'npm test'`, and `title` is the first line of that,
+cut at 200 characters, so its quotes need not close. In a session the device only watches there are
+none, `/bin/zsh -lc npm test`. An app shows the command inside, and shows the whole where it is not
+exactly one command in a shell.
 
 `fixtures/events/tool_call.shell.json`
 
@@ -2589,7 +2694,9 @@ A snapshot that replaces the previous list. It carries no `block_id`.
 | `tool` | string | yes | |
 | `tool_kind` | see 5.5 | yes | |
 | `title` | string | yes | |
-| `input` | object | no | |
+| `reason` | string | no | Why the agent asks, in its own words: one line, at most 200 characters (A73) |
+| `input` | object | no | At most 8 KiB of JSON |
+| `input_truncated` | boolean | no | `true` when `input` was cut to that size |
 | `diff` | see 5.5 | no | Present for edit and write approvals |
 | `options` | `{id, label, style}[]` | yes | `style` is `primary`, `secondary` or `danger` |
 | `approval_kind` | `"plan"` | no | Present on a plan to approve (A54); absent on every other approval |
@@ -2598,10 +2705,33 @@ A snapshot that replaces the previous list. It carries no `block_id`.
 | `decision` | `{option_id, by}` | no | `by` is `remote`, `terminal` or `policy` |
 
 Option ids are chosen by the device adapter and are **opaque to the UI**, which renders exactly the
-options it is given and never assumes a specific id. Claude typically offers `allow`,
-`allow_session`, `deny`; Codex offers `accept`, `acceptForSession`, `decline`, `cancel`. Every
-`approval` includes at least one option with `style: "primary"` (accept) and one with
-`style: "danger"` (reject), so a UI can place them consistently.
+options it is given, sends back the id of the one that was taken and never assumes that a specific
+one is there. Claude typically offers `allow`, `allow_session`, `deny`; Codex offers `accept`,
+`acceptForSession`, `decline`, `cancel`. Every `approval` includes at least one option with
+`style: "primary"` (accept) and one with `style: "danger"` (reject), so a UI can place them
+consistently. The style is for placing an option and does not prove what it does: `plan_shorten`
+(below) is `primary` and refuses the plan, and Codex's `cancel` is `secondary` and stops the turn.
+An app may say in words of its own whether a request was allowed or refused only once it is settled,
+and only by the ids it knows. The web does, in the line the card closes into, where an option it
+does not know reads "You answered" with the option's name.
+
+`reason` is what the agent wrote for the person who decides, and never the device's words (A73).
+Claude Code gives one for a `Bash` command only, the `description` the model writes beside it. Codex
+gives its `reason` when it has one, for a command as for a change of files, on the shared daemon as
+on a process of the device's own. Grok Build gives the call's `description`, except an MCP tool's,
+which is an argument like any other. pi and Antigravity give none. A device that finds none, or
+whose `title` is that very reason, leaves the field out, and an app then says only what is asked
+for, by the `title` or in words of its own about `input` and `diff`.
+`tool_kind` is the asked call's own category for every agent.
+`fixtures/app/session.event.approval.json` is an approval with a `reason`.
+
+`input` is cut as a tool call's is, and for every agent (2.6). Over 8 KiB of JSON the device halves
+the longest string among its values until the object fits, and each string it cut ends with the line
+`…[truncated]`; when that is not enough, whole keys go, the last one first. So the command or the
+text the agent asks about may be there in part or not at all, which `input_truncated: true` says;
+`session.block` returns the block with all of it. A plan is the exception: it has a larger bound and
+says `plan_truncated` (below). `fixtures/events/approval.input-truncated.json` is an approval whose
+command was cut.
 
 On a `shared` session the device emits an `approval` block for every permission request the
 attachment relays. Through a Claude channel `options` are exactly
@@ -2626,7 +2756,10 @@ prompt, so a `shared` Codex approval carries up to four of them:
 The device sends only the options the daemon lists for that request, and every set still contains one
 `primary` and one `danger` option. `input` carries `{command, cwd, command_actions}` for a command
 approval and the summary of the proposed change for a file approval; `diff` is present when the
-daemon supplies one. `request_id` is minted by the device, as it is for every relayed approval.
+daemon supplies one. `command_actions` is Codex's own reading of the command and says it over again,
+so the device leaves it out when the three do not fit the 8 KiB of 2.6: the command is then shown
+whole if it fits by itself, and cut for its own length alone if it does not. `request_id` is minted
+by the device, as it is for every relayed approval.
 
 The terminal and the device see the same Codex request and either can answer it, but the daemon does
 not say who answered or what they chose. When the device learns that a request it did not answer has
@@ -2772,7 +2905,8 @@ block; an approval already open when the session switched to that mode stays for
 
 `QuestionItem` is `{id, prompt, options: [{id, label, description?}], multi, allow_text, secret?}`.
 `multi` allows several options; `allow_text` allows a free-text answer; `secret` asks the UI to mask
-the input.
+the input. The words typed for a secret go to the agent alone: in the `answers` of the resolved block a
+row of dots stands for them. A device older than this sends them back, so an app never shows them.
 
 On an attached Claude Code session (`control: "shared"`) the CLI's own question dialog and this block
 exist at the same time (amendment A20). The device raises the block from the `PermissionRequest`
@@ -3135,8 +3269,8 @@ timeline: `scheduled` when it set the resume after a limit stop or a person aske
 again — `fired` the moment it sent the prompt, `cancelled` when a person or the switch ended it, and
 `dropped` when it could not resume: the terminal that owned the session is gone, or the third try
 hit the limit too. The pending resume also travels as `Session.resume` (4.4), which is what an app
-draws above the transcript; the event is the record in the timeline, and the gateway's cue for a
-push (3.7). Like `notice`, it changes no state.
+draws above its transcript or over its composer; the event is the record in the timeline, and the
+gateway's cue for a push (3.7). Like `notice`, it changes no state.
 
 `fixtures/events/resume.json`
 
@@ -3174,9 +3308,9 @@ Schema: `schema/app_frames.json`. Endpoint `WS /ws/app`.
 On connect the gateway sends `hello`, then pushes updates for as long as the socket lives. `user`
 is the account the socket signed in as (`User`, 4.10). Every frame after `hello` concerns that
 account's devices and the sessions on them and nothing else (A24): `device.updated`,
-`session.updated`, `session.removed`, `session.event` and `pairing.progress` reach only the owner's
-sockets, and a `session.subscribe` or a forwarded request that names another account's session or
-device is answered `not_found`, exactly as one naming nothing would be.
+`session.updated`, `session.activity`, `session.removed`, `session.event` and `pairing.progress`
+reach only the owner's sockets, and a `session.subscribe` or a forwarded request that names another
+account's session or device is answered `not_found`, exactly as one naming nothing would be.
 
 | Type | Payload | When |
 | --- | --- | --- |
@@ -3184,6 +3318,7 @@ device is answered `not_found`, exactly as one naming nothing would be.
 | `device.updated` | `device` | A device connects, disconnects, is renamed or re-detects agents |
 | `device.removed` | `device_id` | A device is deleted |
 | `session.updated` | `session` | Any change to a session summary |
+| `session.activity` | `device_id`, `session_id`, `activity` (`SessionActivity` or null) | The session's `activity` (4.4) changed and nothing else of its summary did. An app replaces that field of the session it holds, leaves the rest and the order of its lists alone, and skips a session it does not hold (A73) |
 | `session.removed` | `session_id`, `device_id` | A session is deleted |
 | `session.event` | `session_id`, `device_id`, `event` | Only for sessions this connection subscribed to |
 | `terminal.output` | `terminal_id`, `device_id`, `seq`, `data` | Only to the one connection holding the terminal (7.3, A38); the device's `to` is stripped and `device_id` added |
@@ -3344,6 +3479,26 @@ The device, session and option arrays are shortened here; the fixture holds the 
   "device_id": "1fcda02a-8af6-4019-bef9-2a9dfacae4a3"
 }
 ```
+
+`fixtures/app/session.activity.json`
+
+```json
+{
+  "type": "session.activity",
+  "device_id": "c5efb1ec-2912-4619-90f7-93b5172fd712",
+  "session_id": "ad2c9abb-4a1e-470a-835c-228778fc17f0",
+  "activity": {
+    "kind": "step",
+    "tool_kind": "shell",
+    "text": "pytest tests/test_auth.py -k refresh",
+    "at": 1788944405200
+  }
+}
+```
+
+`fixtures/app/session.activity.described.json` is the same frame with a command that goes by what the
+agent says it is for, and `fixtures/app/session.updated.activity.json` a summary whose `activity`
+waits for an approval.
 
 `fixtures/app/session.removed.json`
 
@@ -3667,14 +3822,10 @@ waiting:
         "block_id": "5e808f56-b645-41fa-bba5-9a49992f3d57",
         "tool": "shell",
         "tool_kind": "shell",
-        "title": "npm run typecheck",
+        "title": "/bin/zsh -lc 'npm run typecheck'",
         "status": "running",
         "input": {
-          "command": [
-            "npm",
-            "run",
-            "typecheck"
-          ],
+          "command": "/bin/zsh -lc 'npm run typecheck'",
           "cwd": "/Users/me/dev/web"
         },
         "started_at": 1788945013000
@@ -3687,14 +3838,10 @@ waiting:
         "block_id": "5e808f56-b645-41fa-bba5-9a49992f3d57",
         "tool": "shell",
         "tool_kind": "shell",
-        "title": "npm run typecheck",
+        "title": "/bin/zsh -lc 'npm run typecheck'",
         "status": "failed",
         "input": {
-          "command": [
-            "npm",
-            "run",
-            "typecheck"
-          ],
+          "command": "/bin/zsh -lc 'npm run typecheck'",
           "cwd": "/Users/me/dev/web"
         },
         "output": "src/state/sessions.ts(74,11): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.\n",
@@ -3822,6 +3969,7 @@ The gateway forwards these to the owning device and returns the device's reply.
 | `session.set` | `session_id`, `model?`, `permission_mode?`, `effort?`, `speed?`, `title?` | `{session}` — with `title`, the reply's `session.title` is the name the agent now holds, which can differ from the one sent; `bad_request` for an empty or over-long name, `conflict` while the terminal is busy, `unsupported` where the agent, or this state of it, cannot be renamed from here (A55) |
 | `session.history` | `session_id`, `before_seq?`, `after_seq?`, `limit?`, `brief?` | `{events, has_more}` — with `brief: true` every `tool_call` in the page is cut short, for an app drawing a transcript (6.4, A60) |
 | `session.block` | `session_id`, `block_id` | `{event}` |
+| `session.file` | `session_id`, `path`, `offset?`, `modified?` | `{path, size, modified, kind, mime?, data?, next?}` — one piece of a file on the session's computer, for a preview (below, A77) |
 | `session.commands` | `session_id` | `{commands}` — the slash commands the session offers now (A27) |
 | `session.command` | `session_id`, `name`, `argument?` | `{}` — runs one; the echo and the outcome arrive as events (A27) |
 | `session.queue_remove` | `session_id`, `queued_id` | `{}` |
@@ -3849,7 +3997,28 @@ device listed, `name` is one path component — no `/`, no leading `.`, at most 
 reply is the listing of the directory just made (empty, with the same `recent`), so a picker can
 show it as the place it now stands in. `bad_request` for a name or path that breaks the rule,
 `not_found` when `path` is not a directory, `conflict` when something already exists under that
-name, `forbidden` when the device may not write there (A37). `session.takeover` needs capability
+name, `forbidden` when the device may not write there (A37).
+
+`session.file` reads a file an agent named, so that the person can look at it without going to the
+computer (A77). `path` is the path as the agent wrote it, without a line number behind it: a full
+one, one that begins with `~`, or one relative to the session's `cwd`. A relative path that is not
+there is looked for in the repository `cwd` is in, among the files Git tracks and the new ones it
+does not ignore, and means the one file whose path ends in it, if exactly one does. The result says
+what the file is, the same in each piece: `path`, the full path it was found at; `size` in bytes;
+`modified`, when it was last written; and `kind`, told by how the file begins and never by its name:
+`image` (PNG, JPEG, GIF or WebP, with its `mime`), `text`, or `other`, which cannot be shown and
+comes with no `data`. SVG and HTML are `text`. `data` is base64 of the bytes from `offset` on, 0 when
+it is left out, and `next` is the `offset` of the next piece, or null after the last one: a piece can
+end inside a character, so an app joins the bytes before it reads them. A file may be of any size.
+`bad_request` for a malformed field or an `offset` past the end; `not_found` for a session the device
+does not have, and where there is no such file, it is a folder, or several files end in `path`;
+`forbidden` when the device may not read it; `conflict` when the file is no longer the one of
+`modified`; and `unsupported` when the device shows no files. An app sends `modified` from the second
+piece of an image on, for halves of two images make none. It leaves it out for a text, so that a log
+can be read on while it is being written. The device writes nothing, and neither it nor the gateway
+keeps or logs what is in the file, its path or its name.
+
+`session.takeover` needs capability
 `takeover` and applies to `control: "terminal"`
 sessions; on a `shared` session it fails with `conflict`.
 
@@ -4637,7 +4806,7 @@ rename. The rest of what `hello` says about the machine is stored on every conne
 
 | Direction | Type | Payload |
 | --- | --- | --- |
-| device → gateway | `hello` | `protocol`, `client_version`, `client_build?`, `name`, `platform`, `hostname`, `arch`, `agents`, `sessions`, `terminal?` (A38) |
+| device → gateway | `hello` | `protocol`, `client_version`, `client_build?`, `name`, `platform`, `hostname`, `arch`, `agents`, `sessions`, `terminal?` (A38), `files?` (A77) |
 | gateway → device | `hello_ack` | `device_id`, `server_time`, `config: {delta_flush_ms, max_event_bytes}` |
 | device → gateway | `session.updated` | `session` |
 | device → gateway | `session.removed` | `session_id` |
@@ -5051,14 +5220,17 @@ one app connection that asked. The gateway relays bytes and never reads them.
    `seq` otherwise, so a block that finishes late stays where it started.
 3. **Sending during a running turn.** With `mode: "auto"` the message is queued, or steered for
    agents with capability `steer` and, on a `shared` session, for agents reporting
-   `shared_steer: true` (A51). The UI shows "working · your message will be queued" and offers
-   "Interrupt & send". A steered message stays an optimistic row until the device's
-   `user_message` arrives, which happens when the agent takes it, not when it was sent (A14).
+   `shared_steer: true` (A51). An app says in its own words which of the two a message sent now will
+   be, and offers to interrupt the turn and send it instead. A steered message stays an optimistic
+   row until the device's `user_message` arrives, which happens when the agent takes it, not when it
+   was sent (A14).
 4. **Approval and question cards go inactive** as soon as `status` becomes `resolved` or `expired`.
    Only the server-supplied option ids are ever sent back.
-5. **Terminal control disables the composer**, which reads "Controlled by the terminal · Take
-   over". Decide this from `control`, never from `state` alone: a mirrored session reports
-   `running` while its terminal-driven turn works, and `readonly` only between turns.
+5. **Terminal control disables the composer.** The app says that the terminal has the session, and
+   offers Take over when the agent has capability `takeover`. While the session's device is offline
+   the app may say only that, not that the terminal has the session, and offer no Take over. Decide
+   this from `control`, never from `state` alone: a mirrored session reports `running` while its
+   terminal-driven turn works, and `readonly` only between turns.
 6. **Reconnect order.** Render the cached list, open the socket and read `hello`, then
    `session.subscribe` with `since_seq`, then `session.history` if `resync` is true or there is no
    cache.
@@ -5076,15 +5248,19 @@ one app connection that asked. The gateway relays bytes and never reads them.
     Render `delivery: "absorbed"` as a quiet "will be re-sent" chip on the bubble; a held message
     is a queue entry until it lands (A19). Enable the model, permission-mode and effort
     pickers on a `shared` session when the agent reports `shared_settings: true`, and the
-    attachment button when it reports `shared_attachments: true`. When both are true the composer
-    status line says only that the session is attached to the terminal, with nothing disabled.
-11. **Hint how to attach.** On a `terminal` session whose agent has `attach` set, the take-over bar
-    may carry one line about the attachment: with `attach_ready: false`, that the terminal must be
-    started through the device's shim (Claude) or with the shared daemon running (Codex); with
-    `attach_ready: true`, that the running CLI was started without the attachment.
-12. **Label `shared` as "terminal · attached"** in the status line, and give it the same dot colour
-    as `remote` in the session list.
-13. **Render whatever `options` an approval carries**, in the order they arrive, and read the
+    attachment button when it reports `shared_attachments: true`. When both are true nothing is
+    disabled. An app that mentions the attachment in a status line says there only that the session
+    is attached to the terminal, and no app has to mention it.
+11. **Hint how to attach.** On a `terminal` session whose agent has `attach` set, an app may say in
+    one line, in its own words, how to have a session the device is attached to. With
+    `attach_ready: false` something has to be set up on the device first, the shim for Claude, the
+    shared daemon for Codex, the extension for pi or the leader for Grok Build, and the agent then
+    started again. With `attach_ready: true` that is in place, and the agent only has to be started
+    again with it: the CLI that is running was started without the attachment.
+12. **Give `shared` the state colour of `remote`** in the session list. Where an app says a
+    session's state in words it may label a `shared` one "terminal · attached"; it need not.
+13. **Render whatever `options` an approval carries**, placed by their `style`: the way to accept
+    first, the way to refuse last and the others between them, in the order they arrive. Read the
     resolution from `decision`. A block resolved with `option_id: "elsewhere"` and `by: "terminal"`
     was answered on the other side of a shared session and reads as "answered in the terminal"; an
     app never offers `elsewhere` as a button and never sends it back.
@@ -5107,14 +5283,14 @@ one app connection that asked. The gateway relays bytes and never reads them.
     to `update_url` when there is one, and Sign out — and nothing else until it is updated. An equal
     or newer version, or a gateway that sends no `apps`, changes nothing.
 17. **A pending resume is shown where the session is, and is the person's to end.** A session
-    whose `resume` is set says, above its transcript, that it was paused by the usage limit and when
-    it resumes (A35, 7.2), with one action to change the time and one to cancel; the row goes when
-    `resume` is null. The Settings switch for `resume_after_limit` reads and writes the account's
-    preferences (3.2), so the phone, the browser and every device agree; a gateway that sends no
-    `preferences` in `hello` predates the switch, and the app shows it disabled with a note. A
-    `user_message` with `source: "resume"` is drawn in the person's bubble, captioned as sent for
-    them after the limit reset, and a `turn_started` with `trigger: "resume"` reads in the status
-    line as a remote turn does.
+    whose `resume` is set says, above its transcript or over its composer, that it was paused by the
+    usage limit and when it resumes (A35, 7.2), with one action to change the time and one to
+    cancel; the row goes when `resume` is null. The Settings switch for `resume_after_limit` reads
+    and writes the account's preferences (3.2), so the phone, the browser and every device agree; a
+    gateway that sends no `preferences` in `hello` predates the switch, and the app shows it
+    disabled with a note. A `user_message` with `source: "resume"` is drawn in the person's bubble,
+    captioned as sent for them after the limit reset, and a `turn_started` with `trigger: "resume"`
+    reads in the status line as a remote turn does.
 
 ---
 
@@ -5171,12 +5347,13 @@ one app connection that asked. The gateway relays bytes and never reads them.
     in the Archive offers no Close, and writing to a closed session brings it back as before (A15).
     Rename (A55) is a separate action and stays on those rows while their agent lists `rename`.
 22. **A session that stopped working and waits for you is marked until someone looks.** A session
-    whose `unseen` is true (4.4) carries a red dot on its row in every list that draws the row, and
-    the number of such sessions that are open and held is the app's icon badge where the platform
-    has one, none at zero. An app sends `session.seen` (6.2) for the conversation the person has in
-    front of them, so a session already on screen when its turn ends never keeps a dot: that
-    conversation draws none and is left out of the count while its `session.seen` is on its way, so
-    nothing flickers during the round trip. Signing out clears the badge (A47).
+    whose `unseen` is true (4.4) carries a dot on its row in every list that draws the row, apart
+    from the mark of its state and in a colour the app chooses, and the number of such sessions that
+    are open and held is the app's icon badge where the platform has one, none at zero. An app sends
+    `session.seen` (6.2) for the conversation the person has in front of them, so a session already
+    on screen when its turn ends never keeps a dot: that conversation draws none and is left out of
+    the count while its `session.seen` is on its way, so nothing flickers during the round trip.
+    Signing out clears the badge (A47).
 23. **A third-party AI service gets nothing until the person agrees, and the app names it.** Four
     features send what the person says or wrote to a third-party AI service through the gateway:
     gateway transcription, AI polish, the voice assistant and the task board. Each asks first, on a
@@ -5272,6 +5449,37 @@ one app connection that asked. The gateway relays bytes and never reads them.
       `DELETE /api/connected-apps/{id}`. With no grant, the section says M16. The section offers
       Create access token (M25). The iOS, Android, Mac and Windows apps neither list, make nor
       disconnect connected apps.
+26. **The line under a session's title (A73).** An app that draws `activity` (4.4) words it in the
+    interface's language from `kind` and `tool_kind` and draws `text` as it came, never translated,
+    all but the count after a file's name, "Editing App.tsx and 3 more" and 正在改 App.tsx 等 4 个文件.
+    The session's `state` comes first. `step`, `think` and `write` are drawn only while its device
+    is online and it is `running`, `ask` only while its device is online and it is `needs_approval`
+    or `needs_input`, and `reply`, `failed` and `limit` only while no turn is in progress. Of a
+    device that is offline an app draws a `reply` at most. A session without `activity`, as every
+    one is on an older gateway and right after a restart, or with a `kind` the app does not know, is
+    drawn from its `state` alone. A `step` has a verb before its `text`, "Running pytest" and 正在跑
+    pytest, unless it is `described`: then `text` brings its own and stands alone, "Run the auth
+    tests". A Chinese verb does not say that a thing is still being done, so the Chinese interface
+    puts 正在 before a described `text` that begins with a Chinese character, 正在跑认证测试, unless it
+    begins with 正在 or 在. `activity` is what the gateway knows now, so an app writes it to no cache
+    of its own: the next `hello` brings it again. An app that does not draw it ignores the field and
+    the frame.
+
+27. **A file an agent names opens where it is named (A77).** Pressing a file's name in a transcript
+    asks for it with `session.file` and shows it in the app: an image, a text in a fixed-width face,
+    at the line that was named with it, and Markdown as it reads, with a way to its source. Nothing
+    is asked for before the press. The view has the file's name and path and offers **Copy path**
+    whatever becomes of the request. It asks for one piece after another and stops when it is closed.
+    An image is read whole, however large it is; one of several pieces says how much of it is here, and
+    begins again, once, on a `conflict`. Of a text the first 1 MiB is read, and as much more as it takes
+    to come to the line that was named, up to 32 MiB; each time the end of what is here comes in sight,
+    the next 1 MiB is read, until the file is over. Where that fails, the view keeps what it has and
+    offers to try again at its end. What cannot be shown is said in the view: there is no such file, the
+    computer may not read it, a file of that kind cannot be shown, the computer is offline, or, where
+    `Device.files` is not true, that this computer shows no files, for which nothing is sent. What a
+    file holds is shown and never run: an app opens no HTML, draws no SVG and loads nothing a Markdown
+    file points to. Reading a file sends nothing to an agent, and an app
+    keeps the file only while it shows it.
 
 
 ### 8.1 The words of the AI permissions, the dictation notices and the connection page (A65, A66, A71)
@@ -5429,6 +5637,9 @@ with A65: the words carry `%@` for the gateway's name.
       `failed` with the message on `update.failed` or when no `hello` follows within five minutes,
       and clears both on the next `hello` (A22).
 - [ ] Forwards `device.mkdir` to the device it names, as it forwards `device.dirs` (A37).
+- [ ] Forwards `session.file` to the device that owns the session, for the session's account
+      alone, hands the reply to the connection that asked and keeps and logs nothing of it; stores `files` from `hello` and shows it in `Device`, left out for a device that never
+      said (A77).
 - [ ] Forwards the five `terminal.*` requests by `device_id`; delivers `terminal.output` and
       `terminal.exited` to the one app connection `to` names and to nobody else — `to` stripped,
       `device_id` added, and only when that connection belongs to the device's account; remembers which
@@ -5612,6 +5823,20 @@ with A65: the words carry `%@` for the gateway's name.
 - [ ] Ends a grant of either kind and its tokens on Disconnect, and every grant of an account when
       it is disabled or deleted (deleting them); ends an `oauth` grant also when the same client is allowed again, and an access token 90 days
       after it was made; ends none when one web session signs out or the password changes (A71).
+- [ ] Reads `activity` (4.4) from the session events that pass through it, forward by `seq` only and
+      past every event with a `parent_block_id`; lays it over the sessions of `hello`,
+      `session.updated` and `GET /api/sessions` and over the session of every reply; when nothing
+      else changed sends `session.activity`, to the owner's sockets alone, at once for an `ask`, a
+      `reply`, a `failed`, a `limit` and a null and at most once every two seconds for a session's
+      other kinds, the last of them always; never sends an app an older one after a newer one (A73).
+- [ ] Keeps `activity.text` to one line of 120 characters with file names, hosts and commands as 4.4
+      says, a command by the agent's own description of it where there is one, with `described` then
+      and only then, secrets masked, and no command output or content of a change; holds `activity`
+      in memory, for at most 256 sessions of an account and none in the place of another account's,
+      and never on disk, in a log, in a push or in what the voice assistant, a task board or a
+      connected app reads; drops what a device sends under that name; and forgets it when the
+      session is archived or deleted, or went on in an outage whose events could not be fetched
+      (A73).
 - [ ] Makes project summaries only with the connector on and a model for them, `SUMMARY_MODEL`
       beside `POLISH_BASE_URL` and `POLISH_API_KEY`; otherwise neither lists nor knows
       `get_project_summary` and deletes the summaries an earlier configuration left (A74).
@@ -5707,6 +5932,12 @@ with A65: the words carry `%@` for the gateway's name.
       would; refuses a `name` with a `/`, a leading `.` or more than 255 bytes with `bad_request`,
       a `path` that is not a directory with `not_found`, an existing entry with `conflict`, and a
       directory it may not write with `forbidden` (A37).
+- [ ] Answers `session.file` as 6.3 says: finds the path from the session's `cwd`, reads regular
+      files alone, whatever their size, tells `kind` by the file's first bytes, sends at most 512 KiB
+      of it in a reply, and refuses a file that changed since the `modified` of the request with
+      `conflict`; says `files` in `hello`, and answers
+      `unsupported` where the person switched it off on the computer; writes nothing and logs
+      neither the file nor its path (A77).
 - [ ] Reports `client_build` in `hello`, answers `device.update` as 6.3 says, verifies the wheel's
       SHA-256 before installing, restarts itself only after a successful install, and sends
       `update.failed` otherwise (A22). Answers `conflict` when it already runs the build or is in
@@ -5926,6 +6157,10 @@ with A65: the words carry `%@` for the gateway's name.
       answer and `accounts: []` when `agy` is not signed in; runs that query for such a reply and to
       confirm a limit stop only, never on a timer; and ends a turn with `limit` only when the query
       shows a window used up (7.2, A64).
+- [ ] Gives an `approval` a `reason` only in the agent's own words and on one line of at most 200
+      characters — the `description` of a Claude Code `Bash` command, Codex's `reason`, Grok
+      Build's `description` — and leaves the field out for every other; gives every `approval` the
+      `tool_kind` of the call it asks about; and never sends `activity` (5.7, A73).
 
 ### 9.3 App
 
@@ -5965,7 +6200,8 @@ with A65: the words carry `%@` for the gateway's name.
 - [ ] Renders exactly the approval and question options it was given, keyed by id, and disables them
       once resolved or expired.
 - [ ] Disables the composer from `control`, not from `state`, and offers "Take over" when the
-      agent has that capability.
+      agent has that capability; while the session's device is offline it may say only that, and
+      offer no "Take over".
 - [ ] Treats `control: "shared"` like `remote` for the composer, approvals and queue, never offers
       "Take over" on it, and shows Stop only when the agent has capability `interrupt` **and**
       reports `shared_interrupt: true`.
@@ -5974,9 +6210,10 @@ with A65: the words carry `%@` for the gateway's name.
       `shared_attachments: true`.
 - [ ] Renders a `decision` of `option_id: "elsewhere"` with `by: "terminal"` as answered in the
       terminal, and never offers `elsewhere` as a button.
-- [ ] Words the hint on a `terminal` session per `attach` kind, `leader` included: with
-      `attach_ready: false`, that the device needs `rc-client grok setup` and Grok restarted; with
-      `attach_ready: true`, that this `grok` was started without the leader (A28).
+- [ ] Words the hint on a `terminal` session per `attach` kind, `leader` included (A28): with
+      `attach_ready: false`, what has to be set up on the device before the agent is started again,
+      `rc-client grok setup` for the leader; with `attach_ready: true`, that the agent has to be
+      started again, the running one having no attachment.
 - [ ] Renders `user_message.delivery` rather than assuming every message reached the agent.
 - [ ] Stops reconnecting on close code 4401, clears the stored credential and returns to login;
       reconnects with backoff on any code other than 4401 and 4403.
@@ -6003,11 +6240,12 @@ with A65: the words carry `%@` for the gateway's name.
       iPhone app's entry (A45).
 - [ ] (Android) Does the same with `apps.android.minimum_version`, and (Windows) with
       `apps.windows.minimum_version`; each reads its own entry and no other (A46).
-- [ ] Draws the red dot on every row of a session whose `unseen` is true, sends `session.seen` for
-      the conversation the person has in front of them (on opening it, on its window coming to the
-      front, and on a mark arriving while it is on screen), keeps the app icon's badge at the count
-      of unseen sessions that are open and held where the platform has a badge, and clears it on
-      sign-out; the conversation in front draws no dot and is not counted (A47).
+- [ ] Draws the dot of rule 22 on every row of a session whose `unseen` is true, sends
+      `session.seen` for the conversation the person has in front of them (on opening it, on its
+      window coming to the front, and on a mark arriving while it is on screen), keeps the app
+      icon's badge at the count of unseen sessions that are open and held where the platform has a
+      badge, and clears it on sign-out; the conversation in front draws no dot and is not counted
+      (A47).
 - [ ] Offers the dictation polish switch, model and strength only when `polish.enabled` is true
       (disabled with a note otherwise), polishes only the dictated span, keeps the dictated words one
       undo away, sends the words as dictated when the user sends first, and never sends a polished
@@ -6032,10 +6270,10 @@ with A65: the words carry `%@` for the gateway's name.
       is (A57).
 - [ ] Offers the "Resume after the limit resets" switch in Settings bound to the account's
       `preferences` — disabled with a note when `hello` carries none — shows a session's pending
-      `resume` above its transcript with the time, a way to change it and a way to cancel it, draws
-      the `resume` rows and a turn's `limit` end in the timeline, draws a `source: "resume"`
-      message in the person's bubble with its caption, and treats `trigger: "resume"` like
-      `remote` in the status line (A35).
+      `resume` above its transcript or over its composer with the time, a way to change it and a way
+      to cancel it, draws the `resume` rows and a turn's `limit` end in the timeline, draws a
+      `source: "resume"` message in the person's bubble with its caption, and treats
+      `trigger: "resume"` like `remote` in the status line (A35).
 - [ ] Offers **Close** — not Archive — on a row whose `control` is `remote` and that is not
       archived, asks first only while the session is working, offers Close on a row a terminal
       holds only as the next item says, and none on a row already in the Archive (A39).
@@ -6116,7 +6354,15 @@ with A65: the words carry `%@` for the gateway's name.
       again after Done (A71).
 - [ ] (iOS, Android, Mac, Windows) Draws no connection page, no access token page and no Connected
       apps section (A71).
+- [ ] Draws `activity` as rule 26 says or ignores it: never against the session's `state`, of an
+      offline device only a `reply`, and never from a cache; on `session.activity` replaces that
+      field of that one session, moves nothing in its lists, and skips a session it does not hold
+      (A73).
 
+- [ ] Opens a file named in a transcript as rule 27 says: asks only when it is pressed, joins the
+      pieces before it reads them, sends `modified` from the second one on, offers Copy path in
+      every state, asks a device whose `files` is not true for nothing, and runs nothing a file
+      holds (A77).
 - [ ] Decodes every fixture under `fixtures/` in its test suite.
 
 ---
@@ -6131,6 +6377,7 @@ with A65: the words carry `%@` for the gateway's name.
 | `fixtures/events/` | One event per kind, and one `tool_call` per `tool_kind` |
 | `fixtures/objects/` | Bare `Session` and `AgentInfo` objects that no frame fixture carries, including the two attachable agents and the shared sessions, Antigravity as a `device.agents` reply carries it (A64), and the task board of A62 (`board.json`) |
 | `fixtures/app/board.*.json`, `fixtures/app/reply.board.*.json` | The task board's requests, replies and `board.updated` (A62) |
+| `fixtures/app/session.activity.json`, `session.activity.described.json`, `session.activity.none.json`, `session.updated.activity.json` and `session.event.approval.json` | The line under a session's title: the frame with a command, with a command the agent described and with nothing, a summary that waits for an approval, and the approval whose `reason` that summary shows (A73) |
 | `fixtures/http/` | One body per HTTP request and response, except the MCP connector's (A71), which 3.10 shows inline |
 | `fixtures/stt/` | The five speech-to-text text frames |
 | `fixtures/timelines/claude.json` | A complete Claude Code turn, 41 events |
@@ -6152,7 +6399,7 @@ session_final, frames}`. Feed `frames` into a timeline reducer and the result mu
 Changes made after the contract was first frozen, each part of it. This document carries the
 amended wording; the list is here so a reader who knows the original text can see what moved.
 Numbers follow one sequence shared with components that are not in this repository, so a number
-whose change lies wholly outside it, such as A69, is not listed.
+whose change lies wholly outside it, such as A69 or A75, is not listed.
 
 **2026-09-09 A1 — `tool_kind`.** The tool-category field inside `tool_call` and `approval` events is
 named `tool_kind`, with values unchanged:
@@ -7304,6 +7551,32 @@ instance or with several TUIs in the directory; it leaves the Archive the next t
 typed in it (A15). Nothing changes on the wire, in the gateway or in the apps. Fixtures and schemas
 are unchanged. See 4.4, 6.3 and 9.
 
+**2026-12-23 A73 — what a session is doing, in one line.** A list of sessions could say that an
+agent was working and for how long, not on what; to learn which step it was on, what it wanted or
+what it had answered, a person had to open the conversation. A session now has `activity` (4.4): the
+tool call that is running, that the agent is thinking or writing, the approval or the question it
+waits for, or, once the turn is over, the first line of the last thing it said, or of the error that
+ended it, or that the usage limit did. A command goes by the agent's own words for what it is for,
+where it wrote any, and `described` marks such a line. The gateway works it out from the session
+events that pass through it, so it has it for a device of any version, and lays it over every
+summary it sends an app; it asks a device for nothing and calls no model. `activity` stays in the
+gateway's memory, for the 256 sessions of each account that were active last: never on disk, in a
+push or in a log, and out of what the voice assistant, task boards and connected apps read. Its line
+is kept fit for a screen others can see: a file's name, a site's host, a command's first line, with
+secrets masked, and never the output of a command or the content of a change. A change of it alone
+is a small frame of its own to the owner's apps, `session.activity`, at most every two seconds while
+a turn runs and at once when the agent asks or is done, and it moves no session in a list. For what
+an approval asks, `approval` gains `reason` (5.7), the agent's own words for why: Claude Code's
+description of a `Bash` command, Codex's reason, which the device dropped on the shared daemon, and
+Grok Build's description. Grok Build's approvals now also carry the `tool_kind` of the call instead
+of `other`, and a command of the Codex daemon's is no longer cut to make room for its repetition in
+`command_actions`, down to its first 64 bytes when it was long (5.7). A Codex command that only
+reads files is now a `read` call like any other agent's, not a `shell` one (5.5). An app from before the amendment ignores the fields and
+the frame; an app on an older gateway, or one shown an older device's approval, does without them.
+`fixtures/app/session.activity.json`, `session.activity.described.json`,
+`session.activity.none.json`, `session.updated.activity.json` and `session.event.approval.json` are
+the worked examples. See 1.2, 2.6, 3.4, 4.4, 5.5, 5.7, 6.1, 8, 9 and 10.
+
 **2026-12-25 A74 — project summaries for connected apps.** A connected app (A71) that was asked
 where a project stands had `get_session`, the last messages of one session, 50 at most: what was
 decided earlier, and what the project's other sessions wait for, it could not say. A gateway whose
@@ -7322,3 +7595,30 @@ closed, archived or removed, with its computer and its account, and 15 minutes a
 the session any more. What a model or an agent wrote is marked untrusted in the result, and logs
 hold ids and counts. `get_session` and the other tools, the apps, `rc-client`, the device socket and
 every frame are unchanged, and so are schemas and fixtures. See 1.1, 3.2, 3.9, 3.10, 6.4, 8 and 9.1.
+
+**2026-12-29 A76 — The subagents of a session.** A session said that something it started was still at
+work, never what. `Session.subagents` (4.4) lists the agents its agent put to work: how many work, and
+for each a name, its task, how it is doing and since when. The device reads them where the agent
+program tells of them: Claude Code, Codex and Grok do. Antigravity gives a client no such list and pi
+has no subagents, so their sessions have `null`. The list travels on the session like the rest of
+its state: a change is a `session.updated` that leaves `updated_at` alone, it is no event, is not in
+`session.history`, and is read anew after the device restarts. The gateway keeps and passes it on
+unread, and an app from before the amendment ignores it. `fixtures/objects/session.subagents.json` is
+the worked example. See 4.4.
+
+**2026-12-29 A77 — A file an agent names can be looked at.** An agent answers with the path of the
+picture it took or the report it wrote, and the file is on the computer the person is not sitting at:
+all an app could do with it was copy the path. `session.file` (6.3) reads the file on the session's
+computer, in pieces of at most 512 KiB, one asked for after the other, so that a large picture holds
+up neither the session's events nor the pings. Images and texts of any size can be shown, a long text
+as far as the person reads; of any other file the reply says that it cannot be. An agent often writes only the end
+of a path, so a relative one that is not in the session's folder is looked for among the files of its
+repository. Nobody but the session's owner can ask, as with every request about a session, and it adds
+no reach: the same person can already have an agent or a terminal on that computer read the same
+file. The gateway passes the pieces on and keeps nothing. Nothing is sent to an agent or to an AI
+service, and connected apps have no tool for it. A computer's owner switches it off with
+`[files] enabled = false` in the client's configuration. `Device.files` says whether a device does it:
+an app shows a device without it as one that shows no files, and an app from before the amendment
+copies the path as it did. `fixtures/app/session.file.json`, `session.file.next.json`,
+`reply.session.file.json`, `reply.session.file.image.json` and `reply.session.file.other.json` are the
+worked examples. See 2.6, 4.1, 6.3, 7.1, 8 (rule 27) and 9.

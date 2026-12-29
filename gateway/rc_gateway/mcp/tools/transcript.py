@@ -33,7 +33,14 @@ def blocks(events: list[Event]) -> list[Event]:
 
 def conversation(events: list[Event], count: int) -> list[Event]:
     """The last ``count`` user, agent and tool items."""
-    items = [item for item in (_item(event) for event in blocks(events)) if item is not None]
+    items: list[Event] = []
+    for event in blocks(events):
+        item = _item(event)
+        # A computer that has not been updated sends the words of a failure twice, as the reply and
+        # as the error, and the history of one that has been keeps them so.
+        if item is None or (event.get("kind") == "error" and items and _alike(item, items[-1])):
+            continue
+        items.append(item)
     return items[-count:]
 
 
@@ -58,9 +65,16 @@ def _item(event: Event) -> Event | None:
         role, text = "agent", block(event.get("text") or event.get("delta"), MESSAGE_CHARS)
     elif kind == "tool_call":
         role, text = "tool", _tool_line(event)
+    elif kind == "error" and (said := block(event.get("message"), MESSAGE_CHARS)):
+        # A client knows three roles, and what a failed turn says of itself is the agent's to say.
+        role, text = "agent", said
     else:
         return None
     return {"role": role, "text": text, "time": iso(event.get("ts"))}
+
+
+def _alike(item: Event, other: Event) -> bool:
+    return bool(item["role"] == other["role"] and item["text"] == other["text"])
 
 
 def _tool_line(event: Event) -> str:

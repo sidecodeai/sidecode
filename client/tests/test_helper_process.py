@@ -50,6 +50,15 @@ async def test_a_helper_runs_where_and_with_what_it_is_told_and_has_no_input(
     assert Path(folder).resolve() == tmp_path.resolve()
 
 
+async def test_a_helper_finds_what_it_is_given_on_its_input_and_then_its_end() -> None:
+    assert await run_helper("cat", timeout=SOON, given=b"a question\n") == Finished(
+        0, b"a question\n"
+    )
+    # More than a pipe holds, to a child that never reads it: the answer is still whole.
+    unread = await run_helper("echo", "done", timeout=SOON, given=b"x" * 1_000_000)
+    assert unread == Finished(0, b"done\n")
+
+
 async def test_a_helper_that_cannot_be_started_says_so(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         await run_helper(str(tmp_path / "missing"), timeout=SOON)

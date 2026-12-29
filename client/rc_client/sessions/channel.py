@@ -13,11 +13,13 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from ..agents.roster import all_over
 from ..attachments import without_paths
 from ..events import BLOCK_KINDS, DELTA_FLUSH_MS, bound_event, should_store
 from ..ids import block_uuid
 from ..models import UNSET, Session, SessionState, now_ms
 from ..registry import Registry
+from .busy import BUSY_STATES
 from .limits import LimitStop
 
 Publisher = Callable[[dict[str, Any]], Awaitable[None]]
@@ -169,6 +171,7 @@ class SessionChannel:
         """
         if touch:
             self.session.updated_at = now_ms()
+        self.session.subagents = self._subagents_now(self.session.subagents)
         self.registry.upsert_session(self.session)
         await self._publish({"type": "session.updated", "session": self.session.to_dict()})
 
@@ -278,6 +281,22 @@ class SessionChannel:
         done = sum(1 for item in items if item.get("status") == "completed")
         self.session.todos = {"total": len(items), "done": done} if items else None
         await self.publish_summary()
+
+    async def publish_subagents(self, subagents: dict[str, Any] | None) -> None:
+        """Say how the session's subagents are, where that changed (A76).
+
+        It is no activity of the session's: the row stays where it is listed.
+        """
+        subagents = self._subagents_now(subagents)
+        if subagents == self.session.subagents:
+            return
+        self.session.subagents = subagents
+        await self.publish_summary(touch=False)
+
+    def _subagents_now(self, subagents: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Nobody's session has nobody at work in it, whatever was last heard of them."""
+        held = self.session.control != "none" or self.session.state in BUSY_STATES
+        return subagents if held else all_over(subagents)
 
     # ----------------------------------------------------------------- turns
 

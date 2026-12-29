@@ -42,8 +42,9 @@ class _Output(asyncio.SubprocessProtocol):
         (self.err if fd == 2 else self.out).extend(data)
 
     def pipe_connection_lost(self, fd: int, exc: Exception | None) -> None:
-        # Output cut short by a failed read must not pass for all of it.
-        if exc is not None and not self.whole.done():
+        # Output cut short by a failed read must not pass for all of it. Input the helper did not
+        # want says nothing about its output.
+        if fd != 0 and exc is not None and not self.whole.done():
             self.whole.set_exception(exc)
 
     def connection_lost(self, exc: Exception | None) -> None:
@@ -60,11 +61,13 @@ async def run_helper(
     env: Mapping[str, str] | None = None,
     cwd: str | None = None,
     stderr: int = subprocess.DEVNULL,
+    given: bytes = b"",
 ) -> Finished:
     """Run one helper to its end and return what it printed.
 
     `env` is the whole environment, inherited when None. `stderr` is `DEVNULL`, `PIPE` to keep it
-    apart in `Finished.err`, or `STDOUT` to fold it into `Finished.out`. Standard input is empty.
+    apart in `Finished.err`, or `STDOUT` to fold it into `Finished.out`. `given` is all the helper
+    finds on its standard input, which is empty without it.
 
     Raises `TimeoutError` when the helper is not done within `timeout` seconds, and `OSError` when
     it cannot be started. However this ends, a cancelled caller included, a helper still running is
@@ -77,7 +80,7 @@ async def run_helper(
         loop.subprocess_exec(
             _Output,
             *args,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.PIPE if given else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=stderr,
             env=env,
@@ -86,6 +89,10 @@ async def run_helper(
     )
     try:
         transport, output = await asyncio.shield(starting)
+        stdin = transport.get_pipe_transport(0)
+        if isinstance(stdin, asyncio.WriteTransport):
+            stdin.write(given)
+            stdin.write_eof()
         # Only the end of the output says it is whole. A process the helper left behind may hold
         # it open, and what was read by then is never taken for the answer.
         async with asyncio.timeout(timeout):

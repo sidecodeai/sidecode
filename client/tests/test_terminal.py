@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import os
+import signal
 import uuid
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -22,7 +25,7 @@ from rc_client.config import Config, load_config, save_config
 from rc_client.daemon import Daemon
 from rc_client.errors import RcError
 from rc_client.terminal import MAX_TERMINALS, TerminalManager
-from rc_client.terminal.shell import MAX_OUTPUT_BYTES
+from rc_client.terminal.shell import MAX_OUTPUT_BYTES, Terminal
 from tests import test_daemon
 from tests.helpers import device_frame_validator
 from tests.test_gateway_link import FakeGateway
@@ -211,6 +214,27 @@ async def test_closing_a_terminal_ends_the_shell_and_reports_the_exit(
     assert exited["to"] == HOLDER
     assert "code" in exited
     assert daemon.terminals.count == 0
+
+
+async def test_a_shell_closed_before_it_leaves_the_daemon_s_group_is_signalled_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The child of a fork is in its parent's process group until it has a session of its own."""
+    child = await asyncio.create_subprocess_exec("sleep", "30")
+    to_groups: list[int] = []
+    monkeypatch.setattr(os, "killpg", lambda group, number: to_groups.append(group))
+    terminal = Terminal(
+        holder=HOLDER, cols=80, rows=24, publish=AsyncMock(), on_gone=lambda _: None
+    )
+    terminal._pid = child.pid
+    try:
+        assert os.getpgid(child.pid) == os.getpgrp()
+        terminal._signal(signal.SIGTERM)
+        assert await asyncio.wait_for(child.wait(), timeout=5) == -signal.SIGTERM
+        assert to_groups == []
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            child.kill()
 
 
 async def test_a_shell_that_exits_by_itself_is_reported(

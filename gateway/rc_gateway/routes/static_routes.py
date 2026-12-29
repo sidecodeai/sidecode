@@ -30,12 +30,12 @@ _NOT_THE_APP = ("api/", "ws/", "mcp/", "oauth/", ".well-known/oauth-")
 PLACEHOLDER_PAGE = """<!doctype html>
 <title>SideCode</title>
 <style>
- body { font: 15px -apple-system, system-ui, sans-serif; color: #111; background: #F5F5F4;
+ body { font: 15px -apple-system, system-ui, sans-serif; color: #161618; background: #F5F5F5;
         margin: 0; display: grid; place-items: center; height: 100vh; }
- main { background: #fff; border: 1px solid #E6E5E1; border-radius: 16px; padding: 32px 40px;
+ main { background: #fff; border: 1px solid #E6E6EA; border-radius: 26px; padding: 32px 40px;
         max-width: 520px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
  h1 { font-size: 17px; margin: 0 0 8px; }
- p { color: #6B6B6B; margin: 0 0 8px; line-height: 1.6; }
+ p { color: #67676B; margin: 0 0 8px; line-height: 1.6; }
  code { font-family: ui-monospace, SF Mono, Menlo, monospace; font-size: 13px; }
 </style>
 <main>

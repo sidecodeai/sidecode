@@ -56,6 +56,7 @@ APP_FRAME_TYPES = (
     "device.updated",
     "device.removed",
     "session.updated",
+    "session.activity",
     "session.removed",
     "session.event",
     "pairing.progress",
@@ -76,6 +77,7 @@ APP_FRAME_TYPES = (
     "session.set",
     "session.history",
     "session.block",
+    "session.file",
     "session.commands",
     "session.command",
     "session.queue_remove",
@@ -122,6 +124,7 @@ FORWARDED_TYPES = (
     "session.set",
     "session.history",
     "session.block",
+    "session.file",
     "session.commands",
     "session.command",
     "session.queue_remove",
@@ -241,11 +244,15 @@ PATH_SCHEMAS = {
     "objects/agent.pi.json": ("objects.json", "AgentInfo"),
     "objects/agent.antigravity.json": ("objects.json", "AgentInfo"),
     "objects/session.resume-pending.json": ("objects.json", "Session"),
+    "objects/session.subagents.json": ("objects.json", "Session"),
     "app/reply.session.create.json": ("app_frames.json", "ReplySessionCreate"),
     "app/reply.session.send.json": ("app_frames.json", "ReplySessionSend"),
     "app/reply.session.set.json": ("app_frames.json", "ReplySessionSet"),
     "app/reply.session.set.rename.json": ("app_frames.json", "ReplySessionSet"),
     "app/reply.session.block.json": ("app_frames.json", "ReplySessionBlock"),
+    "app/reply.session.file.json": ("app_frames.json", "ReplySessionFile"),
+    "app/reply.session.file.image.json": ("app_frames.json", "ReplySessionFile"),
+    "app/reply.session.file.other.json": ("app_frames.json", "ReplySessionFile"),
     "app/reply.session.commands.json": ("app_frames.json", "ReplySessionCommands"),
     "app/reply.session.takeover.json": ("app_frames.json", "ReplySessionTakeover"),
     "app/reply.session.archive.json": ("app_frames.json", "ReplySessionArchive"),
@@ -377,9 +384,10 @@ def check_event_bounds(document: Any) -> list[str]:
         size = len(json.dumps(value, ensure_ascii=False).encode())
         if size > MAX_EVENT_BYTES:
             problems.append(f"bounds: {pointer} event is {size} B, over the 64 KiB frame limit")
-        if value.get("kind") != "tool_call":
+        if value.get("kind") not in ("tool_call", "approval"):
             continue
-        if "input" in value:
+        # A plan has a larger bound of its own and says `plan_truncated` (A54).
+        if "input" in value and value.get("approval_kind") != "plan":
             size = len(json.dumps(value["input"], ensure_ascii=False).encode())
             if size > MAX_TOOL_INPUT_BYTES and not value.get("input_truncated"):
                 problems.append(f"bounds: {pointer}/input is {size} B without input_truncated")

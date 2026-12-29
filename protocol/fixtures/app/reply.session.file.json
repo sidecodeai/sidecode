@@ -1,0 +1,13 @@
+{
+  "type": "reply",
+  "id": "6d0b8c52-3f3e-4c38-9f0e-5a1f7e2c9b41",
+  "ok": true,
+  "result": {
+    "path": "/Users/me/dev/gateway/docs/refresh-window.md",
+    "size": 70,
+    "modified": 1788944421000,
+    "kind": "text",
+    "data": "IyBSZWZyZXNoIHdpbmRvdwoKQSB0b2tlbiBpcyByZWZyZXNoZWQgKio2MCBzZWNvbmRzKiogYmVmb3JlIGl0IGVuZHMuCg==",
+    "next": null
+  }
+}

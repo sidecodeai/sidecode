@@ -6,7 +6,7 @@
   "request_id": "33bc8c3b-49a9-4894-94e1-836422c63bb7",
   "tool": "shell",
   "tool_kind": "shell",
-  "title": "npm run typecheck",
+  "title": "/bin/zsh -lc 'npm run typecheck'",
   "input": {
     "command": "/bin/zsh -lc 'npm run typecheck'",
     "cwd": "/Users/me/dev/web",

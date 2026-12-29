@@ -27,7 +27,7 @@ OPTIONAL_AGENT_FIELDS = {
     "shared_steer",
     "speeds",
 }
-OPTIONAL_SESSION_FIELDS = {"speed", "resume"}
+OPTIONAL_SESSION_FIELDS = {"speed", "subagents", "resume"}
 # Object fixtures a device never decodes: a task board (A62) passes only between
 # the gateway and the apps.
 APP_ONLY_OBJECTS = frozenset({"board"})

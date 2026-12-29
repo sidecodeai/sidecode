@@ -290,9 +290,9 @@ Without an event to react to, the gateway listens for itself:
   transcript tail 3 500 characters in lines of at most 700). The backend prompt repeats the rule.
 - Sending is two-step. `prepare_message` stores one draft per call (replaced by a newer one, expires
   after 3 minutes, at most 2 000 characters, at most 5 sent per call; a failed send restores the
-  draft and is not counted). Sending goes through `Hub.send_session_as`: the same checks and side
-  effects as an app's `session.send` (mode `auto`) under the caller's account, with no app
-  connection attached.
+  draft, unless it was cancelled meanwhile or a newer one has replaced it, and is not counted).
+  Sending goes through `Hub.send_session_as`: the same checks and side effects as an app's
+  `session.send` (mode `auto`) under the caller's account, with no app connection attached.
 - **`confirm_send` is a soft gate** (`live/gate.py`), built only from what the gateway itself
   observes, in this order, for the draft in question: (1) the model has been handed the draft; (2)
   at least 2 s of the assistant's voice then arrives (the read-back), summed from the draft being
@@ -328,7 +328,10 @@ Without an event to react to, the gateway listens for itself:
   of Send: `draft.result` with `ok: true`, then the `draft` update with `null`. The card is not
   cleared while a send is under way (the computer has it until it replies), by either route
   (`live/draft_panel.py`), so that order holds however long the computer takes, and a send that
-  fails leaves the card where it was.
+  fails leaves the card where it was. A cancel that comes while the computer has the message cannot
+  call it back, but it holds (`live/drafts.py`): if the send fails the draft does not wait for a yes
+  again, its card goes, and the model is told of the cancel as of any other, once. If the computer
+  takes the message, it was sent and the cancel came too late.
 - **The `working` hint** (`live/work.py`). A backend response is in flight from the first nested
   event that names its id (`response.created`, in practice) until its final event, and a tool is
   work from the moment the model's call is taken up until its answer has been handed back. The
@@ -509,10 +512,10 @@ generic note, "not enabled for this account", and no Start.
 
 Before its first call for each gateway and account the web asks the person's permission, in the
 words frozen in `protocol/PROTOCOL.md` 8.1 (A1 to A11), naming the service the status names, and
-Settings › Voice gains the **Voice assistant** switch that withdraws it and ends an open call (A65);
-the permission lives in the browser's local storage under the account, as `<text version>|<provider
-name>`, and goes at sign-out. The screen comes back when its words change and when the gateway
-reports another provider name.
+Settings › Voice gains the **Voice assistant** switch that withdraws it, and a call that is on in any
+tab of the browser ends with it (A65); the permission lives in the browser's local storage under the
+account, as `<text version>|<provider name>`, and goes at sign-out. The screen comes back when its
+words change and when the gateway reports another provider name.
 
 An account that is offered the assistant but cannot have a call now (`enabled`, not `available`,
 which only a policy that bills its calls says) gets the panel with the reason in place of Start (and
@@ -531,33 +534,43 @@ refusal of a call before it starts, or as the `ended` reason of one that was und
 - The call (`liveCall.ts`) is page-level state, not a screen's: the socket, the microphone, the
   audio context and the voice live in a module, and the call's view, the account's saved
   conversations and the draft the panel was last brought up for live in a store (`store.ts`). A
-  route change, StrictMode's double mounting and a change of interface language (which only
-  re-words the panel) leave it alone. `useLiveHost`, called once in `App` inside the router, tells
-  it the two things only its surroundings know: which session's chat is on screen, and when the
-  account or the page goes away.
+  route change, StrictMode's double mounting and a change of interface language (which only re-words
+  the panel) leave it alone. `useLiveHost`, called once in `App` inside the router, tells it the two
+  things only its surroundings know: which session's chat is on screen, and when the account, one of
+  its permissions or the page goes away.
 - It ends when the person hangs up (the microphone and the voice stop at once and the gateway's
   goodbye is waited for 1.5 s), when the gateway ends it, when the signed-in account changes or
   signs out (`hangup` goes first, the conversation is saved, and the page drops that account's
-  history from memory), and when the page is closed or reloaded (`pagehide`: `hangup` first, the
-  conversation saved). Nothing else lets go of it and nothing resumes it: a reload ends it.
+  history from memory), when the permission for it is withdrawn, in this tab or in another one of
+  the browser, and when the page is closed or reloaded (`pagehide`: `hangup` first, the conversation
+  saved). A permission given in new words or for another service is not withdrawn, and one that the
+  browser could not keep was never there to go, so neither ends a call. Nothing else lets go of it
+  and nothing resumes it: a reload ends it.
 - Start asks for the microphone with echo cancellation, noise suppression and level control, dials
   `/ws/live`, and streams 20 ms frames only after `ready`; a frame is dropped rather than queued
   when 96 KiB are already waiting to go. Hang up is available from the moment the call starts
-  connecting (a click in the first 0.7 s is taken for the second half of a double click on Start
-  and ignored); it releases the socket, the microphone and the audio context, and a microphone
-  still being asked for is let go of when the browser grants it. A gateway that has not said
-  `ready` in 25 s, or that is silent for 10 s, is taken as gone.
+  connecting (a click in the first 0.7 s is taken for the second half of a double click on Start and
+  ignored); it releases the socket, the microphone and the audio context, and a microphone still
+  being asked for is let go of when the browser grants it. A call given up before its audio has
+  woken asks for none. A gateway that has not said `ready` in 25 s, or that is silent for 10 s, is
+  taken as gone.
 
 ### The entry and the panel
 
-- The entry sits in the top bar, in the chat page's header and in the terminal page's header, one
-  at a time as the route changes, and each shows the same call. The panel is a portal on the page's
-  body, placed under the enclosing `header` (the bar the button is in), so no bar's clipping moves
-  it. With the panel closed the button says a call is on (a dot in the colour of who is speaking,
-  and a different accessible name; a muted call shows a crossed microphone). A draft waiting for a
-  yes opens the panel, once for each draft, on whatever page the person is on. A change of page
-  closes the panel, except that while a draft is still waiting for a yes the entry on the new page
-  opens it again.
+- The entry is a button in the top bar and in the terminal page's header (`LiveEntry`). A
+  conversation has no button at rest: Voice assistant is an item of its header's "…" menu, and while
+  a call is on the button stands beside that "…" (`chat/header/CallCell.tsx`). A page that draws
+  none of these — a new session, `/connect`, a conversation that is gone — shows a call that is on in its top right corner: the same button on a disc of glass, with
+  the same panel, drafts and permission screen (`CallCorner.tsx`). `App` draws it beside its routes,
+  and a page with an entry says so (`usePageEntry.ts`), so that a page added later has it too; with
+  no call on there is no trace of it, and the gateway is asked nothing. One entry is there at a time
+  as the route changes, and each shows the same call. The panel is a portal on the page's body,
+  placed 8 px under the bar, the capsule or the disc its entry is in, so no bar's clipping moves it.
+  With the panel closed the button says a call is on (a dot in the colour of who is speaking, and a
+  different accessible name; a muted call shows a crossed microphone). A draft waiting for a yes
+  opens the panel, once for each draft, on whatever page the person is on. A change of page closes
+  the panel, except that while a draft is still waiting for a yes the entry on the new page opens it
+  again.
 - During a call the panel shows the status line, the conversation, the draft card, Mute and Hang
   up. The status line says Connecting…, Ending…, Speaking, Hearing you, **Checking…** (the
   gateway's `working` is on, and nobody is speaking), then Muted or Listening, with the minutes
@@ -619,7 +632,7 @@ refusal of a call before it starts, or as the `ended` reason of one that was und
 | `LIVE_ASSISTANT_ENABLED` | `false` | Switch |
 | `LIVE_OPENAI_API_KEY` | empty | The key; stays on the gateway. No key, no feature |
 | `LIVE_ALLOWED_USERS` | empty | Read by the default policy: comma-separated usernames; empty means nobody |
-| `LIVE_MODEL` | `gpt-live-1` | The voice model |
+| `LIVE_MODEL` | `gpt-live-1.2` | The voice model |
 | `LIVE_BACKEND_MODEL` | `gpt-6-luna` | The text model the voice model delegates to |
 | `LIVE_VOICE` | empty | `audio.output.voice`; left out when empty (the service default) |
 | `LIVE_IDLE_TIMEOUT_SECONDS` | `90` | Hang up after this long with no speech |
@@ -639,21 +652,26 @@ settings that `/ws/app` and `/ws/stt` need apply. The microphone stream keeps th
 - `web/src/features/live/`, `web/tests/live/`
 - `docs/LIVE_ASSISTANT.md`
 
-Outside those: `gateway/rc_gateway/app.py` (the `mount_live` import and call, and the
-`live.close()` lines in the lifespan); in the web app, `web/src/layout/AppLayout.tsx`,
-`web/src/features/chat/ChatHeader.tsx` and `web/src/features/devices/TerminalPage.tsx` (the
-`LiveEntry` import and element in each), `web/src/App.tsx` (the `useLiveHost` import, the call and
-its comment) and `web/src/features/chat/chat.css` (the `@media (max-width: 480px)` rule for
-`.chat-header-actions:has(.live-entry) .usage-chip`); the `LIVE_*` lines in `.env.example`; and the
-one core touch, **`gateway/rc_gateway/hub.py` and `gateway/rc_gateway/replay.py`**:
-`Hub.send_session_as`, `Hub.session_tail` and `ReplayBuffer.tail`, plus the `_Origin` /
-`_forward_from` / `_deliver` refactor that lets `_forward` and the internal sender share one code
-path.
+Outside those: `gateway/rc_gateway/app.py` (the `mount_live` import and call, and the `live.close()`
+lines in the lifespan); in the web app, `web/src/layout/AppLayout.tsx` (the `LiveEntry` import, the
+element and the `topbar-assistant` disc round it, whose rules are in `layout.css`),
+`web/src/features/devices/TerminalPage.tsx` (the import and the element, and its rule in
+`terminal.css`), `web/src/App.tsx` (the `useLiveHost` import, the call and its comment, and
+`CallCorner` with its import and its comment), the conversation's header in
+`web/src/features/chat/header/` — `CallCell.tsx` whole, `ChatControls.tsx` (`usePageEntry`, and
+`useLiveEntry` and what is made of it: the cell, the menu's item and `LiveSurface`),
+`useHeaderView.ts` (its `live` parameter) and `header.css` (the rules for `.live-entry`) — the
+`.live-panel` exception in `web/src/features/chat/useSidebarFold.ts`, the microphone a call holds
+(`web/src/features/chat/MicHeldNotice.tsx` whole, and `micHeld` in `useComposerVoice.ts` and
+`ComposerNotices.tsx`), and the assistant's row in `web/src/features/settings/VoiceGroup.tsx`; the
+`LIVE_*` lines in `.env.example`; and the one core touch, **`gateway/rc_gateway/hub.py` and `gateway/rc_gateway/replay.py`**: `Hub.send_session_as`,
+`Hub.session_tail` and `ReplayBuffer.tail`, plus the `_Origin` / `_forward_from` / `_deliver` refactor
+that lets `_forward` and the internal sender share one code path.
 
 To remove the feature: delete the folders above; remove the lines named above in `app.py`, the web
-files, `chat.css` and `.env.example`; and reverse-apply what the feature changed in `hub.py` and
-`replay.py`, which is what the commit that added `gateway/rc_gateway/live/__init__.py` did to them.
-Check first, then apply:
+files and `.env.example`; and reverse-apply what the feature changed in `hub.py` and `replay.py`,
+which is what the commit that added `gateway/rc_gateway/live/__init__.py` did to them. Check first,
+then apply:
 
 ```sh
 first=$(git log --diff-filter=A --format=%H -- gateway/rc_gateway/live/__init__.py)
@@ -770,10 +788,9 @@ apart.
 - Captions go through the gateway while they are on, and the gateway never stores them. The
   conversation history is the client's own: per browser or per app install, and per account, never
   shared and never sent to the gateway.
-- On the web, dictation on the chat page is heard by the assistant unless the person mutes; nothing
-  mutes it for them. The apps keep the two apart: a dictation and a call exclude each other.
-- A chat page for a session that does not exist shows no header, and so no entry, though a call
-  that is on goes on.
+- On the web a dictation cannot be started during a call, and the composer says why (A66), but a
+  call can be started during a dictation: the assistant then hears what is dictated unless the
+  person mutes. In the apps each excludes the other.
 - `starved` is the gateway's estimate: the pacer assumes the browser plays in real time from the
   moment it receives a frame, and how long the voice counts as heard is only as good as the
   browser's own playout delay report (400 ms is assumed until it comes).

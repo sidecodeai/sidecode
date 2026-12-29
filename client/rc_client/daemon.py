@@ -37,6 +37,7 @@ from .channel.settings import write_settings
 from .child_env import scrub_parent_secrets
 from .config import Config
 from .errors import AgentStarting, RcError
+from .files import find_file, parse_ask, read_piece
 from .fs import list_dirs, make_dir, merge_recents
 from .gateway import GatewayLink, Handler
 from .git import git_info
@@ -424,6 +425,7 @@ class Daemon:
             "agents": self._said,
             "sessions": self.hub.snapshot(),
             "terminal": self.config.terminal.enabled,
+            "files": self.config.files.enabled,
         }
 
     # -------------------------------------------------------------- handlers
@@ -490,6 +492,7 @@ class Daemon:
             "session.set": self.hub.set_options,
             "session.history": self.hub.history,
             "session.block": self.hub.block,
+            "session.file": self._session_file,
             "session.commands": self.hub.commands,
             "session.command": self.hub.command,
             "session.queue_remove": self.hub.queue_remove,
@@ -520,6 +523,15 @@ class Daemon:
     async def _device_dirs(self, params: dict[str, Any]) -> dict[str, Any]:
         recents = merge_recents(self._session_recents())
         return await asyncio.to_thread(list_dirs, params.get("path"), recents)
+
+    async def _session_file(self, params: dict[str, Any]) -> dict[str, Any]:
+        """A77: a piece of a file an agent named, for the person to look at in an app."""
+        if not self.config.files.enabled:
+            raise RcError("unsupported", "this device does not show files")
+        entry = self.hub.entry(str(params.get("session_id") or ""))
+        ask = parse_ask(params)
+        path = await find_file(ask.path, entry.session.cwd)
+        return await asyncio.to_thread(read_piece, path, ask.offset, ask.modified)
 
     async def _device_mkdir(self, params: dict[str, Any]) -> dict[str, Any]:
         """A37: make one folder where a session will work, and list it."""

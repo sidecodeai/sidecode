@@ -30,6 +30,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from .activity import FIELD as ACTIVITY
 from .logging import logger
 from .migrations import Migration, apply_migrations
 from .unseen import FIELD, is_closed, next_unseen, shows, with_mark
@@ -166,6 +167,8 @@ class SessionIndex:
             # decide it, read here so nothing written since the caller's last look is lost.
             stored = dict(summary)
             stored.pop(FIELD, None)
+            # A73: the gateway's too, and only ever in memory: it is laid over what apps are sent.
+            stored.pop(ACTIVITY, None)
             stored["last_seq"] = merged_seq
             marked = not closing and _mark_after(row, stored)
             connection.execute(

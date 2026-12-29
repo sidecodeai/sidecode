@@ -70,7 +70,7 @@ Exit codes: `0` success, `1` runtime failure, `2` usage error, `3` not enrolled.
 
 ### Optional settings
 
-`enroll` writes the four required keys. Three sections may be added by hand; all
+`enroll` writes the four required keys. Four sections may be added by hand; all
 have safe defaults, and an unreadable or out-of-range value falls back to them.
 
 ```toml
@@ -83,6 +83,9 @@ setting_sources = ["project", "local"]
 
 [terminal]
 enabled = true      # offer a shell to the apps (A38)
+
+[files]
+enabled = true      # show the apps a file an agent names (A77)
 ```
 
 `mirror` bounds what a freshly enrolled device publishes. Without it a developer
@@ -100,6 +103,13 @@ behalf.
 default, an app may open the person's login shell in a pseudo-terminal and drive
 it through the gateway; `enabled = false` is reported in `hello` and every
 `terminal.*` request is answered `unsupported`.
+
+`files` decides whether the apps may show a file an agent names in its reply.
+With it on, which is the default, pressing the name reads the file from this
+computer through the gateway, as the user the client runs as; nothing is
+written, and neither the file nor its path is logged. `enabled = false` is
+reported in `hello`, `session.file` is answered `unsupported`, and the apps say
+that this computer shows no files and offer to copy the path.
 
 `RC_CLIENT_HOME` overrides the directory. The background service is a launchd
 user agent labelled `dev.remote-control.client` on macOS, and a systemd user
@@ -134,6 +144,9 @@ survives logout).
   `agy acp` per session as a thin ACP client, lists `agy`'s conversations with a
   process of its own and reads its quota with `agy -p "/usage"`, never its files.
   All five translate their agent's output into the same block timeline.
+  Claude Code's models are aliases, so `agents/claude/model_names.py` asks the
+  CLI, without a model call or a session, which version each one runs, and the
+  apps show "Opus 5.6" before a session has begun.
 * **Codex daemon** (`agents/codex/daemon/`) — one JSON-RPC connection, spoken as
   WebSocket over the machine's shared `codex app-server` control socket, that
   becomes the session index and the event stream for every Codex thread when the

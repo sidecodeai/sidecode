@@ -180,7 +180,7 @@ class ToolRunner:
             self._drafts.restore(draft)
             raise
         self._gate.forget()
-        self._drafts.sent += 1
+        self._drafts.went(draft)
         log.info("live message sent", session_id=draft.session_id, accepted=accepted)
         return {
             "notice": UNTRUSTED_NOTICE,

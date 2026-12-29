@@ -11,6 +11,9 @@ from typing import Any
 
 MAX_QUESTIONS = 4
 
+# What an app is told of the words typed for a secret.
+SECRET_WORDS = "••••••"
+
 
 def question_blocks(params: dict[str, Any]) -> list[dict[str, Any]]:
     """The protocol `question.questions` array for one Codex request."""
@@ -38,6 +41,15 @@ def question_blocks(params: dict[str, Any]) -> list[dict[str, Any]]:
             }
         )
     return questions
+
+
+def shown_answers(questions: list[dict[str, Any]], answers: dict[str, Any]) -> dict[str, Any]:
+    """The answers as the block tells them: the words typed for a secret go to Codex alone."""
+    secret = {str(question["id"]) for question in questions if question["secret"]}
+    return {
+        key: SECRET_WORDS if str(key) in secret and isinstance(value, str) else value
+        for key, value in answers.items()
+    }
 
 
 def answers_payload(

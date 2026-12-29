@@ -925,6 +925,46 @@ async def test_an_approval_offers_the_options_the_daemon_lists(harness: Harness)
     assert harness.events("approval")[-1]["decision"] == {"option_id": "allow", "by": "remote"}
 
 
+async def asked_to_write(harness: Harness, size: int) -> tuple[str, dict[str, Any]]:
+    """A command with `size` bytes to write, and its card. Codex sends such a one twice: as the
+    command, and as the one action it makes of it."""
+    command = "cat > notes.md <<'EOF'\n" + "x" * size + "\nEOF"
+    await started(harness, loaded=[THREAD])
+    await harness.daemon.ask(
+        11,
+        "item/commandExecution/requestApproval",
+        {
+            "threadId": THREAD,
+            "turnId": "turn-1",
+            "itemId": "exec-1",
+            "command": command,
+            "cwd": "/repo",
+            "commandActions": [{"type": "unknown", "command": command}],
+            "availableDecisions": ["accept", "cancel"],
+        },
+    )
+    await settle(lambda: harness.events("approval"))
+    return command, harness.events("approval")[0]
+
+
+async def test_a_command_that_fits_is_shown_whole_without_its_repetition(harness: Harness) -> None:
+    command, card = await asked_to_write(harness, 5_000)
+    assert card["input"] == {"command": command, "cwd": "/repo"}
+    assert "input_truncated" not in card
+
+
+async def test_a_command_too_long_by_itself_is_cut_for_its_own_length(harness: Harness) -> None:
+    command, card = await asked_to_write(harness, 12_000)
+    shown, mark, rest = card["input"]["command"].partition("\n…[truncated]")
+    assert (mark, rest) == ("\n…[truncated]", "")
+    assert command.startswith(shown)
+    # Beside its repetition it was cut to the 64 bytes a shortened string never goes below.
+    assert len(shown) > 5_000
+    assert card["input_truncated"] is True
+    whole = await harness.hub.block({"session_id": THREAD, "block_id": card["block_id"]})
+    assert whole["event"]["input"]["command"] == command
+
+
 async def test_the_amendment_option_carries_its_payload_back(harness: Harness) -> None:
     await started(harness, loaded=[THREAD])
     amendment = {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": ["touch", "a.txt"]}}
@@ -997,6 +1037,29 @@ async def test_a_question_is_answered_with_the_option_labels(harness: Harness) -
     )
     answer = await asyncio.wait_for(harness.daemon.answers.get(), timeout=2)
     assert answer["result"] == {"answers": {"q1": {"answers": ["Right"]}}}
+
+
+async def test_the_words_of_a_secret_go_to_codex_alone(harness: Harness) -> None:
+    await started(harness, loaded=[THREAD])
+    asked = [
+        {"id": "key", "question": "Which key?", "isSecret": True},
+        {"id": "name", "question": "Which name?"},
+    ]
+    await harness.daemon.ask(
+        15,
+        "item/tool/requestUserInput",
+        {"threadId": THREAD, "turnId": "turn-1", "itemId": "ask-2", "questions": asked},
+    )
+    await settle(lambda: harness.events("question"))
+    card = harness.events("question")[0]
+    said = {"key": "words-for-codex", "name": "demo"}
+    await harness.hub.answer(
+        {"session_id": THREAD, "request_id": card["request_id"], "answers": said}
+    )
+    answer = await asyncio.wait_for(harness.daemon.answers.get(), timeout=2)
+    assert answer["result"]["answers"]["key"] == {"answers": ["words-for-codex"]}
+    await settle(lambda: len(harness.events("question")) == 2)
+    assert harness.events("question")[1]["answers"] == {"key": "••••••", "name": "demo"}
 
 
 def test_option_mapping_covers_the_amendment_vocabulary() -> None:
@@ -1831,10 +1894,32 @@ def test_the_items_that_name_a_subagent_say_whether_it_is_working() -> None:
     # A `close_agent` call ends every agent it addresses, states or no states.
     closing = {"type": "collabAgentToolCall", "tool": "close_agent", "receiverThreadIds": [CHILD]}
     assert children.child_states(closing, completed=True) == {CHILD: False}
+    closing["tool"] = "closeAgent"
+    assert children.child_states(closing, completed=True) == {CHILD: False}
+    # The words of Codex 0.180, each inside the object it sends around them.
+    for word, working in {
+        "pendingInit": True,
+        "running": True,
+        "completed": False,
+        "errored": False,
+        "interrupted": False,
+        "shutdown": False,
+        "notFound": False,
+    }.items():
+        said = dict(spawn, agentsStates={CHILD: {"status": word, "message": None}})
+        assert children.child_states(said, completed=True) == {CHILD: working}, word
     # An activity row is work under way until the row itself completes.
     activity = {"type": "subAgentActivity", "agentThreadId": CHILD, "agentPath": "reviewer"}
     assert children.child_states(activity, completed=False) == {CHILD: True}
     assert children.child_states(activity, completed=True) == {CHILD: False}
+    # Codex 0.180 completes that row as it writes it, and its kind says what happened.
+    for kind, working in {"started": True, "completed": False, "interrupted": False}.items():
+        for completed in (False, True):
+            row = dict(activity, kind=kind)
+            assert children.child_states(row, completed=completed) == {CHILD: working}, kind
+    assert children.child_states(dict(activity, kind="interacted"), completed=True) == {}
+    assert children.started_child({"item": dict(activity, kind="started")}) == CHILD
+    assert children.started_child({"item": dict(activity, kind="completed")}) is None
     assert children.child_states({"type": "agentMessage", "text": "hi"}, completed=True) == {}
 
 

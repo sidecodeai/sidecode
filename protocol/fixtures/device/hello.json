@@ -230,5 +230,6 @@
       "queued": 0
     }
   ],
-  "terminal": true
+  "terminal": true,
+  "files": true
 }

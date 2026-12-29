@@ -11,6 +11,7 @@ from typing import Any
 from ...attachments import Attachment, describe, discard, materialise, wire_attachments
 from ...child_env import sanitized_child_env
 from ...errors import RcError
+from ...events import approval_reason
 from ...logging_setup import logger
 from ...models import UNSET, Command, SpeedSetting, now_ms
 from ...sessions.channel import SessionChannel
@@ -19,7 +20,7 @@ from ..base import Emit
 from . import commands as slash
 from .echoes import Echo, EchoLog
 from .models import ModelCatalog, tier_id
-from .prompts import answers_payload, question_blocks
+from .prompts import answers_payload, question_blocks, shown_answers
 from .reports import ThreadFacts
 from .rpc import REQUEST_TIMEOUT, CodexAppServer
 from .translate import CodexTranslator, item_type, text_of
@@ -500,13 +501,10 @@ class CodexRunner:
             "options": _PERMISSION_OPTIONS if permission else _COMMAND_OPTIONS,
         }
         # A patch approval carries no patch of its own: the change was streamed
-        # as a fileChange item, so show that diff rather than an empty card.
-        item_id = str(params.get("itemId") or "")
-        if "fileChange" in method and item_id:
-            diff = self._translator.pending_diff(item_id)
-            if diff:
-                base["diff"] = diff
-                base["title"] = str(diff.get("path") or base["title"])
+        # as a fileChange item, so show that rather than an empty card.
+        if "fileChange" in method:
+            base.update(self._translator.pending_change(str(params.get("itemId") or "")))
+        base.update(approval_reason(params.get("reason"), base["title"]))
         await self.channel.emit("approval", status="pending", **base)
         await self.channel.set_state("needs_approval")
         decision = await self._wait_for(request_id)
@@ -556,7 +554,7 @@ class CodexRunner:
         await self.channel.emit(
             "question",
             status="resolved" if reply else "expired",
-            **({"answers": answers} if reply else {}),
+            **({"answers": shown_answers(questions, answers)} if reply else {}),
             **base,
         )
         await self.channel.set_state("running")

@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from ...channel import shim
 from ...channel.versions import runs_tool_batch_hooks
 from ...models import AgentInfo, Choice, Command, Session
 from ..base import SessionRunner
 from ..registry import CloseSpec, DetectContext, RenameSpec, RunnerSpec
-from . import account, ending, renaming, runtime
+from . import account, ending, model_names, renaming, runtime
 from .adapter import ClaudeRunner
 from .commands import COMMANDS
 
 AGENT = "claude"
 
+# Aliases: the CLI picks the version behind each, and `model_names.py` asks it which.
 MODELS = [
     Choice("default", "Default"),
     Choice("fable", "Fable"),
@@ -66,7 +69,12 @@ async def detect(context: DetectContext) -> AgentInfo:
     version = await runtime.probe_version(path) if path else None
     # An agent that is not here is not signed in anywhere either, and the wire
     # says "the device did not look" by leaving `accounts` out altogether (A33).
-    accounts = await account.detect(context.limits, proxy=context.proxy) if path else None
+    accounts = None
+    models = list(MODELS)
+    if path:
+        accounts, models = await asyncio.gather(
+            account.detect(context.limits, proxy=context.proxy), model_names.named(path, MODELS)
+        )
     # Typing into the terminal is the shim's doing, so what it can do depends
     # on the shim being installed and first on PATH. Stopping a turn is the
     # same keystroke route — Escape — so it rides on the same condition (A42).
@@ -80,7 +88,7 @@ async def detect(context: DetectContext) -> AgentInfo:
         available=bool(path),
         version=version,
         path=path,
-        models=list(MODELS),
+        models=models,
         default_model=DEFAULT_MODEL,
         permission_modes=list(PERMISSION_MODES),
         default_permission_mode="default",

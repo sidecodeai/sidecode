@@ -27,6 +27,7 @@ from ...attachments import Attachment, describe, drop, store, wire_attachments
 from ...child_env import child_env_tombstones
 from ...config import DEFAULT_CLAUDE_SETTING_SOURCES
 from ...errors import RcError
+from ...events import approval_reason
 from ...logging_setup import logger
 from ...models import UNSET, Command, SpeedSetting, now_ms
 from ...sessions.channel import SessionChannel
@@ -37,7 +38,7 @@ from . import subagents, transcripts
 from .commands import COMMANDS, COMPACT
 from .plans import KEEP, PLAN_TOOL, fit_plan, plan_fields, plan_from_file, plan_text, verdict
 from .questions import QUESTION_TOOL
-from .tools import reads_session_file, tool_kind
+from .tools import described, reads_session_file, tool_kind, tool_title
 from .translate import ClaudeTranslator
 
 log = logger("rc_client.claude")
@@ -238,6 +239,9 @@ class ClaudeRunner:
         if emit.kind == "meta":
             await self.channel.set_meta(**emit.fields)
             return
+        if emit.kind == "error":
+            # A failure stands below all that was streamed before it came.
+            await self.channel.flush_all()
         await self.channel.emit(emit.kind, **emit.fields)
 
     async def _finish_turn(self, completion: dict[str, Any]) -> None:
@@ -419,6 +423,7 @@ class ClaudeRunner:
             raise RcError("agent_unavailable", "the Claude session is not connected")
         self._turn_done.clear()
         self._turn_started_at = now_ms()
+        self._translator.begin_turn()
         try:
             await self.channel.begin_turn(source)
             await client.query(prompt)
@@ -574,12 +579,12 @@ class ClaudeRunner:
     async def _ask_approval(
         self, tool_name: str, tool_input: dict[str, Any], context: ToolPermissionContext
     ) -> PermissionResultAllow | PermissionResultDeny:
-        from .tools import tool_title
-
+        title = context.title or tool_title(tool_name, tool_input, self._cwd)
         base: dict[str, Any] = {
             "tool": tool_name,
             "tool_kind": tool_kind(tool_name),
-            "title": context.title or tool_title(tool_name, tool_input, self._cwd),
+            "title": title,
+            **approval_reason(described(tool_name, tool_input.get("description")), title),
             "input": tool_input,
             "options": _approval_options(),
         }

@@ -1110,7 +1110,9 @@ def test_a_hold_keeps_events_in_order_and_refuses_what_does_not_fit(
     from rc_gateway.catchup import CatchUp, Hold
 
     monkeypatch.setattr("rc_gateway.catchup.HOLD_EVENTS", 2)
-    plan = CatchUp(session_id=SESSION_ID, owner="admin", after=0, tip=0, known=0, behind=())
+    plan = CatchUp(
+        session_id=SESSION_ID, owner="admin", after=0, tip=0, known=0, behind=(), summary={}
+    )
     hold = Hold(fake_device("device-1"), plan)
     late, early = live(9), live(8)
     assert hold.add(late["event"], late)

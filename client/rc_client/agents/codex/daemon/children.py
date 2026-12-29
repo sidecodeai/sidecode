@@ -14,11 +14,26 @@ from typing import Any
 
 from ..translate import item_type
 
-# What an `agentsStates` entry says about a child that has stopped working.
-# Everything else — `in_progress`, and any word a later Codex adds — is work.
+# What an `agentsStates` entry says, in lower case, about a child that has stopped working.
+# Everything else — `in_progress`, `running`, and any word a later Codex adds — is work.
 FINISHED = frozenset(
-    {"completed", "failed", "declined", "cancelled", "closed", "interrupted", "aborted"}
+    {
+        "completed",
+        "failed",
+        "errored",
+        "declined",
+        "cancelled",
+        "closed",
+        "shutdown",
+        "notfound",
+        "interrupted",
+        "aborted",
+    }
 )
+# What the `kind` of an activity row says of the child it names: whether it works from then on.
+ACTIVITY = {"started": True, "completed": False, "interrupted": False}
+# The call that closes a child, as Codex has spelled it over time.
+CLOSING_TOOLS = frozenset({"close_agent", "closeAgent"})
 # A child that has said nothing for this long is taken as gone, so a subagent
 # killed mid-turn cannot hold its parent's turn open for the rest of the day.
 CHILD_STALE_S = 1800.0
@@ -34,21 +49,43 @@ def child_states(item: dict[str, Any], completed: bool) -> dict[str, bool]:
     `agentsStates`, which is the daemon's own answer for every agent it holds
     and therefore outranks everything else; the threads it addresses without a
     state of their own are working unless the call was the one that closes
-    them. The activity row a subagent's work produces names one thread, and
-    that work is under way until the row itself completes.
+    them. The activity row a subagent's work produces names one thread, and its
+    `kind` says what happened to that one: the row itself completes as soon as
+    it is written, so a `started` one is work until a later row ends it. Only a
+    row without a kind, from an older Codex, is read by its own completion.
     """
     kind = item_type(item)
     if kind == "subAgentActivity":
-        child = _text(item.get("agentThreadId"))
-        return {child: not completed} if child else {}
+        return _activity(item, completed)
     if kind != "collabAgentToolCall":
         return {}
     found: dict[str, bool] = {}
-    closing = str(item.get("tool") or "") == "close_agent"
+    closing = str(item.get("tool") or "") in CLOSING_TOOLS
     for child in _receivers(item.get("receiverThreadIds")):
         found[child] = not closing
     found.update(_states(item.get("agentsStates")))
     return found
+
+
+def started_child(params: dict[str, Any]) -> str | None:
+    """The subagent an item notification says its thread has just started, if it does."""
+    item = params.get("item")
+    if not isinstance(item, dict) or item_type(item) != "subAgentActivity":
+        return None
+    return (_text(item.get("agentThreadId")) or None) if item.get("kind") == "started" else None
+
+
+def _activity(item: dict[str, Any], completed: bool) -> dict[str, bool]:
+    child = _text(item.get("agentThreadId"))
+    if not child:
+        return {}
+    happened = _text(item.get("kind"))
+    if not happened:
+        return {child: not completed}
+    if happened in ACTIVITY:
+        return {child: ACTIVITY[happened]}
+    # A message to it may set it to work or not; its own thread says which.
+    return {}
 
 
 def _states(value: Any) -> dict[str, bool]:
@@ -61,7 +98,7 @@ def _states(value: Any) -> dict[str, bool]:
     found: dict[str, bool] = {}
     for child, state in entries:
         if child:
-            found[child] = _word(state) not in FINISHED
+            found[child] = state_word(state) not in FINISHED
     return found
 
 
@@ -72,7 +109,7 @@ def _child_of(entry: dict[str, Any]) -> str:
     return _text(entry.get("threadId")) or _text(entry.get("agentThreadId"))
 
 
-def _word(state: Any) -> str:
+def state_word(state: Any) -> str:
     """The state itself, whether Codex sent the word or an object around it."""
     if isinstance(state, dict):
         for key in ("status", "state", "type"):
@@ -109,6 +146,10 @@ class ChildWatch:
     @property
     def count(self) -> int:
         return len(self._seen)
+
+    @property
+    def ids(self) -> frozenset[str]:
+        return frozenset(self._seen)
 
     def note(self, child_id: str, active: bool) -> bool:
         """Record one child's state; True when that was the last one working."""

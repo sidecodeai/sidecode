@@ -139,12 +139,11 @@ async def sessions(
     # A24: the caller's own devices decide the listing, so naming another account's device_id
     # narrows the same set to nothing rather than reaching into it.
     owned = [record.device_id for record in await state.devices.list_for_user(credential.username)]
+    listed = await state.index.list_sessions(
+        device_id=device_id, device_ids=owned, archived=archived
+    )
     return JSONResponse(
-        {
-            "sessions": await state.index.list_sessions(
-                device_id=device_id, device_ids=owned, archived=archived
-            )
-        },
+        {"sessions": state.hub.activity.with_activities(credential.username, listed)},
         headers={"Cache-Control": "no-store"},
     )
 

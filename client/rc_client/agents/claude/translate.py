@@ -41,6 +41,7 @@ from .injected import classify
 from .tools import todos_from_input, tool_kind, tool_title
 
 MAX_TOOL_BLOCKS = 2000
+MAX_ERROR_CHARS = 2000
 # How many messages keep the positions of their blocks until the finished
 # blocks arrive; one that never finishes is let go of eventually.
 MAX_POSITIONED_MESSAGES = 64
@@ -70,6 +71,12 @@ def result_text(content: Any) -> str:
     return str(content)
 
 
+def _failure(words: str) -> list[Emit]:
+    """What went wrong with a request to the API, in the CLI's words, if it has any."""
+    said = without_paths(words.strip())[:MAX_ERROR_CHARS]
+    return [Emit("error", {"message": said})] if said else []
+
+
 class ClaudeTranslator:
     """One translator per live session."""
 
@@ -84,7 +91,14 @@ class ClaudeTranslator:
         # Per message, how many blocks the finished pieces of it carried so far.
         self._handed: dict[str, int] = {}
         self._tools: dict[str, dict[str, Any]] = {}
+        # Whether a failed request to the API is the last word on the turn so
+        # far. It was told as it happened, and the result says the same again.
+        self._failed = False
         self._interrupted = False
+
+    def begin_turn(self) -> None:
+        """A turn starts. One that ended without a result may have left its failure here."""
+        self._failed = False
 
     def mark_interrupted(self) -> None:
         self._interrupted = True
@@ -176,10 +190,20 @@ class ClaudeTranslator:
         return []
 
     def _feed_assistant(self, message: AssistantMessage) -> list[Emit]:
+        """A finished piece of a reply, or the CLI's own words for a failed API request.
+
+        Those, marked by `error`, are not the agent speaking, so they are no
+        `assistant_text` but an `error`. It is told at once, because the turn
+        may go on, and what comes next then stands after it. A subagent's stay
+        among what the subagent said: the turn it works for goes on.
+        """
         emits: list[Emit] = []
         parent = message.parent_tool_use_id
+        failed = message.error is not None and parent is None
         for position, block in enumerate(message.content, start=self._handed_over(message)):
-            if isinstance(block, TextBlock):
+            if isinstance(block, TextBlock) and failed:
+                emits.extend(_failure(block.text))
+            elif isinstance(block, TextBlock):
                 emits.extend(self._finished(message, "text", position, block.text))
             elif isinstance(block, ThinkingBlock):
                 emits.extend(self._finished(message, "thinking", position, block.thinking))
@@ -187,6 +211,8 @@ class ClaudeTranslator:
                 emits.extend(self._tool_use(block, parent))
             elif isinstance(block, ToolResultBlock):
                 emits.extend(self._tool_result(block, parent))
+        if parent is None:
+            self._failed = failed
         return emits
 
     def _finished(
@@ -352,11 +378,14 @@ class ClaudeTranslator:
         if limit is not None:
             fields["stop_reason"] = "error"
             fields["limit"] = limit
-        emits = [Emit("turn_completed", fields)]
-        if message.is_error and message.result:
-            said = without_paths(str(message.result))[:2000]
-            emits.insert(0, Emit("error", {"message": said}))
-        return emits
+        return [*self._untold_failure(message), Emit("turn_completed", fields)]
+
+    def _untold_failure(self, message: ResultMessage) -> list[Emit]:
+        """What the turn failed with, unless that was told as it happened."""
+        told, self._failed = self._failed, False
+        if told or not message.is_error or not message.result:
+            return []
+        return _failure(str(message.result))
 
     def _feed_task(self, message: Any) -> list[Emit]:
         """Keep the `subagent` tool row in step with Task lifecycle messages."""

@@ -202,7 +202,7 @@ async def test_the_session_start_is_the_first_thing_sent_and_carries_the_session
         assert started["session"]["id"] == "live_sess_test"
         first = server.received[0]
         assert first["type"] == "session.start"
-        assert first["session"]["model"] == "gpt-live-1"
+        assert first["session"]["model"] == "gpt-live-1.2"
         assert first["session"]["audio"] == {
             "format": {"type": "audio/pcm", "rate": 24000},
             "output": {"voice": "marin"},

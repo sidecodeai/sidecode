@@ -369,6 +369,23 @@ def test_rollout_tailer_tracks_turn_boundaries(tmp_path: Path) -> None:
         }
     )
     assert emits[0].kind == "assistant_text"
+    [read] = tailer.translate(
+        {
+            "type": "event_msg",
+            "payload": {
+                "type": "item_completed",
+                "item": {
+                    "type": "CommandExecution",
+                    "id": "c1",
+                    "command": ["cat", "/repo/web/app.ts"],
+                    "parsed_cmd": [
+                        {"type": "read", "cmd": "cat", "name": "app.ts", "path": "/repo/web/app.ts"}
+                    ],
+                },
+            },
+        }
+    )
+    assert read.fields["title"] == "web/app.ts", "a path is told from the session's own folder"
     tailer.translate({"type": "event_msg", "payload": {"type": "task_complete"}})
     running_after_complete = tailer.running
     assert (running_after_start, running_after_complete) == (True, False)

@@ -25,7 +25,7 @@ from .. import rollouts
 from ..account import RATE_LIMITS
 from ..models import ModelCatalog, catalog_cache
 from . import dialogs, terminals, threads
-from .children import ChildIndex
+from .children import ChildIndex, started_child
 from .repair import DaemonRepair
 from .rpc import DaemonClient, NoReply, is_a_joining
 from .session import CodexDaemonSession
@@ -777,6 +777,8 @@ class CodexDaemonService:
             return False
         self._children.remember(child_id, parent_id)
         session = self._session(parent_id)
+        if session is not None:
+            await session.child_introduced(child_id, thread)
         status = thread.get("status")
         if isinstance(status, dict) and status.get("type") in {"active", "idle"}:
             active = threads.is_active(status)
@@ -1041,6 +1043,10 @@ class CodexDaemonService:
         if is_a_joining(method, params):
             self._joined[thread_id] = now_ms()
         parent_id = self._children.parent(thread_id)
+        child_id = started_child(params)
+        if child_id is not None and parent_id is None and thread_id in self.hub.entries:
+            # Codex announces no thread for it, and what the child says next is its parent's.
+            self._children.remember(child_id, thread_id)
         if parent_id is not None:
             await self._child_spoke(parent_id, thread_id, method, params)
             return

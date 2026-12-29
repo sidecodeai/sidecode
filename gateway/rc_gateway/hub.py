@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Protocol
 
+from .activity import FIELD as ACTIVITY
+from .activity import ActivityFeed
 from .auto_update import (
     UPDATE_PATIENCE_SECONDS,
     UPDATE_QUIET_SECONDS,
@@ -377,6 +379,9 @@ class Hub:
         #: Internal requesters (``request_as``) waiting for a reply, by origin id. The flag says
         #: whether the device wrote the reply or the gateway made it (A71).
         self._sinks: dict[str, Callable[[Frame, bool], Awaitable[None]]] = {}
+        #: A73: the line under each session's title, read from the events published here and laid
+        #: over every session an app is sent.
+        self.activity = ActivityFeed(self.broadcast_user)
         #: A56: what a device's hello fetches from it for the apps that are behind, and the live
         #: events of a session that wait while it does.
         self._catchups = CatchUps(
@@ -388,6 +393,8 @@ class Hub:
                 session_owner=self._owners.get,
                 owner_of=self._owner_of,
                 device_account=lambda device_id: self._device_owners.get(device_id, ""),
+                missed=self.activity.forget_missed,
+                caught_up=self.activity.on_caught_up,
                 timeout=lambda: self.fetch_timeout,
                 budget=lambda: max(self.catch_up_budget, self.fetch_timeout),
             )
@@ -434,6 +441,7 @@ class Hub:
                 await self._heartbeat
             self._heartbeat = None
         self._catchups.stop()
+        self.activity.stop()
         for timer in list(self._orphan_timers):
             timer.cancel()
         self._orphan_timers.clear()
@@ -715,6 +723,7 @@ class Hub:
             # A38. Absent means a client older than the amendment, which is not the same as a
             # client that offers no shell, so the `Device` keeps the field out rather than false.
             terminal=bool_field(frame, "terminal"),
+            files=bool_field(frame, "files"),
         )
         # A22: the device that comes back is the outcome of any update it was asked for, so the
         # build it announces lands before the apps are told anything about it.
@@ -737,6 +746,9 @@ class Hub:
         # A36: a device behind the served wheel is brought to it without anyone pressing Update.
         self._auto_update.on_hello(connection, client_build, summaries)
         self._catchups.start(connection, summaries, known)
+        self.activity.on_device_hello(
+            summaries, fetching=lambda session_id: self._catchups.held(session_id) is not None
+        )
         if self.board is not None:
             self.board.on_device_online(connection.device_id)
         await self._advance_pairing(connection.device_id, "online")
@@ -1034,7 +1046,10 @@ class Hub:
             "gateway_version": gateway_version,
             "user": user_view(account),
             "devices": devices,
-            "sessions": await self.index.list_sessions(device_ids=device_ids),
+            # Nothing is awaited after this, so the caller sends the lines (A73) as they are now.
+            "sessions": self.activity.with_activities(
+                account.username, await self.index.list_sessions(device_ids=device_ids)
+            ),
             "stt": stt,
             "polish": polish,
             # A62: whether this gateway keeps task boards; absent before it, which means none.
@@ -1747,6 +1762,8 @@ class Hub:
             # Recorded before the fan-out and without touching the disk, so no app can read a
             # summary that predates an event it has already been sent, and no event waits on SQLite.
             self.index.record_seq(session_id, seq)
+            owner = await self.device_owner(device.device_id)
+            self.activity.on_event(owner, device.device_id, session_id, event)
         # A5: apps address a session by (device_id, session_id) and a pushed event has to carry
         # the device identity the gateway derived from the token, not one the frame claimed.
         outgoing = {**frame, "device_id": device.device_id}
@@ -1791,6 +1808,7 @@ class Hub:
         if int_field(stored, "queued") == 0:
             self._queues.pop(session_id, None)
         owner = await self.device_owner(device_id)
+        self.activity.on_summary(stored)
         await self.broadcast_user(owner, {"type": "session.updated", "session": indexed.summary})
         if indexed.unseen != (previous is not None and previous.unseen):
             self._badge_changed(owner, indexed)
@@ -1905,6 +1923,9 @@ class Hub:
         removed = await self.index.remove_for_device(device_id)
         for indexed in removed:
             await self._drop_session(device_id, indexed.session_id, owner)
+        # An event that came after its session was removed is held in memory again, unindexed.
+        for session_id in [held for held, by in self._owners.items() if by == device_id]:
+            await self._drop_session(device_id, session_id, owner)
         marked = [indexed for indexed in removed if indexed.unseen]
         if marked:
             self._badge_changed(owner, marked[-1])
@@ -1917,6 +1938,7 @@ class Hub:
         for listener in self.session_drop_listeners:
             listener(session_id)
         self._catchups.forget(session_id)
+        self.activity.drop(session_id)
         self._buffers.pop(session_id, None)
         self._queues.pop(session_id, None)
         self._owners.pop(session_id, None)
@@ -2006,7 +2028,8 @@ class Hub:
         reply never adds a mark the index does not keep; it drops one the summary itself ends,
         as archiving or the session working again does, and shows it as the summary says: a
         session nothing holds shows none. So that row and list agree once the device publishes
-        the same summary.
+        the same summary. A device never sends an `activity` either (A73): one it did send stops
+        here, for whoever asked, and `_send_app` lays the gateway's over what an app is sent.
         """
         result = object_field(reply, "result")
         session = object_field(result, "session") if result is not None else None
@@ -2019,7 +2042,9 @@ class Hub:
             and stored.marked
             and next_unseen(stored.state, True, session)
         )
-        return {**reply, "result": {**result, "session": with_mark(dict(session), kept)}}
+        shown = with_mark(dict(session), kept)
+        shown.pop(ACTIVITY, None)
+        return {**reply, "result": {**result, "session": shown}}
 
     # ---- helpers ----
 
@@ -2058,7 +2083,9 @@ class Hub:
 
     async def _send_app(self, connection: AppConnection, frame: Frame) -> None:
         try:
-            await connection.send(frame)
+            # A73: laid over as the frame is queued, with nothing awaited in between, so no app is
+            # sent an older line after a newer one.
+            await connection.send(self.activity.laid_over(connection.username, frame))
         except SlowClientError:
             log.warning("app dropped: send queue exhausted", connection=connection.id)
             await self._drop_app(connection)

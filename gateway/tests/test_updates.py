@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
@@ -121,8 +122,7 @@ async def test_a_device_that_never_comes_back_fails_the_update(tmp_path: Path) -
     await rig.hub.handle_device_frame(rig.device, _reply(rig.app.id, "req-4", ok=True))
     frames_of(rig.app)
 
-    await asyncio.sleep(0.2)
-    device = _last_device(frames_of(rig.app))
+    device = await _next_device(rig.app)
     assert device["update_state"] == UPDATE_FAILED
     assert device["update_message"] == UPDATE_TIMEOUT_MESSAGE
     await rig.hub.stop()
@@ -232,6 +232,16 @@ def _reply(target: str, identifier: str, *, ok: bool) -> dict[str, Any]:
         "ok": False,
         "error": {"code": "conflict", "message": "1 session is running"},
     }
+
+
+async def _next_device(app: Any) -> dict[str, Any]:
+    """The device of the next `device.updated`, however long a busy machine takes to send it."""
+    async with asyncio.timeout(5):
+        while True:
+            frame: dict[str, Any] = json.loads((await app.queue.get()).raw)
+            if frame["type"] == "device.updated":
+                device: dict[str, Any] = frame["device"]
+                return device
 
 
 def _last_device(frames: list[dict[str, Any]]) -> dict[str, Any]:

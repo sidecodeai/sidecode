@@ -511,11 +511,10 @@ def test_a_codex_patch_approval_can_show_the_streamed_diff() -> None:
         },
         False,
     )
-    diff = translator.pending_diff("fc-1")
-    assert diff is not None
+    diff = translator.pending_change("fc-1")["diff"]
     assert diff["path"] == "a.py"
     assert diff["additions"] == 1
-    assert translator.pending_diff("missing") is None
+    assert translator.pending_change("missing") == {}
 
 
 # ----------------------------------------------------------------- finding 29

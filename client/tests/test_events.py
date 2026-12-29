@@ -54,6 +54,18 @@ def test_bound_event_marks_every_truncated_section() -> None:
     assert len(bounded["diff"]["patch"].encode("utf-8")) <= MAX_PATCH_BYTES
 
 
+def test_bound_event_cuts_what_an_approval_asks_about_but_never_a_plan() -> None:
+    approval = {"seq": 3, "ts": 0, "kind": "approval", "block_id": "a"}
+    asked = bound_event(dict(approval, input={"command": "y" * 20_000, "cwd": "/repo"}))
+    assert asked["input_truncated"] is True
+    assert asked["input"]["command"].endswith("\n…[truncated]")
+    assert asked["input"]["cwd"] == "/repo"
+    assert len(json.dumps(asked["input"], ensure_ascii=False).encode("utf-8")) <= MAX_INPUT_BYTES
+
+    plan = dict(approval, approval_kind="plan", input={"plan": "y" * 20_000})
+    assert bound_event(plan) == plan, "a plan was fitted to the frame when its block was raised"
+
+
 def test_bound_event_leaves_small_events_untouched() -> None:
     event = {"seq": 2, "ts": 0, "kind": "tool_call", "block_id": "b", "output": "ok"}
     assert bound_event(event) == event
