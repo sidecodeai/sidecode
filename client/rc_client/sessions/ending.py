@@ -44,7 +44,7 @@ from .. import exits, procscan
 from ..errors import RcError
 from ..logging_setup import logger
 from ..procscan import Proc
-from .queue import release
+from .queue import forget
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
     from ..agents.base import SessionRunner
@@ -160,7 +160,7 @@ async def _file(hub: SessionHub, entry: SessionEntry, deadline: float) -> None:
     session.turn = None
     held, entry.queue = entry.queue, []
     for item in held:
-        await release(item)
+        await forget(item)
     if held:
         await entry.channel.publish_queue(hub.queue_snapshot(entry))
 

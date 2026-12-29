@@ -17,7 +17,14 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from ....attachments import Attachment, describe, discard, materialise, wire_attachments
+from ....attachments import (
+    Attachment,
+    PromptRoom,
+    describe,
+    discard,
+    materialise,
+    wire_attachments,
+)
 from ....errors import RcError
 from ....logging_setup import logger
 from ....models import UNSET, Command, SpeedSetting, now_ms
@@ -837,9 +844,12 @@ class CodexDaemonSession:
     # --------------------------------------------------------------- driving
 
     def _inputs(self, text: str, written: list[Attachment]) -> list[dict[str, Any]]:
-        """Images travel as inputs; anything else is named in the prompt."""
-        images = [item for item in written if item.mime.startswith("image/")]
-        others = [item for item in written if not item.mime.startswith("image/")]
+        """Images travel as inputs; anything else, or too large for one, is named in the prompt."""
+        room = PromptRoom()
+        images = [
+            item for item in written if item.mime.startswith("image/") and room.take(item.size)
+        ]
+        others = [item for item in written if item not in images]
         prompt = describe(text, others)
         inputs: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
         inputs.extend({"type": "localImage", "path": item.path} for item in images)

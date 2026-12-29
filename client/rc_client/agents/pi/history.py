@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from ...attachments import split_prompt
 from ..base import Emit
 from .translate import MAX_OUTPUT_CHARS, text_of, tool_kind, tool_title
 
@@ -41,13 +42,9 @@ def _user(entry_id: str, message: dict[str, Any], ts: int | None) -> list[Emit]:
     text = text_of(message.get("content"))
     if not text.strip():
         return []
-    return [
-        _stamped(
-            "user_message",
-            ts,
-            {"block_id": f"h:{entry_id}", "text": text, "source": "terminal"},
-        )
-    ]
+    words, files = split_prompt(text)
+    fields = {"block_id": f"h:{entry_id}", "text": words, "source": "terminal"}
+    return [_stamped("user_message", ts, {**fields, **({"attachments": files} if files else {})})]
 
 
 def _assistant(

@@ -37,6 +37,8 @@ MIGRATIONS: tuple[Migration, ...] = (
     ("devices", "terminal", "INTEGER"),
     # A77: whether it shows files, nullable for the same reason.
     ("devices", "files", "INTEGER"),
+    # A78: whether it takes a file in pieces, nullable for the same reason.
+    ("devices", "uploads", "INTEGER"),
 )
 
 PAIR_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -92,6 +94,8 @@ class DeviceRecord:
     terminal: bool | None = None
     #: A77: whether the machine shows its files to its owner's apps, as its `hello` said.
     files: bool | None = None
+    #: A78: whether the machine takes a file in pieces, as its `hello` said.
+    uploads: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -144,7 +148,8 @@ class DeviceStore:
                     update_message TEXT,
                     update_failed_build TEXT,
                     terminal INTEGER,
-                    files INTEGER
+                    files INTEGER,
+                    uploads INTEGER
                 )
                 """
             )
@@ -374,21 +379,22 @@ class DeviceStore:
         agents: list[dict[str, Any]] | None = None,
         terminal: bool | None = None,
         files: bool | None = None,
+        uploads: bool | None = None,
         **fields: str,
     ) -> None:
         """Persist the machine facts, the agent inventory and what a device said it offers.
 
         Never its name (A50): enrolment sets that, and only a rename changes it.
         """
-        await asyncio.to_thread(self._describe, device_id, fields, agents, terminal, files)
+        offers = {"terminal": terminal, "files": files, "uploads": uploads}
+        await asyncio.to_thread(self._describe, device_id, fields, agents, offers)
 
     def _describe(
         self,
         device_id: str,
         fields: dict[str, str],
         agents: list[dict[str, Any]] | None,
-        terminal: bool | None = None,
-        files: bool | None = None,
+        offers: dict[str, bool | None],
     ) -> None:
         allowed = {"platform", "hostname", "arch", "client_version"}
         updates: dict[str, Any] = {
@@ -396,12 +402,9 @@ class DeviceStore:
         }
         if agents is not None:
             updates["agents"] = json.dumps(agents, ensure_ascii=False, separators=(",", ":"))
-        # A38 and A77. Only `hello` carries them, and only a client that said something overwrites
-        # what is stored: an `agents.updated` never silently takes a device's shell away.
-        if terminal is not None:
-            updates["terminal"] = int(terminal)
-        if files is not None:
-            updates["files"] = int(files)
+        # A38, A77 and A78. Only `hello` carries them, and only a client that said something
+        # overwrites what is stored: an `agents.updated` never silently takes a device's shell away.
+        updates.update({key: int(value) for key, value in offers.items() if value is not None})
         if not updates:
             return
         assignments = ", ".join(f"{key}=?" for key in updates)
@@ -532,7 +535,8 @@ class DeviceStore:
 
 _COLUMNS = (
     "device_id, username, name, platform, hostname, arch, client_version, created_at, last_seen, "
-    "agents, client_build, update_state, update_message, update_failed_build, terminal, files"
+    "agents, client_build, update_state, update_message, update_failed_build, terminal, files, "
+    "uploads"
 )
 
 
@@ -556,6 +560,7 @@ def _record(row: Any) -> DeviceRecord:
         ),
         terminal=None if row["terminal"] is None else bool(row["terminal"]),
         files=None if row["files"] is None else bool(row["files"]),
+        uploads=None if row["uploads"] is None else bool(row["uploads"]),
     )
 
 

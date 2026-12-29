@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from ...attachments import drop, split_prompt
 from ...errors import RcError
 from ...logging_setup import logger
 from ...models import UNSET, Command, SpeedSetting
@@ -22,15 +23,15 @@ from ...sessions.channel import SessionChannel
 from . import frames, slash
 from .adapter import usage_from_stats
 from .approvals import PiApprovals
-from .images import PiImages, pi_images
 from .link import PiLink
+from .prompt import Prompt, build
 from .stream import PiStream, Steer, bubble_id
 
 log = logger("rc_client.pi.terminal")
 
 # How long an abort may take to settle before the device ends the turn itself.
 DRAIN_TIMEOUT = 60.0
-# How many sent messages' images are remembered until pi reports their input.
+# How many sent messages' files are remembered until pi reports their input.
 MAX_SENT_FILES = 16
 
 TurnEndCallback = Callable[[], Awaitable[None]]
@@ -55,7 +56,7 @@ class PiTerminalSession:
         self._stream = PiStream(channel, usage=self._usage, on_turn_end=on_turn_end)
         self.approvals = PiApprovals(channel, link.answer)
         self._context_window: int | None = None
-        # The images of the messages this device sent, by block, as their
+        # The files of the messages this device sent, by block, as their
         # bubbles name them: pi's `input` event carries the words alone.
         self._sent_files: dict[str, tuple[dict[str, Any], ...]] = {}
 
@@ -116,14 +117,15 @@ class PiTerminalSession:
             return
         block_id = str(frame.get("block_id") or "") or bubble_id()
         remote = source == "extension"
-        files = self._sent_files.pop(block_id, ())
+        words, named = split_prompt(text)
+        files = self._sent_files.pop(block_id, tuple(named))
         if frame.get("deliver") == "steer":
             self._stream.remember(Steer(text, block_id, files))
             return
         await self.channel.emit(
             "user_message",
             block_id=block_id,
-            text=text,
+            text=words,
             source="remote" if remote else "terminal",
             **({"attachments": [dict(item) for item in files]} if files else {}),
         )
@@ -159,8 +161,8 @@ class PiTerminalSession:
         source: str = "remote",
         block_id: str | None = None,
     ) -> None:
-        images = pi_images(attachments or [])
-        await self._deliver(text, images, bubble_id(block_id), steer=False)
+        prompt = await build(self.channel.session.session_id, text, attachments)
+        await self._deliver(prompt, bubble_id(block_id), steer=False)
 
     async def steer(self, text: str, block_id: str | None = None) -> bool:
         return await self.steer_with_attachments(text, [], block_id)
@@ -169,29 +171,34 @@ class PiTerminalSession:
         self, text: str, attachments: list[dict[str, Any]], block_id: str | None = None
     ) -> bool:
         """`send` with `deliver: "steer"`: the extension hands pi the images either way."""
-        images = pi_images(attachments)
         if not self.busy:
             return False
+        prompt = await build(self.channel.session.session_id, text, attachments)
         try:
-            await self._deliver(text, images, bubble_id(block_id), steer=True)
+            await self._deliver(prompt, bubble_id(block_id), steer=True)
         except RcError:
             return False
         return True
 
-    async def _deliver(self, text: str, images: PiImages, block_id: str, steer: bool) -> None:
-        fields: dict[str, Any] = {"text": text, "block_id": block_id}
-        if images.content:
+    async def _deliver(self, prompt: Prompt, block_id: str, steer: bool) -> None:
+        fields: dict[str, Any] = {"text": prompt.text, "block_id": block_id}
+        if prompt.images:
             fields["images"] = [
-                {"data": image["data"], "mime_type": image["mimeType"]} for image in images.content
+                {"data": image["data"], "mime_type": image["mimeType"]} for image in prompt.images
             ]
-            self._remember_files(block_id, images)
+        if prompt.shown:
+            self._remember_files(block_id, prompt)
         if steer:
             fields["deliver"] = "steer"
-        await self.link.command(frames.SEND, **fields)
+        try:
+            await self.link.command(frames.SEND, **fields)
+        except RcError:
+            await drop(prompt.written)
+            raise
 
-    def _remember_files(self, block_id: str, images: PiImages) -> None:
+    def _remember_files(self, block_id: str, prompt: Prompt) -> None:
         """Keep what the bubble will name until pi's `input` for it comes back."""
-        self._sent_files[block_id] = tuple(images.shown)
+        self._sent_files[block_id] = tuple(prompt.shown)
         for stale in list(self._sent_files)[:-MAX_SENT_FILES]:
             self._sent_files.pop(stale, None)
 

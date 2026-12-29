@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from rc_client import attachments
 from rc_client.agents.pi import install as pi_install
 from rc_client.agents.pi import paths as pi_paths
 from rc_client.agents.pi.adapter import PiRunner
@@ -308,7 +309,7 @@ async def test_a_speed_tier_is_unsupported_and_a_permission_mode_is_not(tmp_path
     assert "set_thinking_level" not in peer.names()
 
 
-async def test_an_image_rides_on_the_prompt_and_nothing_else_does(tmp_path: Path) -> None:
+async def test_an_image_rides_on_the_prompt_and_a_pdf_is_named_in_it(tmp_path: Path) -> None:
     """A26: pi takes images through `prompt.images`, in its own content shape.
 
     The uploads are the protocol's own `AttachmentUpload`, as every app sends it.
@@ -317,16 +318,18 @@ async def test_an_image_rides_on_the_prompt_and_nothing_else_does(tmp_path: Path
     await runner.start()
     image = upload()
     await runner.send("look", [image])
-    with pytest.raises(RcError) as caught:
-        await runner.send("read", [upload("notes.pdf", "application/pdf")])
+    pdf = upload("notes.pdf", "application/pdf")
+    await runner.send("read", [pdf])
     await runner.close()
-    assert [command["images"] for command in peer.of("prompt")] == [
-        [{"type": "image", "data": image["data_base64"], "mimeType": "image/png"}]
+    looked, read = peer.of("prompt")
+    assert looked["images"] == [
+        {"type": "image", "data": image["data_base64"], "mimeType": "image/png"}
     ]
-    assert caught.value.code == "unsupported"
-    # The bubble names the file it carried; the refused message has none.
-    assert [event.get("attachments") for event in recorder.events("user_message")] == [
-        [shown(image)]
+    assert "images" not in read
+    assert attachments.split_prompt(read["message"]) == ("read", [shown(pdf)])
+    assert [(event["text"], event["attachments"]) for event in recorder.events("user_message")] == [
+        ("look", [shown(image)]),
+        ("read", [shown(pdf)]),
     ]
 
 
@@ -353,7 +356,7 @@ async def test_a_steered_image_goes_into_the_turn_and_its_bubble_names_it(
     assert bubble["attachments"] == [shown(image)]
 
 
-async def test_a_file_pi_cannot_take_is_refused_before_anything_is_steered(
+async def test_a_file_that_cannot_be_read_is_refused_before_anything_is_steered(
     tmp_path: Path,
 ) -> None:
     runner, recorder, peer = build(tmp_path, "stall")
@@ -362,10 +365,10 @@ async def test_a_file_pi_cannot_take_is_refused_before_anything_is_steered(
     await wait_for(lambda: recorder.events("assistant_text"))
     with pytest.raises(RcError) as caught:
         await runner.steer_with_attachments(
-            "read this", [upload("notes.pdf", "application/pdf")], "steer-block"
+            "read this", [{**upload("notes.pdf", "application/pdf"), "data_base64": "?"}], "block"
         )
     await runner.close()
-    assert caught.value.code == "unsupported"
+    assert caught.value.code == "bad_request"
     assert [command.get("streamingBehavior") for command in peer.of("prompt")] == [None]
     assert [event["text"] for event in recorder.events("user_message")] == ["Reply with exactly OK"]
 

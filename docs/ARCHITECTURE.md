@@ -47,14 +47,19 @@ for what they do, and dictation polish is given messages by the app; each has it
 
 ### What one process is allowed to hold
 
-The container has 512 MiB (`mem_limit` in `docker-compose.yml`), and §5 lets one `session.send`
-carry eight attachments of 6 MiB, which base64 inflates to a 64 MiB frame. Forwarding one was
-measured at 128 MiB of live allocation — the parsed payload and the string queued for the device —
-with a 142 MiB peak, so the bounds are chosen as a budget rather than one at a time:
+The container has 2 GiB (`mem_limit` in `docker-compose.yml`), and two kinds of frame are large. A
+file of any size crosses the gateway in pieces of at most 512 KiB (`device.upload`, A78), each passed
+on and forgotten, so the size of a file is no matter to the gateway: what counts is how many pieces
+are on their way at once. And an app or a computer from before A78 has its files inside the message:
+§5 lets one `session.send` carry eight of 6 MiB, which base64 inflates to a 64 MiB frame. Forwarding
+one was measured at 128 MiB of live allocation — the parsed payload and the string queued for the
+device — with a 142 MiB peak. So the bounds are chosen as a budget rather than one at a time
+(`rc_gateway/budget.py` adds them up to 920 MiB):
 
 | Bound | Figure | Why |
 | --- | --- | --- |
-| Large frames in flight through the forward path | one maximal frame, 72 MiB of payload (`rc_gateway/budget.py`) | Two would reach 592 MiB against a 512 MiB limit. A sender beyond it gets a `too_large` reply, not an OOM kill that takes every link with it |
+| Pieces of files on their way to devices (A78) | 8 MiB for one device, 256 MiB for all | A slow computer fills its own room and no other's, and never the queue its link is closed for. A piece beyond it is answered `timeout`, and the app asks again a moment later: the upload is slower, not over |
+| Messages that carry their files | one maximal frame, 72 MiB of payload | A sender beyond it gets a `too_large` reply, not an OOM kill that takes every link with it |
 | Replay buffers kept at once | 16, so 64 MiB at the §6 per-session maximum | The map is bounded because each buffer is; evicting the coldest costs the next subscriber a `resync: true` |
 | `queue` snapshots and session owners kept at once | 512 and 8192 | Both are keyed by a session id a device chose, and both fall back cheaply: a snapshot is simply absent, an owner is re-read from the index |
 | Sessions whose `activity` is kept (A73) | 256 for an account and 16,384 in all, each a line of at most 120 characters and 6,500 bytes of open calls, approvals and questions: below 200 MiB whatever devices send, and about 64 MiB when it is full of ordinary sessions | An account that is full loses its own quietest session's line and nobody else's, and the session's next event brings one back. The bytes hold seventeen calls at once with the words they usually have, and past that the oldest goes, which would be shown last. Words and ids are kept as hashes, since a device decides how long they are |

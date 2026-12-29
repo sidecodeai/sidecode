@@ -13,6 +13,11 @@ session takes all of its folders, and `sweep` deletes every file older than a
 week and then, oldest first, whatever keeps the root over its size cap. None of
 it follows a link or leaves the root, and none of it logs more than counts and
 bytes: the names and the paths are what the person sent.
+
+A file comes with the message, as base64 of at most 6 MiB, or has come ahead of
+it and is of any size (A78, `uploads`). That one is moved into the folder and
+never read, and it is moved back where another file would be deleted because
+its message did not reach the agent: there is no second copy to write it from.
 """
 
 from __future__ import annotations
@@ -24,24 +29,32 @@ import contextlib
 import mimetypes
 import os
 import re
+import shutil
 import stat
 import time
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import uploads
 from .config import state_dir
 from .errors import RcError
 from .logging_setup import logger
 
 log = logger("rc_client.attachments")
 
+# What a message may carry inside it, and how many files it may have in all (A78).
 MAX_ATTACHMENTS = 8
 MAX_ATTACHMENT_BYTES = 6 * 1024 * 1024
-# How long a file is kept, and how much the root may hold before the oldest go.
+MAX_FILES = 100
+# How long a file is kept, and how much the root may hold before the oldest go: this much, or a
+# quarter of what the disk has free when that is more. What came within a day stays whatever it
+# holds, for the agent may be at work on it.
 MAX_AGE = 7 * 24 * 3600.0
 MAX_TOTAL_BYTES = 512 * 1024 * 1024
+SETTLED = 24 * 3600.0
 # The daemon sweeps once when it starts and then this often.
 SWEEP_INTERVAL = 3600.0
 # A folder changed this recently may be one a send is filling right now.
@@ -66,6 +79,18 @@ class Attachment:
     mime: str
     size: int
     path: str
+    # The upload it came as, when it came ahead of its message (A78).
+    upload_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class _Checked:
+    """One file of a message before it is written: its bytes, or the upload that holds them."""
+
+    name: str
+    mime: str
+    payload: bytes = b""
+    upload_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,17 +161,56 @@ def _decoded(item: dict[str, Any]) -> bytes:
     return payload
 
 
-def _checked(attachments: list[dict[str, Any]]) -> list[tuple[str, str, bytes]]:
-    """Every attachment's file name, type and bytes, before anything is written."""
-    if len(attachments) > MAX_ATTACHMENTS:
+def check(attachments: list[dict[str, Any]]) -> None:
+    """Refuse a message with too many files, or with one that is not all here yet (A78)."""
+    if not all(isinstance(item, dict) for item in attachments):
+        raise RcError("bad_request", "an attachment is an object")
+    if len(attachments) > MAX_FILES:
+        raise RcError("too_large", f"at most {MAX_FILES} files per message")
+    if sum("upload_id" not in item for item in attachments) > MAX_ATTACHMENTS:
         raise RcError("too_large", f"at most {MAX_ATTACHMENTS} attachments per message")
-    checked: list[tuple[str, str, bytes]] = []
+    named = upload_ids(attachments)
+    if len(set(named)) != len(named):
+        raise RcError("bad_request", "one upload is one file of a message")
+    for upload_id in named:
+        uploads.size_of(upload_id)
+
+
+class PromptRoom:
+    """How much of a message's files still fits inside a prompt: what a message could ever carry.
+
+    An agent that takes an image or a text inside its prompt gets a file that does not fit by its
+    path, as any other (A78).
+    """
+
+    def __init__(self) -> None:
+        self._left = MAX_ATTACHMENTS * MAX_ATTACHMENT_BYTES
+
+    def take(self, size: int) -> bool:
+        if size > min(self._left, MAX_ATTACHMENT_BYTES):
+            return False
+        self._left -= size
+        return True
+
+
+def upload_ids(attachments: list[dict[str, Any]]) -> list[str]:
+    """The uploads a message names, in its order."""
+    return [str(item["upload_id"]) for item in attachments if "upload_id" in item]
+
+
+def _checked(attachments: list[dict[str, Any]]) -> list[_Checked]:
+    """Every attachment's file name, type and bytes, before anything is written."""
+    check(attachments)
+    checked: list[_Checked] = []
     taken: set[str] = set()
     for index, item in enumerate(attachments):
-        payload = _decoded(item)
         name = _unique(_safe_name(str(item.get("name") or ""), index), taken)
         taken.add(name)
-        checked.append((name, str(item.get("mime") or "application/octet-stream"), payload))
+        mime = str(item.get("mime") or "application/octet-stream")
+        if "upload_id" in item:
+            checked.append(_Checked(name, mime, upload_id=str(item["upload_id"])))
+        else:
+            checked.append(_Checked(name, mime, _decoded(item)))
     return checked
 
 
@@ -161,14 +225,20 @@ def materialise(session_id: str, attachments: list[dict[str, Any]]) -> list[Atta
         return []
     if state_root().is_symlink():
         raise RcError("internal", LINKED_ROOT)
+    written: list[Attachment] = []
     target: Path | None = None
     try:
         target = _message_dir(session_id)
-        return [_write(target / name, mime, payload) for name, mime, payload in checked]
-    except OSError as exc:
+        for item in checked:
+            written.append(_place(target, item))
+    except (OSError, RcError) as exc:
         if target is not None:
+            _put_back(written)
             _remove_tree(target)
+        if isinstance(exc, RcError):
+            raise
         raise RcError("internal", "could not store the attachments") from exc
+    return written
 
 
 async def store(session_id: str, uploads: list[dict[str, Any]] | None) -> list[Attachment]:
@@ -203,6 +273,20 @@ def present(written: list[Attachment]) -> bool:
         except (OSError, ValueError):
             return False
     return True
+
+
+def _place(folder: Path, item: _Checked) -> Attachment:
+    path = folder / item.name
+    if not item.upload_id:
+        return _write(path, item.mime, item.payload)
+    size = uploads.take(item.upload_id, path)
+    return Attachment(item.name, item.mime, size, str(path), item.upload_id)
+
+
+def _put_back(written: list[Attachment]) -> None:
+    for item in written:
+        if item.upload_id:
+            uploads.put_back(item.upload_id, item.path)
 
 
 def _write(path: Path, mime: str, payload: bytes) -> Attachment:
@@ -341,17 +425,9 @@ def is_session_file(session_id: str, path: Any) -> bool:
     return info is not None and stat.S_ISREG(info.st_mode) and info.st_nlink == 1
 
 
-def _private_dir(path: Path) -> None:
-    """Make `path` an owner-only folder, refusing a link where one belongs."""
-    path.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if path.is_symlink():
-        raise NotADirectoryError(f"{path.name} is a link, not a folder")
-    path.chmod(0o700)
-
-
 def _new_dir(session: Path) -> Path:
-    _private_dir(session.parent)
-    _private_dir(session)
+    uploads.private_dir(session.parent)
+    uploads.private_dir(session)
     target = session / uuid.uuid4().hex[:12]
     target.mkdir(mode=0o700)
     return target
@@ -386,32 +462,48 @@ def cleanup(session_id: str) -> None:
 
 
 def discard(written: list[Attachment]) -> None:
-    """Delete the folder of a message that will not reach its agent now."""
+    """Delete the folder of a message that will not reach its agent now.
+
+    What came ahead of the message goes back to where it waited, for the next try (A78).
+    """
     root = state_root()
     if root.is_symlink():
         return
+    _put_back([item for item in written if Path(item.path).parent.parent.parent == root])
     for folder in {Path(item.path).parent for item in written}:
         if folder.parent.parent == root:
             _remove_tree(folder)
 
 
-def sweep(now: float | None = None, cap: int = MAX_TOTAL_BYTES) -> Swept:
-    """Delete files older than `MAX_AGE`, then the oldest until the root holds `cap`.
+def _cap() -> int:
+    """How much the root may hold: more on a disk with room, since a file may be of any size."""
+    try:
+        return max(MAX_TOTAL_BYTES, shutil.disk_usage(state_root()).free // 4)
+    except OSError:
+        return MAX_TOTAL_BYTES
+
+
+def sweep(now: float | None = None, cap: int | None = None, keep: Collection[str] = ()) -> Swept:
+    """Delete files older than `MAX_AGE`, then the oldest settled ones until the root holds `cap`.
 
     Files written by earlier versions straight into a session's folder are
     swept like any other. A file that vanishes meanwhile is simply not counted.
+    `keep` names the files of messages that still wait for their agent.
     """
     root = state_root()
     if root.is_symlink() or not root.is_dir():
         return Swept()
     moment = time.time() if now is None else now
     tree = _scan(root)
-    cutoff = moment - MAX_AGE
+    cap = _cap() if cap is None else cap
     held = sum(found.size for found in tree.files)
     files = removed = 0
     for found in sorted(tree.files, key=lambda item: item.mtime):
-        if found.mtime >= cutoff and held <= cap:
+        age = moment - found.mtime
+        if age <= MAX_AGE and (held <= cap or age < SETTLED):
             break
+        if found.path in keep:
+            continue
         held -= found.size
         if _unlink(found.path):
             files += 1

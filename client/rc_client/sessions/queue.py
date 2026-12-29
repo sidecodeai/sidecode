@@ -12,9 +12,10 @@ A message that leaves the queue without being delivered takes its files with it
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
-from .. import attachments
+from .. import attachments, uploads
 from ..errors import RcError
 from ..models import now_ms
 
@@ -72,6 +73,14 @@ async def release(item: dict[str, Any]) -> None:
     Only a message held for an attached terminal has any: it writes them when it
     is sent, so they are ready the moment the CLI is, and keeps the bytes it came
     with, so whatever delivers it later can write them again. A message held for
-    a session the device drives writes its files only as it goes out.
+    a session the device drives writes its files only as it goes out. A file that
+    came ahead of the message has no second copy and is put back instead (A78).
     """
     await attachments.drop(item.pop("written", None) or [])
+
+
+async def forget(item: dict[str, Any]) -> None:
+    """Delete every file of a message nobody will send any more, wherever it waits."""
+    await release(item)
+    for upload_id in attachments.upload_ids(item.get("attachments") or []):
+        await asyncio.to_thread(uploads.forget, upload_id)

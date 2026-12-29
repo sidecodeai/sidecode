@@ -167,7 +167,9 @@ authoritative and clear stored credentials before returning to login.
 | `session.block` reply | 1 MiB |
 | `session.file` reply | 512 KiB of the file, decoded; `path` in the request 4 KiB (A77) |
 | `session.send` text | 64 KiB |
-| `session.send` attachments | 8 attachments, 6 MiB each decoded |
+| `session.send` attachments carried in the message (`data_base64`) | 8 attachments, 6 MiB each decoded |
+| `session.send` attachments uploaded before it (`upload_id`) | 100 files in one message; no bound on their size (A78) |
+| `device.upload` piece | 512 KiB of the file, decoded (A78) |
 | `session.history` limit | 200 by default, 1000 maximum |
 | `tool_call` in a `session.history` page with `brief: true` | `input` 1 KiB of JSON, then `input_truncated: true`; no `output`, with `output_truncated: true` when there was any; no `diff.patch`, with `patch_truncated: true` when there was one (A60) |
 | Gateway replay buffer | 2 000 events or 4 MiB per session, whichever is smaller |
@@ -1335,6 +1337,7 @@ Schema: `schema/objects.json`. These objects appear in HTTP bodies and in frames
 | `update_message` | string \| null | no | Why the last update failed (A22) |
 | `terminal` | boolean | no | True when the device offers a shell (7.3, A38); absent on a client older than A38 |
 | `files` | boolean | no | True when the device shows its files to its owner's apps (`session.file`, 6.3, A77); absent on a client older than A77 |
+| `uploads` | boolean | no | True when the device takes a file in pieces (`device.upload`, 6.3, A78); absent on a client older than A78, which takes files inside `session.send` alone |
 | `online` | boolean | yes | True while the device socket is live |
 | `last_seen` | timestamp | yes | |
 | `created_at` | timestamp | yes | Enrollment time |
@@ -2152,13 +2155,20 @@ Two shapes carry the same idea in opposite directions.
 
 | Direction | Object | Fields |
 | --- | --- | --- |
-| App to device (`session.send`) | `AttachmentUpload` | `name`, `mime`, `data_base64` |
+| App to device (`session.send`) | `AttachmentUpload` | `name`, `mime`, and `data_base64` or `upload_id` (A78) |
 | Device to app (`user_message`) | `Attachment` | `name`, `mime`, `size` |
 
 Bytes travel up only. A `user_message` event reports metadata, never the payload.
 
+A file goes up in one of two ways. A device whose `uploads` is true takes it in pieces ahead of the
+message, with `device.upload` (6.3, A78), and the message names it by the `upload_id` it went up
+under: a file of any size, for no part of the way holds more of it than a piece. Any other device
+takes the file inside the message, as `data_base64`, within the bounds of 2.6. An item has one of the
+two, never both.
+
 How the bytes reach the agent is the device's business (A49). Codex takes images as image inputs and
-pi as image content. Claude Code and Grok Build take no image in a prompt — a Claude channel carries
+pi as image content, where they came inside the message; any other file reaches both as a path in the
+prompt, as it does the agents that follow (A78). Claude Code and Grok Build take no image in a prompt — a Claude channel carries
 text, and Grok answers `promptCapabilities.image: false` — so for them the device writes each file
 under its own state directory, one folder per message, and the prompt the agent receives ends with
 `Attached files:` and one `- name: path` line per file, which the agent opens with its own file tool;
@@ -2175,7 +2185,8 @@ content and a text file as its text embedded in the prompt; any other file the d
 the same way and hands `agy` as a link to it (`resource_link`), not in the words, and `agy`'s read
 of it is allowed the same way (A64). The files are the device's to delete: a
 message that will not reach the agent takes its folder with it, a deleted session all of its
-folders, and none is kept longer than a week.
+folders, and none is kept longer than a week. An image or a text too large to go inside a prompt,
+more than 6 MiB, is handed to `agy` as a link and to pi by its path, as any other file.
 
 ### 4.9 LabeledId
 
@@ -3981,6 +3992,8 @@ The gateway forwards these to the owning device and returns the device's reply.
 | `device.dirs` | `device_id`, `path?` | `{path, parent, entries, recent}` |
 | `device.git` | `device_id`, `path` | `{is_repo, branch?, dirty?, ahead?, behind?}` |
 | `device.mkdir` | `device_id`, `path`, `name` | `{path, parent, entries, recent}` — makes the directory `name` inside `path` and replies with the new directory's listing, as `device.dirs` would (A37) |
+| `device.upload` | `device_id`, `upload_id`, `offset`, `size`, `data` | `{received}` — one piece of a file for a message to come; `received` is how much of the file the device has now (below, A78) |
+| `device.upload_cancel` | `device_id`, `upload_id` | `{}` — the device deletes what it has of that file; idempotent (A78) |
 | `terminal.open` | `device_id`, `cols`, `rows` | `{terminal_id}` — starts the person's login shell in a pseudo-terminal of that size and streams it to the requesting app connection (7.3, A38). `unsupported` when the device offers no terminal; `conflict` when it already runs four |
 | `terminal.input` | `device_id`, `terminal_id`, `data` | `{}` — `data` is base64, at most 64 KiB decoded, written to the terminal as typed (A38) |
 | `terminal.resize` | `device_id`, `terminal_id`, `cols`, `rows` | `{}` — 1–500 columns, 1–200 rows (A38) |
@@ -4017,6 +4030,28 @@ does not have, and where there is no such file, it is a folder, or several files
 piece of an image on, for halves of two images make none. It leaves it out for a text, so that a log
 can be read on while it is being written. The device writes nothing, and neither it nor the gateway
 keeps or logs what is in the file, its path or its name.
+
+`device.upload` brings a file to the computer ahead of the message that names it (A78). The app makes
+up `upload_id`, 32 lowercase hexadecimal digits, one for each file; `size` is the whole file's, the
+same in each piece; `data` is base64 of the bytes from `offset` on, at most 512 KiB of them, and may
+be empty. The device keeps a piece when `offset` is how much of the file it has already, and answers
+with how much that makes; a piece from anywhere else it leaves alone and answers with how much it has,
+so an app whose connection went, or whose device started again, sends an empty piece and goes on from
+the answer. The file is whole when `received` is `size`. An app may have several pieces out at once:
+they reach the device in the order they were sent, and it takes them in that order. The device writes
+every piece straight to its disk and holds none in memory, the gateway passes it on and keeps nothing,
+and neither logs the file's name or what is in it. There is no bound on `size`. `too_large` says that
+the computer's disk has no room for the file, and the message says how much there is; `bad_request` a
+malformed field or a piece that goes past `size`; `conflict` a file that is whole already with another
+size; `unsupported` a device that takes none. `timeout` may also be the gateway's, when it has as many
+pieces on their way as it holds at once: the app asks again a moment later, as after any `timeout`,
+`device_offline` or lost connection.
+
+The `session.send` that follows names the file as `{name, mime, upload_id}`. The device moves it to
+the message's own folder, so an `upload_id` serves one message. `not_found` says that the device does
+not have the whole of a file, which it deletes a day after the last piece came when it is not whole,
+and after a week otherwise: the app brings it again and sends the message again under the same `id`.
+A message that waits in the queue keeps its files on the device.
 
 `session.takeover` needs capability
 `takeover` and applies to `control: "terminal"`
@@ -4806,7 +4841,7 @@ rename. The rest of what `hello` says about the machine is stored on every conne
 
 | Direction | Type | Payload |
 | --- | --- | --- |
-| device → gateway | `hello` | `protocol`, `client_version`, `client_build?`, `name`, `platform`, `hostname`, `arch`, `agents`, `sessions`, `terminal?` (A38), `files?` (A77) |
+| device → gateway | `hello` | `protocol`, `client_version`, `client_build?`, `name`, `platform`, `hostname`, `arch`, `agents`, `sessions`, `terminal?` (A38), `files?` (A77), `uploads?` (A78) |
 | gateway → device | `hello_ack` | `device_id`, `server_time`, `config: {delta_flush_ms, max_event_bytes}` |
 | device → gateway | `session.updated` | `session` |
 | device → gateway | `session.removed` | `session_id` |
@@ -5482,6 +5517,19 @@ one app connection that asked. The gateway relays bytes and never reads them.
     keeps the file only while it shows it.
 
 
+28. **A file goes up whole, however large it is (A78).** To a device whose `uploads` is true an app
+    sends any file and states no bound: it reads a piece at a time from where the file is, and never
+    the whole of it into memory. The upload begins when the person sends the message, not when they
+    pick the file. The message stands in the conversation at once, with how far its files are, in per
+    cent and in bytes, and **Cancel**, which takes the message back with its files into the composer
+    and sends `device.upload_cancel`. A lost connection, a device that is offline for a while and a
+    `timeout` stop nothing: the app says that it is waiting, asks how much is there once it can, and
+    goes on from it. Anything else the device answers ends the upload, with its reason, and the
+    message comes back to the composer as one that was refused. An app holds the pieces that are on
+    their way to what the line carries in about a second, so that a Stop pressed meanwhile does not
+    wait behind them. To a device whose `uploads` is not true the bounds of 2.6 stand, and the app
+    says why with the file's name: the computer's client is older, and an update lifts them.
+
 ### 8.1 The words of the AI permissions, the dictation notices and the connection page (A65, A66, A71)
 
 Every app draws these words as they are, in both languages, on the screens the second table gives
@@ -5640,6 +5688,10 @@ with A65: the words carry `%@` for the gateway's name.
 - [ ] Forwards `session.file` to the device that owns the session, for the session's account
       alone, hands the reply to the connection that asked and keeps and logs nothing of it; stores `files` from `hello` and shows it in `Device`, left out for a device that never
       said (A77).
+- [ ] Forwards `device.upload` and `device.upload_cancel` to the device they name, for its owner
+      alone; bounds what all pieces on their way take of its memory, answers `timeout` past
+      that and never closes a connection for it; keeps and logs nothing of them; stores `uploads` from
+      `hello` and shows it in `Device`, left out for a device that never said (A78).
 - [ ] Forwards the five `terminal.*` requests by `device_id`; delivers `terminal.output` and
       `terminal.exited` to the one app connection `to` names and to nobody else — `to` stripped,
       `device_id` added, and only when that connection belongs to the device's account; remembers which
@@ -5938,6 +5990,12 @@ with A65: the words carry `%@` for the gateway's name.
       `conflict`; says `files` in `hello`, and answers
       `unsupported` where the person switched it off on the computer; writes nothing and logs
       neither the file nor its path (A77).
+- [ ] Answers `device.upload` as 6.3 says: writes each piece to disk as it comes, in the order of
+      `offset`, answers with what it has, takes a file up again after a lost connection and after a
+      restart of its own, refuses one its disk has no room for before it takes the first byte, and
+      states no other bound; moves the file into the folder of the message that names it, deletes what
+      was cancelled or never finished, and logs neither names nor contents; says `uploads` in `hello`
+      (A78).
 - [ ] Reports `client_build` in `hello`, answers `device.update` as 6.3 says, verifies the wheel's
       SHA-256 before installing, restarts itself only after a successful install, and sends
       `update.failed` otherwise (A22). Answers `conflict` when it already runs the build or is in
@@ -6363,6 +6421,10 @@ with A65: the words carry `%@` for the gateway's name.
       pieces before it reads them, sends `modified` from the second one on, offers Copy path in
       every state, asks a device whose `files` is not true for nothing, and runs nothing a file
       holds (A77).
+- [ ] Sends a file as rule 28 says: in pieces and of any size to a device whose `uploads` is true, read
+      from where it is a piece at a time and only once the message is sent; shows how far it is, goes on
+      after a lost connection from what the device has, and gives the message and its files back on
+      Cancel (A78).
 - [ ] Decodes every fixture under `fixtures/` in its test suite.
 
 ---
@@ -7622,3 +7684,15 @@ an app shows a device without it as one that shows no files, and an app from bef
 copies the path as it did. `fixtures/app/session.file.json`, `session.file.next.json`,
 `reply.session.file.json`, `reply.session.file.image.json` and `reply.session.file.other.json` are the
 worked examples. See 2.6, 4.1, 6.3, 7.1, 8 (rule 27) and 9.
+
+**2026-12-30 A78 — A file of any size goes up in pieces.** A message carried its files inside it, so a
+file crossed the gateway in one piece, several copies of it in memory at once, and had to stay under
+6 MiB. `device.upload` (6.3) brings a file to the computer ahead of its message in pieces of at most
+512 KiB, which the device writes to its disk as they come and the gateway passes on and forgets; the
+message then names the file by its `upload_id` (4.8). There is no bound on the size: only the disk of
+the person's own computer ends it. An upload goes on after a lost connection from what the device has.
+`Device.uploads` says whether a device does it. A device from before the amendment takes files inside
+`session.send` as it did, within the old bounds, and an app from before it sends them so to any device.
+A message may have 100 files that were uploaded and, as before, 8 that it carries itself.
+`fixtures/app/device.upload.json`, `device.upload.resume.json`, `device.upload_cancel.json`,
+`reply.device.upload.json` and `session.send.uploaded.json` are the worked examples. See 2.6, 4.1, 4.8, 6.3, 7.1, 8 (rule 28) and 9.

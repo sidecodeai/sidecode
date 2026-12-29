@@ -366,7 +366,7 @@
       ]
     },
     "AttachmentUpload": {
-      "description": "Attachment as uploaded in session.send. Decoded size is bounded to 6 MiB each, 8 per request.",
+      "description": "A file of a session.send: carried in it as `data_base64`, 6 MiB decoded and 8 to a request, or brought ahead of it in pieces and named by `upload_id`, of any size (A78).",
       "type": "object",
       "properties": {
         "name": {
@@ -379,13 +379,32 @@
         },
         "data_base64": {
           "type": "string"
+        },
+        "upload_id": {
+          "$ref": "#/$defs/UploadId"
         }
       },
       "required": [
         "name",
-        "mime",
-        "data_base64"
+        "mime"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "data_base64"
+          ]
+        },
+        {
+          "required": [
+            "upload_id"
+          ]
+        }
       ]
+    },
+    "UploadId": {
+      "description": "What an app names a file by while it goes up, and in the message it is for (A78).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
     },
     "AgentInfo": {
       "description": "One agent as detected on a device.",
@@ -602,6 +621,10 @@
         "files": {
           "type": "boolean",
           "description": "True when the device shows its files to its owner's apps (`session.file`, A77). Absent on a client older than A77."
+        },
+        "uploads": {
+          "type": "boolean",
+          "description": "True when the device takes a file in pieces (`device.upload`, A78). Absent on a client older than A78."
         }
       },
       "required": [

@@ -21,6 +21,7 @@ from typing import Any
 
 from fastapi import WebSocket
 
+from .budget import DEVICE_PIECE_BYTES, ByteBudget
 from .logging import logger
 
 log = logger("rc_gateway.connections")
@@ -301,6 +302,9 @@ class DeviceConnection(Connection):
         kwargs.setdefault("byte_cap", DEVICE_QUEUE_BYTES)
         super().__init__(ws, **kwargs)
         self.device_id = device_id
+        #: A78: what the pieces of files on their way to this device take. It keeps them well under
+        #: the queue's own cap, which would cost the device its link.
+        self.pieces = ByteBudget(DEVICE_PIECE_BYTES, threshold=0)
         self.agents: list[dict[str, Any]] = []
         self.hello: Frame = {}
         #: What was sent while the device was still handshaking, each frame with the release that

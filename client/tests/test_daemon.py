@@ -8,7 +8,7 @@ import json
 import os
 import threading
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Collection
 from pathlib import Path
 from typing import Any, cast
 
@@ -760,7 +760,7 @@ async def test_the_sweep_repeats_off_the_event_loop_and_outlives_a_failure(
 ) -> None:
     threads: list[bool] = []
 
-    def sweep() -> attachments.Swept:
+    def sweep(keep: Collection[str] = ()) -> attachments.Swept:
         threads.append(threading.current_thread() is threading.main_thread())
         if len(threads) == 1:
             raise PermissionError("/somewhere/private/holiday.png")

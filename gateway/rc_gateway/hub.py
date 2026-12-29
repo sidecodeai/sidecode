@@ -30,7 +30,7 @@ from .auto_update import (
     UpdatePace,
 )
 from .badge import BadgeChange, BadgeHook
-from .budget import ByteBudget
+from .budget import GATEWAY_PIECE_BYTES, ByteBudget, claim_all
 from .catchup import (
     CATCH_UP_SECONDS,
     FETCH_SECONDS,
@@ -53,6 +53,7 @@ from .frames import (
     DEVICE_PUSH_TYPES,
     DEVICE_UPDATE,
     DEVICE_UPDATE_FAILED,
+    DEVICE_UPLOAD,
     ERROR_BAD_REQUEST,
     ERROR_DEVICE_OFFLINE,
     ERROR_INTERNAL,
@@ -65,6 +66,7 @@ from .frames import (
     MAX_ATTACHMENT_BYTES,
     MAX_ATTACHMENTS,
     MAX_EVENT_BYTES,
+    MAX_FILES,
     PING_INTERVAL_SECONDS,
     PROTOCOL_VERSION,
     REQUEST_TIMEOUT_SECONDS,
@@ -78,6 +80,8 @@ from .frames import (
     TERMINAL_EXITED,
     TERMINAL_OPEN,
     TERMINAL_PUSH_TYPES,
+    UPLOAD_PIECE_BYTES,
+    UPLOAD_PIECE_CHARS,
     Frame,
     bool_field,
     error_reply,
@@ -163,6 +167,9 @@ APP_REPLACED_CLOSE_REASON = "too many app connections for this account"
 #: no "busy", and `too_large` is the code for a payload over a documented bound — this is that
 #: bound, stated in `budget.py`.
 FORWARD_BUSY_MESSAGE = "the gateway is forwarding another large message; try again"
+#: A78: as many pieces of files are on their way as the gateway holds at once. The app waits a
+#: moment and asks how much of its file is there, so nothing is lost by it.
+PIECES_BUSY_MESSAGE = "too many pieces are on their way; try again in a moment"
 
 #: Session states that mean a turn is in progress (``needs_*`` are sub-states of running, §3).
 ACTIVE_STATES = frozenset({"running", "needs_approval", "needs_input"})
@@ -410,6 +417,7 @@ class Hub:
         #: A38: which app connection each open terminal streams to.
         self._terminals = TerminalRoutes()
         self._budget = ByteBudget()
+        self._pieces = ByteBudget(GATEWAY_PIECE_BYTES, threshold=0)
         self._lock = asyncio.Lock()
         self._send_lock = asyncio.Lock()
         self._heartbeat: asyncio.Task[None] | None = None
@@ -724,6 +732,7 @@ class Hub:
             # client that offers no shell, so the `Device` keeps the field out rather than false.
             terminal=bool_field(frame, "terminal"),
             files=bool_field(frame, "files"),
+            uploads=bool_field(frame, "uploads"),
         )
         # A22: the device that comes back is the outcome of any update it was asked for, so the
         # build it announces lands before the apps are told anything about it.
@@ -1295,7 +1304,7 @@ class Hub:
             log.debug("forwardable frame without id dropped", kind=frame_type(frame))
             return
         kind = frame_type(frame)
-        oversized = _attachments_over_limit(frame)
+        oversized = _piece_over_limit(frame) or _attachments_over_limit(frame)
         if oversized is not None:
             await origin.reply(error_reply(identifier, ERROR_TOO_LARGE, oversized))
             return
@@ -1323,8 +1332,11 @@ class Hub:
         outgoing["from"] = origin.id
 
         # Outside the send lock: a device inside its grace period is waited for, and holding the
-        # lock across that would stall every other device's forwarding for the whole period.
-        await self._await_device(device_id)
+        # lock across that would stall every other device's forwarding for the whole period. A piece
+        # of a file is not: the app asks for it again by itself (A78), and what the person does
+        # meanwhile on the same socket would wait behind it.
+        if kind != DEVICE_UPLOAD:
+            await self._await_device(device_id)
         payload = _payload_bytes(frame)
         async with self._send_lock:
             async with self._lock:
@@ -1337,19 +1349,14 @@ class Hub:
                     error_reply(identifier, ERROR_DEVICE_OFFLINE, "device is not connected")
                 )
                 return
-            if not self._budget.claim(payload):
-                log.warning(
-                    "large forward refused: no room in the in-flight budget",
-                    device_id=device_id,
-                    bytes=payload,
-                    held=self._budget.held,
-                )
-                await origin.reply(error_reply(identifier, ERROR_TOO_LARGE, FORWARD_BUSY_MESSAGE))
+            release = self._claim_room(device, kind, payload)
+            if release is None:
+                await origin.reply(_no_room(identifier, kind))
                 return
             try:
                 # The connection owns the release from here: it gives the budget back when the
                 # frame is written, dropped with the queue, or refused for want of room.
-                await device.send(outgoing, release=partial(self._budget.release, payload))
+                await device.send(outgoing, release=release)
             except (SlowClientError, ConnectionError) as exc:
                 log.warning("forward to device failed", device_id=device_id, error=str(exc))
                 await self._drop_device(device)
@@ -1370,6 +1377,22 @@ class Hub:
                 brief=frame.get("brief") is True,
             ),
         )
+
+    def _claim_room(
+        self, device: DeviceConnection, kind: str, payload: int
+    ) -> Callable[[], None] | None:
+        """Room for what a frame carries, as the call that gives it back; None if there is none."""
+        if kind == DEVICE_UPLOAD:
+            return claim_all((device.pieces, self._pieces), payload)
+        release = claim_all((self._budget,), payload)
+        if release is None:
+            log.warning(
+                "large forward refused: no room in the in-flight budget",
+                device_id=device.device_id,
+                bytes=payload,
+                held=self._budget.held,
+            )
+        return release
 
     def _track_pending(self, identifier: str, pending: _Pending) -> None:
         key = (pending.connection_id, identifier)
@@ -2142,20 +2165,42 @@ def _subscribe_outcome(events: list[Frame], resync: bool, since_seq: int | None)
     return OUTCOME_REPLAYED if events else None
 
 
+def _no_room(identifier: str, kind: str) -> Frame:
+    """The refusal of a frame there is no room for now, which another try can pass."""
+    if kind == DEVICE_UPLOAD:
+        return error_reply(identifier, ERROR_TIMEOUT, PIECES_BUSY_MESSAGE)
+    return error_reply(identifier, ERROR_TOO_LARGE, FORWARD_BUSY_MESSAGE)
+
+
 def _attachments_over_limit(frame: Frame) -> str | None:
-    """Enforce the §5 attachment bounds, so a device never has to defend itself against them."""
+    """Enforce the §5 attachment bounds, so a device never has to defend itself against them.
+
+    A file that went up ahead of the message (A78) is only named in it and has no size here.
+    """
     attachments = frame.get("attachments")
     if not isinstance(attachments, list):
         return None
-    if len(attachments) > MAX_ATTACHMENTS:
+    if len(attachments) > MAX_FILES:
+        return f"at most {MAX_FILES} files per message"
+    carried = [
+        item["data_base64"]
+        for item in attachments
+        if isinstance(item, dict) and isinstance(item.get("data_base64"), str)
+    ]
+    if len(carried) > MAX_ATTACHMENTS:
         return f"at most {MAX_ATTACHMENTS} attachments per message"
-    for item in attachments:
-        if not isinstance(item, dict):
-            continue
-        encoded = item.get("data_base64")
-        # 4 base64 characters carry 3 bytes; compare without decoding megabytes to count them.
-        if isinstance(encoded, str) and len(encoded) // 4 * 3 > MAX_ATTACHMENT_BYTES:
-            return f"attachments are limited to {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MiB each"
+    # 4 base64 characters carry 3 bytes; compare without decoding megabytes to count them.
+    if any(len(encoded) // 4 * 3 > MAX_ATTACHMENT_BYTES for encoded in carried):
+        return f"attachments are limited to {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MiB each"
+    return None
+
+
+def _piece_over_limit(frame: Frame) -> str | None:
+    """Hold a piece of a file to the size every bound on pieces counts on (A78)."""
+    if frame_type(frame) != DEVICE_UPLOAD:
+        return None
+    if len(text_field(frame, "data")) > UPLOAD_PIECE_CHARS:
+        return f"a piece is limited to {UPLOAD_PIECE_BYTES // 1024} KiB"
     return None
 
 
@@ -2187,11 +2232,13 @@ def _session_being_closed(frame: Frame) -> str:
 
 
 def _payload_bytes(frame: Frame) -> int:
-    """How much attachment payload one forwarded frame carries, without copying any of it.
+    """How much of a file, or of several, one forwarded frame carries, without copying any of it.
 
     Only the base64 strings can be large, and their lengths are known in O(1), so the in-flight
     budget is measured without materialising the encoded frame a second time.
     """
+    if frame_type(frame) == DEVICE_UPLOAD:
+        return len(text_field(frame, "data"))
     attachments = frame.get("attachments")
     if not isinstance(attachments, list):
         return 0

@@ -101,6 +101,7 @@ directory to your `PATH` to call it by name.
   state/rc-client.sqlite3   sessions, events, request idempotency, tail offsets, pending resumes
   state/client-build        the SHA-256 of the wheel this client was installed from   (0600)
   state/attachments/        files received with a message, one folder each, kept a week at most
+  state/uploads/            files on their way here ahead of their message (A78)
   state/claude-mcp.json     the channel server definition the shim passes to Claude Code
   state/claude-settings.json  the hooks the shim passes to Claude Code (A51)
   state/claude-settings-no-batch.json  the same without `PostToolBatch`, the subagent hooks and `StopFailure`, for an older Claude Code
@@ -3323,7 +3324,7 @@ are fetched when it ends.
 
 | Command | Used for |
 | --- | --- |
-| `prompt` | a turn. `images` carries an attachment, steered or not; sent mid-turn with `streamingBehavior: "steer"`, which is the `steer` capability |
+| `prompt` | a turn. `images` carries the images that came inside the message, steered or not; sent mid-turn with `streamingBehavior: "steer"`, which is the `steer` capability |
 | `clear_queue`, then `abort` | Stop. That order is pi's own: `abort` alone resumes with whatever is still queued |
 | `set_model` (provider and id apart), `set_thinking_level` | live setting changes |
 | `get_state` | at startup: the model pi actually resolved, the thinking level, and the session id, published as `meta` (A17) |
@@ -3570,14 +3571,14 @@ own tool and is `other`; its title is the first string argument it was given.
 
 ### Attachments
 
-pi takes images and nothing else. An image rides as pi's own `ImageContent` —
+An image that came inside its message rides as pi's own `ImageContent` —
 `{type: "image", data, mimeType}`, where `data` is the upload's `data_base64`, checked as base64 of
 at most 6 MiB — on `prompt.images` for an RPC session and inside the message content for an
 attached one, on a steer as on any other message; the nested `source` form pi's documentation also
-shows is not what the running binary accepts. The `user_message` names the images as
-`{name, mime, size}`. Any other attachment refuses the whole message with `unsupported` before pi
-is sent anything; a held message meets the same refusal, as an `error`, when it goes out
-(`agents/pi/images.py`).
+shows is not what the running binary accepts. Any other file, and one of any kind that was uploaded
+ahead of its message (A78), is on this computer's disk, and the prompt names it as for the other
+agents (§ "Attachments"); pi opens it with its own `read`. The `user_message` names them all as
+`{name, mime, size}` (`agents/pi/prompt.py`).
 
 ### What is not covered
 
@@ -3611,8 +3612,19 @@ resulting paths: `Attached files:` and one `- name: path` line per file. Claude 
 `Read` and Grok Build with `read_file`, both of which read images, on a session started from an app
 and on an attached terminal alike; neither is sent an image block, because Grok answers
 `promptCapabilities.image: false` and a Claude channel carries text (A49). Codex takes its images as
-`localImage` inputs and finds only the other files in the prompt; pi takes images inline (see pi).
-Limits are 8 attachments and 6 MiB each after decoding.
+`localImage` inputs and finds only the other files in the prompt; pi takes the images that came inside
+the message inline (see pi).
+
+A file of any size comes ahead of its message, in pieces (`device.upload`, A78; `uploads.py`, tested
+by `tests/test_uploads.py`). Each is written to `state/uploads/<id>.part` as it comes, off the event
+loop, so nothing in the daemon ever holds more of a file than one piece, and the length of that file
+says where to go on from after a lost connection and after a restart. A whole one is
+`state/uploads/<id>`; the `session.send` that names it moves it into the message's folder, unread, and
+it is moved back should the message not reach its agent. The disk is the only bound: before a file
+begins, `too_large` says how much is free when it would leave less than 1 GiB (a small one needs only
+as much again as it is), or when the disk fills on the way. A message has 100 such files at most.
+`hello.uploads` says that this client does it. An app from before it sends the files inside the
+message: 8 at most, of 6 MiB each after decoding.
 
 Every message gets a folder of its own, `state/attachments/<session>/<message>/<name>`, with a fresh
 twelve-character `<message>`, folders `0700` and files `0600`. A name is sanitised, and numbered
@@ -3645,10 +3657,13 @@ about as before.
 Nothing is kept for long:
 
 - The daemon sweeps once when it starts and then every hour, off the event loop: every file older
-  than 7 days is deleted, then the oldest files until the folder holds no more than 512 MiB, then
+  than 7 days is deleted, then the oldest files until the folder holds no more than 512 MiB or a
+  quarter of what the disk has free, whichever is more, but none that came within a day, then
   every folder left empty except one changed in the last minute, which a send may be filling. Files
   an earlier build wrote straight into `<session>/` are swept the same way. The limits are constants
   in `rc_client/attachments.py`, not settings.
+- What was uploaded waits in `state/uploads`: an unfinished file for a day after its last piece, a
+  whole one for a week, and the file of a message that is held for as long as it is.
 - Deleting a session deletes its folder.
 - A message held for an attached Claude terminal writes its files when it is sent, so they are there
   when the CLI takes it. Taken out of the queue — `session.queue_remove`, which an edit begins with —
@@ -3667,8 +3682,8 @@ Nothing is kept for long:
   opened, until the age limit.
 
 The state folder may be reached through a link — it is resolved — but `state/attachments` itself
-must be a real folder: if it is a link, attachments are refused with an error and nothing is
-written, swept, deleted or recognised through it. Below the root none of this follows a link or
+must be a real folder, as must `state/uploads`: if it is a link, attachments are refused with an error
+and nothing is written, swept, deleted or recognised through it. Below the root none of this follows a link or
 touches anything outside it, a file that vanishes meanwhile is skipped, and the log says how many
 files and bytes went, never a name or a path. For Claude and Grok the files are written and deleted
 off the event loop; Codex's sends are unchanged.

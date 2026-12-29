@@ -1,15 +1,20 @@
-"""A gateway-wide ceiling on the bytes of large frames in flight.
+"""Ceilings on the bytes of large frames in flight.
 
-§5 lets one ``session.send`` carry eight attachments of 6 MiB, which base64 inflates to a 64 MiB
-wire frame. Forwarding one holds the parsed payload and the string queued for the device at the
-same time, so a few concurrent maximal sends are more memory than the container is given. The
-ordinary frame — an event, a reply, a short message — never touches the budget; only a payload
-past ``LARGE_FRAME_BYTES`` claims room, and the sender is answered ``too_large`` when there is
-none. The claim is given back when the device's queue lets the frame go.
+Two kinds of frame are large. A file of any size goes up in pieces of at most 512 KiB (A78), which
+the gateway passes on one by one, so it never holds more of a file than the pieces on their way.
+They have a budget for each device, which keeps a slow computer from filling its queue and losing
+its link, and one for the gateway. A piece that finds no room is answered ``timeout``, and the app
+asks again a moment later.
 
-A maximal frame was measured through this path: 64 MiB on the wire, 128 MiB of live allocation at
-the moment it is queued (the parsed payload plus the string the device's queue holds) and a 142 MiB
-peak. The arithmetic against ``docker-compose.yml``'s ``mem_limit: 512m``:
+An app or a device from before A78 has the files inside the message: §5 lets one ``session.send``
+carry eight of 6 MiB, which base64 inflates to a 64 MiB wire frame. Forwarding one holds the parsed
+payload and the string queued for the device at the same time. It was measured through this path at
+128 MiB of live allocation when it is queued and a 142 MiB peak. The gateway holds one such frame at
+a time, and a second sender is answered ``too_large``.
+
+An ordinary frame, an event or a reply or a short message, touches neither. A claim is given back
+when the device's queue lets the frame go. The arithmetic against ``docker-compose.yml``'s
+``mem_limit: 2g``:
 
 ====================================================================  ========
 Interpreter, FastAPI, httpx, the SQLite stores and live connections    ~80 MiB
@@ -17,14 +22,18 @@ The one frame the budget admits, live when it is queued                128 MiB
 Replay buffers at their stated worst case (`hub.MAX_REPLAY_BUFFERS`)    64 MiB
 A second frame read and parsed before the budget refuses it            128 MiB
 The ``websockets`` reassembly of that second frame                      64 MiB
+Pieces of files on their way to devices, all of them                   256 MiB
+Pieces being read from a hundred apps at once, 2 MiB each              200 MiB
 ====================================================================  ========
 
-which totals 464 MiB. Admitting a second frame would add its 128 MiB and reach 592 MiB, over the
-limit, so the budget holds one — and the refusal is a ``too_large`` reply the app can show, not an
-OOM kill that takes every device link and every in-flight request with it.
+which totals 920 MiB, under half of what the container is given. Past a bound the answer is a
+refusal the app gets over, not an OOM kill that takes every device link and every in-flight request
+with it.
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable, Sequence
 
 from .frames import WS_MAX_MESSAGE_BYTES
 
@@ -33,6 +42,10 @@ from .frames import WS_MAX_MESSAGE_BYTES
 LARGE_FRAME_BYTES = 1024 * 1024
 #: One maximal frame. See the arithmetic above.
 MAX_INFLIGHT_BYTES = WS_MAX_MESSAGE_BYTES
+#: Pieces on their way to one device: twelve full ones, which is more than an app has out at once.
+DEVICE_PIECE_BYTES = 8 * 1024 * 1024
+#: Pieces on their way to all devices together.
+GATEWAY_PIECE_BYTES = 256 * 1024 * 1024
 
 
 class ByteBudget:
@@ -65,3 +78,19 @@ class ByteBudget:
         if size < self.threshold:
             return
         self._held = max(0, self._held - size)
+
+
+def claim_all(budgets: Sequence[ByteBudget], size: int) -> Callable[[], None] | None:
+    """Room for one frame in every budget, as the call that gives it back; None if one has none."""
+    taken: list[ByteBudget] = []
+
+    def release() -> None:
+        for budget in taken:
+            budget.release(size)
+
+    for budget in budgets:
+        if not budget.claim(size):
+            release()
+            return None
+        taken.append(budget)
+    return release

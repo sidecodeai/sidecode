@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Any
 
-from . import __version__, attachments
+from . import __version__, attachments, uploads
 from . import config as config_module
 from .agents import announced, budget
 from .agents.codex.daemon.service import CodexDaemonService
@@ -106,6 +106,7 @@ class Daemon:
         self.pi = PiExtensionService(self.hub)
         self.hub.pi_extensions = self.pi
         self.pi_socket = PiExtensionServer(pi_paths.socket_path(), self.pi)
+        self.uploads = uploads.Uploads()
         self.terminals = TerminalManager(self._publish, enabled=config.terminal.enabled)
         self.link = GatewayLink(
             config.device_ws_url,
@@ -381,14 +382,15 @@ class Daemon:
             await self._detected(agents)
 
     async def _sweep_loop(self) -> None:
-        """Keep the attachments within their age and size, from start-up on (A49).
+        """Keep the files of messages within their age and size, from start-up on (A49, A78).
 
         A failure is reported by type alone: what a file error says names the
         file, and the file is something the person sent.
         """
         while True:
             try:
-                await asyncio.to_thread(attachments.sweep)
+                await asyncio.to_thread(attachments.sweep, keep=self.hub.waiting_files())
+                await asyncio.to_thread(uploads.sweep, self.hub.waiting_uploads())
             except Exception as exc:
                 log.warning("attachment sweep failed", error=type(exc).__name__)
             await asyncio.sleep(attachments.SWEEP_INTERVAL)
@@ -426,6 +428,7 @@ class Daemon:
             "sessions": self.hub.snapshot(),
             "terminal": self.config.terminal.enabled,
             "files": self.config.files.enabled,
+            "uploads": True,
         }
 
     # -------------------------------------------------------------- handlers
@@ -510,6 +513,8 @@ class Daemon:
             "device.dirs": self._device_dirs,
             "device.mkdir": self._device_mkdir,
             "device.git": self._device_git,
+            "device.upload": self.uploads.piece,
+            "device.upload_cancel": self.uploads.cancel,
             "device.agents": self._device_agents,
             "device.update": self._device_update,
         }

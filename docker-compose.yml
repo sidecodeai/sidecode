@@ -42,7 +42,9 @@ services:
     security_opt:
       - no-new-privileges:true
     pids_limit: 256
-    mem_limit: 512m
+    # A ceiling, not a reservation: the gateway idles near 110 MiB. What it may take at its worst is
+    # added up in gateway/rc_gateway/budget.py.
+    mem_limit: 2g
     # Every online user holds two sockets, a device's and an app's, and every database call opens
     # its SQLite files, so Docker's default soft limit of 1024 open files caps connections.
     ulimits: {nofile: {soft: 65536, hard: 65536}}

@@ -397,8 +397,9 @@ def pending_item(
     and once more as delivered is one block throughout. `message_id` stays the
     channel's own: it names the injection, not the bubble. `source` is what the
     bubble says the message was: a person's, or the device's resume (A35).
-    `attachments` keeps the bytes the app sent until the CLI has the message,
-    and `written` the files they became, which its words name (A49). `arrived`
+    `attachments` keeps what the app sent until the CLI has the message, bytes
+    or the names of uploads (A78), and `written` the files they became, which
+    its words name (A49). `arrived`
     orders it against the person's prompts, `retries` counts its injections
     after the first that the CLI absorbed, and `mode` is how the app sent it,
     which decides how it goes in again (A51).

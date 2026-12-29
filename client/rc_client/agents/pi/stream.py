@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from ...attachments import split_prompt
 from ...logging_setup import logger
 from ...models import now_ms
 from ...sessions import titles
@@ -36,9 +37,10 @@ TurnEndCallback = Callable[[], Awaitable[None]]
 class Steer:
     """A message sent into a running turn, and the block it is owed under."""
 
+    # As pi was given it, which is how its queue names it: a list of files may follow the words.
     text: str
     block_id: str
-    # Its images, as the `user_message` names them.
+    # Its files, as the `user_message` names them.
     attachments: tuple[dict[str, Any], ...] = ()
 
 
@@ -208,7 +210,7 @@ class PiStream:
         await self.channel.emit(
             "user_message",
             block_id=steer.block_id,
-            text=steer.text,
+            text=split_prompt(steer.text)[0],
             source="remote",
             **(files if steer.attachments else {}),
         )

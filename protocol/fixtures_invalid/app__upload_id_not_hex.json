@@ -1,0 +1,9 @@
+{
+  "type": "device.upload",
+  "id": "7e1a5c90-2b64-4d3f-8c17-0f9b6e2d4a58",
+  "device_id": "c5efb1ec-2912-4619-90f7-93b5172fd712",
+  "upload_id": "../../etc/passwd",
+  "offset": 0,
+  "size": 48234567,
+  "data": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDE="
+}

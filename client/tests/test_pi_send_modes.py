@@ -84,7 +84,7 @@ async def test_auto_steers_the_running_turn_with_the_image(running: Running) -> 
     ]
 
 
-async def test_auto_refuses_a_file_pi_cannot_take_rather_than_steer_without_it(
+async def test_auto_refuses_a_file_that_cannot_be_read_rather_than_steer_without_it(
     running: Running,
 ) -> None:
     with pytest.raises(RcError) as caught:
@@ -93,10 +93,10 @@ async def test_auto_refuses_a_file_pi_cannot_take_rather_than_steer_without_it(
                 "id": "steer",
                 "session_id": SESSION,
                 "text": "and read this",
-                "attachments": [upload("notes.pdf", "application/pdf")],
+                "attachments": [{**upload("notes.pdf", "application/pdf"), "data_base64": "?"}],
             }
         )
-    assert caught.value.code == "unsupported"
+    assert caught.value.code == "bad_request"
     assert images_sent(running.peer) == [None]
     assert running.entry.queue == []
 

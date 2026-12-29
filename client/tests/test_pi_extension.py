@@ -19,13 +19,13 @@ from typing import Any
 
 import pytest
 
+from rc_client import attachments
 from rc_client.agents.pi import commands as pi_commands
 from rc_client.agents.pi import frames, install
 from rc_client.agents.pi import paths as pi_paths
 from rc_client.agents.pi.link import Hello, PiExtensionServer, PiLink
 from rc_client.agents.pi.service import PiExtensionService
 from rc_client.agents.pi.terminal import PiTerminalSession
-from rc_client.errors import RcError
 from rc_client.models import AgentInfo, Choice
 from rc_client.registry import Registry
 from rc_client.sessions.hub import SessionHub
@@ -442,7 +442,7 @@ async def test_a_message_sent_into_a_running_turn_is_steered(bench: Bench) -> No
     extension.close()
 
 
-async def test_an_image_reaches_the_extension_and_a_pdf_does_not(bench: Bench) -> None:
+async def test_an_image_reaches_the_extension_as_it_was_uploaded(bench: Bench) -> None:
     """The uploads are the protocol's own `AttachmentUpload`, as every app sends it."""
     extension = await connect(bench)
     await extension.hello()
@@ -456,15 +456,6 @@ async def test_an_image_reaches_the_extension_and_a_pdf_does_not(bench: Bench) -
     command = await extension.serve_command()
     await sending
     assert command["images"] == [{"data": image["data_base64"], "mime_type": "image/png"}]
-    with pytest.raises(RcError) as caught:
-        await bench.hub.send(
-            {
-                "session_id": SESSION,
-                "text": "read this",
-                "attachments": [upload("notes.pdf", "application/pdf")],
-            }
-        )
-    assert caught.value.code == "unsupported"
     # pi's `input` carries the words alone; the bubble still names the file.
     await extension.send(
         {"type": frames.INPUT, "source": "extension", "text": "what is this?", "block_id": "req-2"}
@@ -508,27 +499,37 @@ async def test_an_image_sent_into_a_running_turn_is_steered_with_it(bench: Bench
     extension.close()
 
 
-async def test_a_pdf_sent_into_a_running_turn_is_refused_not_dropped(bench: Bench) -> None:
+async def test_a_pdf_sent_into_a_running_turn_is_named_by_its_path(bench: Bench) -> None:
+    """pi reads it with its own tool, and no path reaches an app."""
     extension = await connect(bench)
     await extension.hello()
     await extension.event({"type": "agent_start"})
     await settle()
-    sending = bench.hub.send(
+    pdf = upload("notes.pdf", "application/pdf")
+    steering = asyncio.create_task(
+        bench.hub.send(
+            {"session_id": SESSION, "id": STEERED, "text": "and read this", "attachments": [pdf]}
+        )
+    )
+    command = await extension.serve_command()
+    assert await steering == {"accepted": "steered"}
+    assert "images" not in command
+    words, named = attachments.split_prompt(command["text"])
+    assert (words, named) == ("and read this", [shown(pdf)])
+    await extension.send(
         {
-            "session_id": SESSION,
-            "id": "req-6",
-            "text": "and read this",
-            "attachments": [upload("notes.pdf", "application/pdf")],
+            "type": frames.INPUT,
+            "source": "extension",
+            "text": command["text"],
+            "block_id": STEERED,
+            "deliver": "steer",
         }
     )
-    # Refused at once: a send that reached the extension would wait for it.
-    with pytest.raises(RcError) as caught:
-        await asyncio.wait_for(sending, timeout=2.0)
-    assert caught.value.code == "unsupported"
-    # Nothing went to pi: not the words, and not a queued message either.
-    with pytest.raises(TimeoutError):
-        await asyncio.wait_for(extension.reader.readline(), timeout=0.2)
-    assert bench.entry().queue == []
+    await extension.event({"type": "queue_update", "steering": [command["text"]]})
+    await extension.event({"type": "queue_update", "steering": []})
+    await settle()
+    [bubble] = bench.events("user_message")
+    assert (bubble["text"], bubble["attachments"]) == ("and read this", [shown(pdf)])
     extension.close()
 
 

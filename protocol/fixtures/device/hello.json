@@ -231,5 +231,6 @@
     }
   ],
   "terminal": true,
-  "files": true
+  "files": true,
+  "uploads": true
 }

@@ -12,8 +12,8 @@ from .adapter import PiRunner
 
 AGENT = "pi"
 
-# `attachments` is images and nothing else: pi's `prompt` and its extension both
-# take base64 image content, and any other attachment is refused (A26).
+# `attachments`: pi's `prompt` and its extension both take base64 image content
+# (A26), and any other file is named in the words by its path (A78).
 # No `takeover`: a pi the device is attached to is already shared, and one it is
 # not attached to has no IPC surface to take anything over from.
 CAPABILITIES = [

@@ -1,0 +1,9 @@
+{
+  "type": "device.upload",
+  "id": "b3d82f16-6c0e-4a97-9e25-4d7f1a8c0b63",
+  "device_id": "c5efb1ec-2912-4619-90f7-93b5172fd712",
+  "upload_id": "5f0c1b7e9a3d4c68b2e7f1a90d6c4e83",
+  "offset": 12582912,
+  "size": 48234567,
+  "data": ""
+}

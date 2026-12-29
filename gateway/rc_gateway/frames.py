@@ -24,6 +24,11 @@ DELTA_FLUSH_MS = 80
 MAX_ATTACHMENTS = 8
 MAX_ATTACHMENT_BYTES = 6 * 1024 * 1024
 WS_MAX_MESSAGE_BYTES = 72 * 1024 * 1024
+#: A78: files a message may have when they went up ahead of it, which it then only names.
+MAX_FILES = 100
+#: A78: one piece of a file on its way to a device. The file itself has no bound.
+UPLOAD_PIECE_BYTES = 512 * 1024
+UPLOAD_PIECE_CHARS = (UPLOAD_PIECE_BYTES + 2) // 3 * 4
 
 Frame = dict[str, Any]
 
@@ -84,6 +89,10 @@ TERMINAL_DETACH = "terminal.detach"
 TERMINAL_OUTPUT = "terminal.output"
 TERMINAL_EXITED = "terminal.exited"
 
+#: A78: a file goes to the device in pieces, ahead of the message that names it. The gateway passes
+#: each piece on and keeps nothing of it.
+DEVICE_UPLOAD = "device.upload"
+
 FORWARDED_BY_DEVICE = frozenset(
     {
         "session.create",
@@ -92,6 +101,8 @@ FORWARDED_BY_DEVICE = frozenset(
         "device.git",
         "device.agents",
         "device.update",
+        DEVICE_UPLOAD,
+        "device.upload_cancel",
         TERMINAL_OPEN,
         TERMINAL_INPUT,
         TERMINAL_RESIZE,

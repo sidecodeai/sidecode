@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -24,6 +24,8 @@ from ..agents.grok.service import GrokLeaderService
 from ..agents.pi.adapter import PiRunner
 from ..agents.pi.service import PiExtensionService
 from ..agents.registry import RunnerSpec, offline_commands, runner_for, terminal_conflict
+from ..attachments import check as check_files
+from ..attachments import upload_ids
 from ..errors import RcError, TerminalNotReady
 from ..events import brief_event
 from ..git import create_worktree, remove_worktree, session_git, slugify
@@ -47,7 +49,7 @@ from .ending import close_terminal, holds_terminal
 from .idle import IdleRelease, unused
 from .limits import LimitStop
 from .ptys import PtyLinks
-from .queue import hold, queue_ts_from, release, snapshot_entry
+from .queue import forget, hold, queue_ts_from, snapshot_entry
 from .resume import ResumeScheduler
 from .shared import EXIT_SETTLE, SharedControl, SharedState
 
@@ -55,7 +57,6 @@ log = logger("rc_client.hub")
 
 Publisher = Callable[[dict[str, Any]], Awaitable[None]]
 MAX_TEXT_BYTES = 64 * 1024
-MAX_ATTACHMENTS = 8
 # How many removals may wait for a link: a link that never comes back would
 # otherwise grow them without end. A59 can withdraw thousands of `codex exec`
 # runs at once, and every removal past the bound stays in the apps for good.
@@ -470,10 +471,10 @@ class SessionHub:
             # The queue lives in memory, so its messages end with the daemon,
             # and so do the ones steered into a running turn (A51).
             for item in entry.queue:
-                await release(item)
+                await forget(item)
             if entry.shared is not None:
                 for item in entry.shared.steers:
-                    await release(item)
+                    await forget(item)
                 self.shared.limits.drop(entry.shared)
                 entry.shared.attachment.detach()
                 entry.shared = None
@@ -744,10 +745,9 @@ class SessionHub:
         if len(text.encode("utf-8")) > MAX_TEXT_BYTES:
             raise RcError("too_large", "message text exceeds 64 KiB")
         attachments = params.get("attachments") or []
-        if len(attachments) > MAX_ATTACHMENTS:
-            raise RcError("too_large", "at most 8 attachments per message")
         if attachments:
             self._check_shared_attachments(entry)
+            check_files(attachments)
         mode = str(params.get("mode") or "auto")
         # A43: an edited message comes back under the `ts` its queue entry had.
         # It never decides whether the message queues; `mode` does.
@@ -935,6 +935,20 @@ class SessionHub:
     def queue_snapshot(self, entry: SessionEntry) -> list[dict[str, Any]]:
         """The wire form of the queue: files stay on the device, only their count goes (A43)."""
         return [snapshot_entry(item) for item in entry.queue]
+
+    def waiting_uploads(self) -> set[str]:
+        """The uploads that held messages name, which no sweep may take from them (A78)."""
+        return {name for item in self._waiting() for name in upload_ids(item["attachments"] or [])}
+
+    def waiting_files(self) -> set[str]:
+        """Where the files are that messages held for a terminal wrote already."""
+        return {file.path for item in self._waiting() for file in item.get("written") or []}
+
+    def _waiting(self) -> Iterator[dict[str, Any]]:
+        for entry in list(self.entries.values()):
+            yield from list(entry.queue)
+            if entry.shared is not None:
+                yield from list(entry.shared.steers)
 
     def schedule_drain(self, entry: SessionEntry) -> None:
         """Hand the queue its next message from a task of the session's own.
@@ -1361,7 +1375,7 @@ class SessionHub:
             raise RcError("not_found", "that message is not queued")
         entry.queue = [item for item in entry.queue if item["id"] != queued_id]
         for item in removed:
-            await release(item)
+            await forget(item)
         await entry.channel.publish_queue(self.queue_snapshot(entry))
         return {}
 
@@ -1425,7 +1439,7 @@ class SessionHub:
             entry.channel.closing = False
         self._mark_released(entry)
         for item in held:
-            await release(item)
+            await forget(item)
         if held:
             await entry.channel.publish_queue(self.queue_snapshot(entry))
         await entry.channel.publish_summary()
@@ -1464,6 +1478,8 @@ class SessionHub:
         await entry.channel.close()
         self.entries.pop(session_id, None)
         self.registry.delete_session(session_id)
+        for item in entry.queue:
+            await forget(item)
         await asyncio.to_thread(attachments.cleanup, session_id)
         await self.publish({"type": "session.removed", "session_id": session_id})
 

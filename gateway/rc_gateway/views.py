@@ -62,13 +62,15 @@ def device_view(
         "update_state": record.update_state,
         "update_message": record.update_message,
     }
-    # A38 and A77, and unlike the A22 three: the field is left out for a client that never said,
-    # which is what "older than the amendment" looks like and is not the same as a device that said
-    # no.
+    # A38, A77 and A78, and unlike the A22 three: the field is left out for a client that never
+    # said, which is what "older than the amendment" looks like and is not the same as a device that
+    # said no.
     if record.terminal is not None:
         view["terminal"] = record.terminal
     if record.files is not None:
         view["files"] = record.files
+    if record.uploads is not None:
+        view["uploads"] = record.uploads
     return view
 
 

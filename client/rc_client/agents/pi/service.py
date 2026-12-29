@@ -18,6 +18,7 @@ import asyncio
 import weakref
 from typing import TYPE_CHECKING, Any
 
+from ...attachments import split_prompt
 from ...logging_setup import logger
 from ...models import Session, now_ms
 from ...sessions import titles
@@ -206,7 +207,7 @@ class PiExtensionService:
             # pi has no titling of its own, so a name it holds is a person's (A55).
             await titles.from_user(entry.channel, hello.name)
         else:
-            await titles.from_prompt(entry.channel, _first_prompt(link))
+            await titles.from_prompt(entry.channel, *split_prompt(_first_prompt(link)))
         await entry.channel.publish_summary()
 
 

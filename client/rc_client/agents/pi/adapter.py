@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from ...attachments import drop
 from ...child_env import sanitized_child_env
 from ...errors import RcError
 from ...logging_setup import logger
@@ -22,7 +23,7 @@ from ...sessions.channel import SessionChannel
 from . import catalog as catalogue
 from . import install, paths, slash
 from .approvals import PiApprovals
-from .images import pi_images
+from .prompt import build
 from .rpc import DRAIN_TIMEOUT, PiProcess
 from .stream import PiStream, Steer, bubble_id
 
@@ -198,15 +199,19 @@ class PiRunner:
         block_id: str | None = None,
     ) -> None:
         process = self._require_process()
-        images = pi_images(attachments or [])
+        prompt = await build(self.channel.session.session_id, text, attachments)
         await self.channel.emit(
             "user_message",
             block_id=bubble_id(block_id),
             text=text,
             source=source,
-            **images.bubble(),
+            **prompt.bubble(),
         )
-        await self._prompt(process, text, **images.prompt())
+        try:
+            await self._prompt(process, prompt.text, **prompt.content())
+        except RcError:
+            await drop(prompt.written)
+            raise
         await self._stream.begin(source)
 
     async def _prompt(self, process: PiProcess, text: str, **extra: Any) -> None:
@@ -223,19 +228,20 @@ class PiRunner:
         self, text: str, attachments: list[dict[str, Any]], block_id: str | None = None
     ) -> bool:
         """`prompt` with `streamingBehavior: "steer"`, which takes `images` too."""
-        images = pi_images(attachments)
         process = self._process
         if process is None or not self._stream.streaming:
             return False
+        prompt = await build(self.channel.session.session_id, text, attachments)
         try:
             await process.command(
-                "prompt", message=text, streamingBehavior="steer", **images.prompt()
+                "prompt", message=prompt.text, streamingBehavior="steer", **prompt.content()
             )
         except RcError:
+            await drop(prompt.written)
             return False
         # Amendment A14: the bubble waits for pi to take the message off its
         # steering queue, which is the step that reads it.
-        self._stream.remember(Steer(text, bubble_id(block_id), tuple(images.shown)))
+        self._stream.remember(Steer(prompt.text, bubble_id(block_id), tuple(prompt.shown)))
         return True
 
     async def interrupt(self) -> bool:

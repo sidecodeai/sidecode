@@ -61,6 +61,7 @@ Exit codes: `0` success, `1` runtime failure, `2` usage error, `3` not enrolled.
   config.toml               gateway origin, device id, device token, name (0600)
   state/rc-client.sqlite3   sessions, history events, send idempotency, tail offsets
   state/attachments/        files received with a message
+  state/uploads/            files on their way here, ahead of their message
   state/claude-mcp.json     the channel server definition handed to Claude Code
   state/channel.sock        where channel bridges register
   state/daemon.lock         held while a daemon runs, so only one runs per home

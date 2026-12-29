@@ -119,6 +119,12 @@
           "$ref": "#/$defs/DeviceMkdir"
         },
         {
+          "$ref": "#/$defs/DeviceUpload"
+        },
+        {
+          "$ref": "#/$defs/DeviceUploadCancel"
+        },
+        {
           "$ref": "#/$defs/TerminalOpen"
         },
         {
@@ -212,6 +218,12 @@
         },
         {
           "$ref": "#/$defs/DeviceMkdir"
+        },
+        {
+          "$ref": "#/$defs/DeviceUpload"
+        },
+        {
+          "$ref": "#/$defs/DeviceUploadCancel"
         },
         {
           "$ref": "#/$defs/TerminalOpen"
@@ -718,7 +730,7 @@
       ]
     },
     "SessionSend": {
-      "description": "Limits: text <= 64 KiB; at most 8 attachments, each <= 6 MiB decoded. `auto` sends now when idle, otherwise steers (capability steer) or queues. `interrupt` stops the current turn first.",
+      "description": "Limits: text <= 64 KiB; at most 100 attachments, of which 8 are carried in the message, each <= 6 MiB decoded. `auto` sends now when idle, otherwise steers (capability steer) or queues. `interrupt` stops the current turn first.",
       "allOf": [
         {
           "$ref": "#/$defs/RequestBase"
@@ -740,7 +752,7 @@
           "items": {
             "$ref": "objects.json#/$defs/AttachmentUpload"
           },
-          "maxItems": 8
+          "maxItems": 100
         },
         "mode": {
           "enum": [
@@ -1877,6 +1889,102 @@
         "path",
         "name"
       ]
+    },
+    "DeviceUpload": {
+      "description": "One piece of a file for a message to come (6.3, A78).",
+      "allOf": [
+        {
+          "$ref": "#/$defs/RequestBase"
+        }
+      ],
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "device.upload"
+        },
+        "device_id": {
+          "$ref": "objects.json#/$defs/Uuid"
+        },
+        "upload_id": {
+          "$ref": "objects.json#/$defs/UploadId"
+        },
+        "offset": {
+          "description": "Where in the file `data` begins.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "size": {
+          "description": "Of the whole file, in bytes, the same in each piece. It has no bound.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "data": {
+          "description": "Base64 of at most 512 KiB of the file, from `offset` on. Empty to ask how much is there.",
+          "type": "string",
+          "maxLength": 699052
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "device_id",
+        "upload_id",
+        "offset",
+        "size",
+        "data"
+      ]
+    },
+    "DeviceUploadCancel": {
+      "description": "Delete what the device has of a file that will not be sent (6.3, A78).",
+      "allOf": [
+        {
+          "$ref": "#/$defs/RequestBase"
+        }
+      ],
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "device.upload_cancel"
+        },
+        "device_id": {
+          "$ref": "objects.json#/$defs/Uuid"
+        },
+        "upload_id": {
+          "$ref": "objects.json#/$defs/UploadId"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "device_id",
+        "upload_id"
+      ]
+    },
+    "ResultDeviceUpload": {
+      "type": "object",
+      "properties": {
+        "received": {
+          "description": "How many bytes of the file the device has now, from its start on.",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "received"
+      ]
+    },
+    "ReplyDeviceUpload": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ReplyOk"
+        }
+      ],
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/$defs/ResultDeviceUpload"
+        }
+      }
     },
     "ReplyDeviceMkdir": {
       "allOf": [
