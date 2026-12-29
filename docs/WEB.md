@@ -1137,8 +1137,9 @@ Nothing of this reaches the gateway.
   `useComposerSend.ts` says of it), and does not count as brought back there: in front it would be
   run with those words for its argument. So a message goes in front of what came back before where
   that begins with `/`. The cases are the list `refused` in `fixtures/interface/composer.json`. Its
-  files join those of the draft up to `MAX_ATTACHMENTS`, and "At most 8 attachments." says that some
-  were left out. The reasons are a list, in which each stands once and goes by itself when it is
+  files join those of the draft up to what its computer takes (`thatFit` in `attachments.ts`: 100 of
+  any size, or 8 of 6 MiB where its client is from before A78), and "At most 8 attachments.", or 100,
+  says that some were left out. The reasons are a list, in which each stands once and goes by itself when it is
   over. All of them go, on the page as in the store, with the first change to the words that came
   back (`changesReturned`) or with a file that did and is taken out. Writing on behind the words is no
   change, on their last line either. A command that went behind the person's own words is remembered
@@ -1252,6 +1253,14 @@ Nothing of this reaches the gateway.
   has a five-second connect timeout, and `cancel()` rejects a connect still waiting, so a gateway
   that accepts the TCP connection and then says nothing cannot leave the composer in `starting` with
   Done disabled.
+- **A file goes up whole, however large** (A78). To a computer with `Device.uploads` nothing of a file
+  is read when it is picked: the draft holds the `File`, and once the message is sent `lib/bringFile.ts`
+  reads it a piece at a time, from 16 KiB to 512 KiB and up to eight at once, by how long the answers
+  take, so that what is on its way stays within about a second of what the line carries and a Stop does
+  not wait behind it. `stores/uploads.ts` has what is on its way, by the message's id, and `UploadLine`
+  under the message shows it, with Cancel. A lost connection, a computer that is offline and a `timeout`
+  only pause it: the computer is asked how much it has. The page has to stay open; a tab that is closed
+  or reloaded meanwhile is asked about by the browser. `web/tests/upload*.test.*` cover it.
 - **A file has its place in the draft before it has been read** (`useAttach.ts`, `attachments.ts`).
   A picked or pasted file is among the draft's files at once, as a `FileToCome` without its data,
   and each is read by itself, so a slow one holds up no other and they keep the order they were

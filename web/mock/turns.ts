@@ -9,12 +9,14 @@
  * so a second turn in a session neither reuses nor reopens the first one's
  * blocks or cards, and only the card the turn waits at moves it on.
  */
+import type { Attachment } from '../src/protocol/types';
 import { afterAnswer, afterApproval, afterRefusal, turnIds, turnScript, type Step } from './script';
 
 /** What a person says to an agent. A12: `blockId` is the request that carried it. */
 export interface Said {
   text: string;
   blockId?: string;
+  attachments?: Attachment[];
 }
 
 type Stage = 'approval' | 'question';
@@ -89,10 +91,10 @@ export function turnPlayer(
   return {
     play,
     later,
-    startTurn: (sessionId, { text, blockId }) => {
+    startTurn: (sessionId, said) => {
       runs += 1;
       const run = `live-${runs}`;
-      play(sessionId, turnScript(text, run, blockId), waitAt(sessionId, run, 'approval'));
+      play(sessionId, turnScript(said, run), waitAt(sessionId, run, 'approval'));
     },
     decided: (sessionId, requestId, allowed) => {
       const run = leave(sessionId, 'approval', requestId);

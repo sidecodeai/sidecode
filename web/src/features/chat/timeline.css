@@ -129,6 +129,31 @@
   margin-top: 6px;
 }
 
+/* Its figures change all the time and the button stays where it is. Small files are there before it shows. */
+.upload-line {
+  display: flex;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+  animation: upload-line-in 0s 400ms backwards;
+}
+
+.upload-line > .link-btn {
+  position: relative;
+  color: inherit;
+}
+
+.upload-line > .link-btn::after {
+  content: '';
+  position: absolute;
+  inset: -8px -10px;
+}
+
+@keyframes upload-line-in {
+  from {
+    visibility: hidden;
+  }
+}
+
 /* --- what an agent said ----------------------------------------------- */
 
 .reply {

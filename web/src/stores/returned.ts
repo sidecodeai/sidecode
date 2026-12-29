@@ -5,7 +5,7 @@
  *
  * The cases are in `fixtures/interface/composer.json`, under `refused` and `reason`.
  */
-import { MAX_ATTACHMENTS, type AttachmentDraft, type DraftFile } from '../features/chat/attachments';
+import { thatFit, type AttachmentDraft, type DraftFile } from '../features/chat/attachments';
 
 /** The words and the files of a draft, in the field or set aside. */
 export interface Held {
@@ -89,7 +89,7 @@ export const bringsNothing = ({ text, attachments }: Sent): boolean =>
 
 /** Whether a send has more files than there is room for beside those of the draft. */
 export const bringsTooMany = (held: Held, { attachments }: Sent): boolean =>
-  held.attachments.length + attachments.length > MAX_ATTACHMENTS;
+  thatFit(held.attachments, attachments).length < attachments.length;
 
 /** The words of a command that goes last, with those of the one it goes right behind. */
 function commandsWith({ text, returnedCommand }: Held, send: Sent): string {
@@ -111,7 +111,7 @@ function wordsWith(held: Held, send: Sent): Pick<Held, 'text' | 'returned' | 're
 /** What the draft holds with that back in it. */
 export function refill(held: Held, send: Sent): Held {
   if (bringsNothing(send)) return held;
-  const files = send.attachments.slice(0, Math.max(0, MAX_ATTACHMENTS - held.attachments.length));
+  const files = thatFit(held.attachments, send.attachments);
   const cameBefore = held.attachments.filter((file) => held.returnedFiles.includes(file));
   const newer = held.attachments.filter((file) => !cameBefore.includes(file));
   return {

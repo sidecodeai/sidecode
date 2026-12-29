@@ -217,6 +217,25 @@
     { "name": "compose.attach", "words": { "en": "Add files", "zh-Hans": "添加文件" } },
     { "name": "compose.reading", "words": { "en": "Reading…", "zh-Hans": "正在读取…" } },
     { "name": "compose.readingFiles", "words": { "en": "Reading the files…", "zh-Hans": "正在读取文件…" } },
+    { "name": "compose.attachTooMany", "args": [100], "words": { "en": "At most 100 attachments.", "zh-Hans": "最多 100 个附件。" } },
+    {
+      "name": "compose.attachTooLarge",
+      "args": ["film.mp4", "6.0 MiB"],
+      "words": {
+        "en": "film.mp4 is larger than 6.0 MiB. Update this device's client to send files of any size.",
+        "zh-Hans": "film.mp4 超过 6.0 MiB。更新这台设备的客户端后，文件大小不再受限。"
+      }
+    },
+    { "name": "compose.attachFailed", "args": ["film.mp4"], "words": { "en": "Could not read film.mp4.", "zh-Hans": "无法读取 film.mp4。" } },
+    { "name": "compose.noRoom", "args": ["film.mp4"], "words": { "en": "The device's disk has no room for film.mp4.", "zh-Hans": "设备的磁盘空间不足，放不下 film.mp4。" } },
+    {
+      "name": "compose.uploading",
+      "args": [37, "1.2 GiB", "3.1 GiB"],
+      "words": { "en": "Uploading 37% · 1.2 GiB of 3.1 GiB", "zh-Hans": "正在上传 37% · 1.2 GiB / 3.1 GiB" }
+    },
+    { "name": "compose.uploadWaiting", "args": [37], "words": { "en": "Waiting for the connection · 37% uploaded", "zh-Hans": "正在等待连接 · 已上传 37%" } },
+    { "name": "compose.uploadName", "words": { "en": "Upload", "zh-Hans": "上传" } },
+    { "name": "compose.cancelUpload", "words": { "en": "Cancel upload", "zh-Hans": "取消上传" } },
     { "name": "approvals.wants.shell", "args": ["Claude Code"], "words": { "en": "Claude Code wants to run", "zh-Hans": "Claude Code 想运行" } },
     { "name": "approvals.wants.edit", "args": ["Claude Code"], "words": { "en": "Claude Code wants to edit", "zh-Hans": "Claude Code 想改" } },
     { "name": "approvals.wants.write", "args": ["Claude Code"], "words": { "en": "Claude Code wants to create", "zh-Hans": "Claude Code 想新建" } },

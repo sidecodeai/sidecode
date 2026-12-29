@@ -18,7 +18,7 @@ import type {
   Session,
 } from '../../protocol/types';
 import { draftOf as answerDraftOf, useAnswers } from '../../stores/answers';
-import { useDevices } from '../../stores/devices';
+import { takesAnyFile, useDevices } from '../../stores/devices';
 import { draftOf, useDrafts } from '../../stores/drafts';
 import { letIn } from '../../stores/returning';
 import { sessionKey } from '../../stores/sessions';
@@ -140,7 +140,7 @@ export function Composer({
   const draft = useDrafts(draftOf(key));
   const { text, attachments, editing } = draft;
   const wrong = useComposerErrors(key, draft.refused, deviceOnline);
-  const attach = useAttach(key, wrong.add);
+  const attach = useAttach(key, useDevices(takesAnyFile(session.device_id)), wrong.add);
   const files = takesFiles(session, agent);
   const ime = useImeGuard(useCallback(() => letIn(key), [key]));
   const { hold: holdSend, takesPress } = useSendGuard();

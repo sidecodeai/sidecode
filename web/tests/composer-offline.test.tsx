@@ -10,9 +10,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { claudeAgent, codexAgent, devices } from '../mock/fixtures';
+import { claudeAgent, codexAgent } from '../mock/fixtures';
 import { attachHint } from '../src/features/chat/attach';
-import { MAX_ATTACHMENT_BYTES, type AttachmentDraft } from '../src/features/chat/attachments';
+import { MAX_CARRIED_BYTES, type AttachmentDraft } from '../src/features/chat/attachments';
 import { Composer } from '../src/features/chat/Composer';
 import { RequestError } from '../src/lib/ws';
 import type { AgentInfo, QueuedMessage, Session } from '../src/protocol/types';
@@ -24,6 +24,7 @@ import { sessionKey } from '../src/stores/sessions';
 import { useSettings } from '../src/stores/settings';
 import { strings } from '../src/strings';
 import { composerField as field } from './composerField';
+import { olderComputers } from './olderComputers';
 import { pressClock } from './pressClock';
 import { stubSpeech, unstubSpeech, type Speech, type SpeechSocket } from './speechGateway';
 import { agreedToVoice, VOICE_ACCOUNT } from './voiceConsent';
@@ -228,7 +229,7 @@ describe('what went wrong', () => {
   const said = () => [...document.querySelectorAll('[role=alert] p')].map((line) => line.textContent);
   /** The list of computers, by which what waits with a draft goes. The page hands down the same. */
   const listed = (online: boolean) => {
-    const computer = { ...devices[0]!, device_id: running.device_id, online };
+    const computer = { ...olderComputers[0]!, device_id: running.device_id, online };
     act(() => useDevices.setState({ devices: [computer] }));
   };
 
@@ -248,7 +249,7 @@ describe('what went wrong', () => {
     expect(said()).toEqual([strings.errors.deviceOffline]);
 
     const large = new File(['x'], 'trace.log');
-    Object.defineProperty(large, 'size', { value: MAX_ATTACHMENT_BYTES + 1 });
+    Object.defineProperty(large, 'size', { value: MAX_CARRIED_BYTES + 1 });
     await composer.user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, large);
     await waitFor(() => expect(said()).toHaveLength(2));
     return { ...composer, both: said() };

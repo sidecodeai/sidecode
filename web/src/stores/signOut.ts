@@ -28,6 +28,7 @@ import { useQuota } from './quota';
 import { useSessions } from './sessions';
 import { useStart } from './start';
 import { resetTerminals } from './terminal';
+import { useUploads } from './uploads';
 import { useUsers } from './users';
 
 export function signOut(): void {
@@ -39,6 +40,8 @@ export function signOut(): void {
   // What was chosen for a session not started yet, and the start that is out.
   useStart.getState().reset();
   useOutbox.getState().reset();
+  // A78: the files of its messages that are on their way.
+  useUploads.getState().reset();
   useAnswers.getState().reset();
   useCommands.getState().reset();
   useSessions.getState().reset();

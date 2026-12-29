@@ -291,7 +291,7 @@ describe('the frame that says a line changed', () => {
   it('follows the scripted turn: steps, then its approval, which gives no reason', () => {
     const { feed, session, line, sentAt } = played();
     const lines: (SessionActivity | null)[] = [];
-    turnScript('Go', 'live-1').forEach((step, index) => {
+    turnScript({ text: 'Go' }, 'live-1').forEach((step, index) => {
       setTimeout(() => {
         feed.read(session, step.event(index + 1, Date.now()));
         lines.push(line());

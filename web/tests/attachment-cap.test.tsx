@@ -8,7 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Composer } from '../src/features/chat/Composer';
-import { MAX_ATTACHMENTS } from '../src/features/chat/attachments';
+import { MAX_CARRIED } from '../src/features/chat/attachments';
 import { useDrafts } from '../src/stores/drafts';
 import { strings } from '../src/strings';
 import { claudeAgent } from '../mock/fixtures';
@@ -80,9 +80,9 @@ describe('two attach operations at once', () => {
     fireEvent.change(input, { target: { files: batch('paste') } });
     fireEvent.change(input, { target: { files: batch('dialog') } });
 
-    await waitFor(() => expect(attached()).toBe(MAX_ATTACHMENTS));
+    await waitFor(() => expect(attached()).toBe(MAX_CARRIED));
     expect(
-      await screen.findByText(strings.composer.attachTooMany(MAX_ATTACHMENTS)),
+      await screen.findByText(strings.compose.attachTooMany(MAX_CARRIED)),
     ).toBeInTheDocument();
   });
 
@@ -116,6 +116,6 @@ describe('the cap in the store', () => {
 
     expect(useDrafts.getState().addAttachments(KEY, files)).toBe(0);
     expect(useDrafts.getState().addAttachments(KEY, files)).toBe(2);
-    expect(attached()).toBe(MAX_ATTACHMENTS);
+    expect(attached()).toBe(MAX_CARRIED);
   });
 });

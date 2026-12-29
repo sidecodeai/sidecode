@@ -168,11 +168,7 @@ export function ChatPage() {
       await sendMessage(key, {
         text,
         mode,
-        attachments: attachments.map(({ name, mime, data_base64 }) => ({
-          name,
-          mime,
-          data_base64,
-        })),
+        attachments,
         ...(queueTs === undefined ? {} : { queueTs }),
       });
     },

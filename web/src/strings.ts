@@ -611,6 +611,18 @@ export const en = {
     /** On a file that is still being read from the disk, and on the round button that waits for it. */
     reading: 'Reading…',
     readingFiles: 'Reading the files…',
+    attachTooMany: (max: number) => `At most ${max} attachments.`,
+    /** A computer whose client is from before A78 takes files only inside the message. */
+    attachTooLarge: (name: string, max: string) =>
+      `${name} is larger than ${max}. Update this device's client to send files of any size.`,
+    attachFailed: (name: string) => `Could not read ${name}.`,
+    /** A78: the one thing that ends an upload by itself, and what a message says while its files are on their way. */
+    noRoom: (name: string) => `The device's disk has no room for ${name}.`,
+    uploading: (percent: number, received: string, size: string) =>
+      `Uploading ${percent}% · ${received} of ${size}`,
+    uploadWaiting: (percent: number) => `Waiting for the connection · ${percent}% uploaded`,
+    uploadName: 'Upload',
+    cancelUpload: 'Cancel upload',
   },
 
   /** The approval card. */
@@ -720,9 +732,6 @@ export const en = {
   },
 
   composer: {
-    attachTooMany: (max: number) => `At most ${max} attachments.`,
-    attachTooLarge: (name: string, max: string) => `${name} is larger than ${max}.`,
-    attachFailed: (name: string) => `Could not read ${name}.`,
     textTooLong: 'Message is too long (64 KiB limit).',
     deliveryUnconfirmed: 'Delivery unconfirmed',
     deliveryUnconfirmedBody: 'The gateway did not confirm your last message.',

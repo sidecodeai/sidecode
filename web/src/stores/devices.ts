@@ -130,5 +130,11 @@ export const updateNotice = (
   return null;
 };
 
+/** A78: whether a computer takes a file of any size, or undefined while it is not known which one it is. */
+export const takesAnyFile = (deviceId: string | undefined) => (s: DevicesState): boolean | undefined => {
+  const device = selectDevice(deviceId)(s);
+  return device && device.uploads === true;
+};
+
 export const selectDevice = (deviceId: string | undefined) => (s: DevicesState): Device | undefined =>
   deviceId ? s.devices.find((d) => d.device_id === deviceId) : undefined;

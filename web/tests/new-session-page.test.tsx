@@ -19,6 +19,7 @@ import { NEW_SESSION, useStart } from '../src/stores/start';
 import { strings } from '../src/strings';
 import { labelled } from './choice';
 import { fixturesAvailable, readFixture } from './fixtures';
+import { olderComputers } from './olderComputers';
 import {
   address,
   answering,
@@ -422,7 +423,8 @@ describe('the box', () => {
     expect(asked('session.create')).toHaveLength(0);
   });
 
-  it('takes files that are pasted, and says why one could not be read', async () => {
+  it('takes files that are pasted, and says why an older computer does not take one', async () => {
+    useDevices.setState({ devices: olderComputers });
     openStart();
     await settled();
     const paste = (...files: File[]) => fireEvent.paste(field(), { clipboardData: { files } });

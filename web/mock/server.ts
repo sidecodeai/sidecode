@@ -78,6 +78,7 @@ import { activityFeed } from './activity';
 import { endsTheTurn } from './approvalOptions';
 import { briefEvent } from './brief';
 import { filesField, heldTs, hold, readQueueTs } from './queue';
+import { PIECE_MS, Uploads, type Piece } from './uploads';
 import { leftOpen, waitsAtCard } from './leftOpen';
 import { dirEntries, makeDir } from './dirs';
 import { filePiece } from './files';
@@ -170,6 +171,7 @@ const state = {
   waiting: new Map<string, Said>(),
   /** A12: what each `session.send` request id was already answered with. */
   served: new ServedSends(),
+  uploads: new Uploads(),
   /** A38: the shells this mock is running, by terminal id. */
   terminals: new Map<string, FakeShell>(),
   /** A38: the ten minutes a detached shell is kept, by terminal id. */
@@ -1536,7 +1538,9 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       }
       const text = String(frame.text ?? '');
       const mode = String(frame.mode ?? 'auto');
-      const said: Said = { text, blockId: String(id) };
+      const attachments = state.uploads.claim(session.device_id, frame.attachments);
+      if (attachments === null) return replyError(conn, id, 'not_found', 'a file is not on this computer');
+      const said: Said = { text, blockId: String(id), attachments };
       const queue = state.queues.get(sessionId) ?? [];
       // What waits already goes first, also in the moment before it is taken.
       if ((inTurn(session) || queue.length > 0) && mode !== 'interrupt') {
@@ -1912,6 +1916,22 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       return;
     }
 
+    // A78: a file on its way, ahead of the message that names it.
+    case 'device.upload': {
+      const taken = state.uploads.take(frame as unknown as Piece);
+      setTimeout(() => {
+        if ('error' in taken) replyError(conn, id, taken.error.code, taken.error.message);
+        else reply(conn, id, taken);
+      }, PIECE_MS);
+      return;
+    }
+
+    case 'device.upload_cancel': {
+      state.uploads.cancel(frame as unknown as Piece);
+      reply(conn, id, {});
+      return;
+    }
+
     // A37: one directory, inside one the device listed, answered with the new
     // directory's own listing so the picker can stand in it and choose it.
     case 'device.mkdir': {
@@ -2147,6 +2167,9 @@ function sharedSend(
   // leader take files the prompt names. An agent that does not say so takes none.
   if (attachments.length > 0 && agent?.shared_attachments !== true) {
     return replyError(conn, id, 'unsupported', 'attachments cannot be delivered to a terminal session');
+  }
+  if (state.uploads.claim(session.device_id, attachments) === null) {
+    return replyError(conn, id, 'not_found', 'a file is not on this computer');
   }
   const text = String(frame.text ?? '');
   const mode = String(frame.mode ?? 'auto');

@@ -3,15 +3,21 @@
  * so this only remembers enough for the user to press Retry with the same id.
  */
 import { create } from 'zustand';
-import type { OutgoingAttachment, QueuedMessage, SessionEvent } from '../protocol/types';
+import type { FileAtHand } from '../features/chat/attachments';
+import type { CarriedAttachment, QueuedMessage, SessionEvent } from '../protocol/types';
 import type { SendMode } from '../protocol/frames';
+
+/** A file of a message: inside it, or on the computer already by the time the message gets there (A78). */
+export type SentFile = CarriedAttachment | FileAtHand;
 
 export interface PendingSend {
   id: string;
   sessionKey: string;
   sessionId: string;
   text: string;
-  attachments: OutgoingAttachment[];
+  attachments: readonly SentFile[];
+  /** A78: the files that travel ahead of it have all arrived, so it can go. */
+  brought?: true;
   mode: SendMode;
   /** A43: where an edited queued message goes back into the line; a Retry keeps it. */
   queueTs?: number;

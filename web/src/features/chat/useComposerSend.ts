@@ -4,7 +4,7 @@
  * question that waits for the field (A20).
  */
 import { useCallback } from 'react';
-import { answerRefusal, errorText, refusalText } from '../../lib/errors';
+import { answerRefusal, refusalText, sendRefusal } from '../../lib/errors';
 import { strings } from '../../strings';
 import type { SendMode } from '../../protocol/frames';
 import type { Command, QuestionAnswers, QuestionEvent } from '../../protocol/types';
@@ -114,8 +114,7 @@ export function useComposerSend({
       onErrors([]);
       useDrafts.getState().clear(key);
       onSend(value, files, mode).catch((err: unknown) => {
-        const reason = errorText(err, strings.composer.sendFailed);
-        onRefused({ text: value, attachments: files, reason });
+        onRefused({ text: value, attachments: files, reason: sendRefusal(err) });
       });
     },
     [editing, commands, running, onSend, onRunCommand, forget, putBack, onErrors, onRefused, key],

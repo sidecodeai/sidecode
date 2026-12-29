@@ -5,8 +5,10 @@ import { strings } from '../../../strings';
 import { deliveryLabel } from '../attach';
 import { useOutbox, type PendingSend } from '../../../stores/outbox';
 import { isUnconfirmed, type OptimisticBlock } from '../../../stores/timeline';
+import { useUploads } from '../../../stores/uploads';
 import type { UserMessageEvent } from '../../../protocol/types';
 import { CopyWhole } from './CopyWhole';
+import { UploadLine } from './UploadLine';
 
 interface Props {
   event: UserMessageEvent;
@@ -58,6 +60,8 @@ function originLabel(source: UserMessageEvent['source']): string | null {
 function PendingChip({ block }: { block: OptimisticBlock }) {
   const now = useNow(5_000);
   const send = useOutbox((s) => s.pending[block.id]);
+  const upload = useUploads((s) => s.uploads[block.id]);
+  if (upload) return <UploadLine messageId={block.id} upload={upload} />;
   return <span className="delivery-chip">{pendingLabel(block, send, now)}</span>;
 }
 

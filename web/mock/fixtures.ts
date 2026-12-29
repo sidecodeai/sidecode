@@ -574,6 +574,7 @@ export const devices: Device[] = [
     terminal: true,
     // A77: and the one that shows its files.
     files: true,
+    uploads: true,
     // A25: the one device that knows all four, so the picker, the card and a
     // session of each can be seen in development.
     agents: [...macAgents.map(withoutLimits), antigravityHello],
@@ -623,6 +624,7 @@ export const offlineDevice: Device = {
   latency_ms: null,
   terminal: true,
   files: true,
+  uploads: true,
   agents: [claudeAgent, piAgent].map(withoutLimits),
 };
 

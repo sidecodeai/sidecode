@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
-import { errorText, queueRemoveText } from '../../lib/errors';
-import { strings } from '../../strings';
+import { queueRemoveText, sendRefusal } from '../../lib/errors';
 import { useDrafts, type QueuedEdit } from '../../stores/drafts';
 import type { SendMode } from '../../protocol/frames';
 import type { QueuedMessage } from '../../protocol/types';
@@ -106,7 +105,7 @@ export function useQueuedEdit({
           onEnd();
         })
         .catch((err: unknown) => {
-          const reason = errorText(err, strings.composer.sendFailed);
+          const reason = sendRefusal(err);
           useDrafts.getState().setEditSending(draftKey, false);
           useDrafts.getState().refuse(draftKey, { text: '', attachments: [], reason });
         });

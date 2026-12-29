@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useRef, type Ref, type RefObject } from
 import { ComposerBox } from '../../../components/ComposerBox';
 import { cx } from '../../../lib/cx';
 import { useConnection } from '../../../stores/connection';
+import { takesAnyFile, useDevices } from '../../../stores/devices';
 import { draftOf, useDrafts } from '../../../stores/drafts';
 import { NEW_SESSION, useStart } from '../../../stores/start';
 import { strings } from '../../../strings';
@@ -51,7 +52,8 @@ interface Props {
 export function StartBox({ ref, fieldRef, agent, busy, ready, notice, onStart }: Props) {
   const { text, attachments, refused } = useDrafts(draftOf(NEW_SESSION));
   const { errors, say, add } = useComposerErrors(NEW_SESSION, refused);
-  const attach = useAttach(NEW_SESSION, add);
+  const deviceId = useStart((s) => s.choices.deviceId) ?? undefined;
+  const attach = useAttach(NEW_SESSION, useDevices(takesAnyFile(deviceId)), add);
   const ime = useImeGuard();
   const { hold: holdSend, takesPress } = useSendGuard();
   const box = useRef<HTMLDivElement>(null);

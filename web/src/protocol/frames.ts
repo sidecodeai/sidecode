@@ -328,6 +328,17 @@ export interface RequestMap {
    * directory's listing — empty, so the picker can stand in it and choose it.
    */
   'device.mkdir': [{ device_id: string; path: string; name: string }, DirsResult];
+  /**
+   * A78: one piece of a file on its way to the device, ahead of the message that names it. `received`
+   * is how much of it is there; an empty `data` asks for that alone, and a piece that does not begin
+   * where the device's end is changes nothing.
+   */
+  'device.upload': [
+    { device_id: string; upload_id: string; offset: number; size: number; data: string },
+    { received: number },
+  ];
+  /** A78: the file is not coming after all, or is no longer wanted. Idempotent. */
+  'device.upload_cancel': [{ device_id: string; upload_id: string }, Record<string, never>];
   'device.agents': [{ device_id: string }, AgentsResult];
   /** A22: bring the device to the build the gateway serves. */
   'device.update': [{ device_id: string; build: string }, UpdateAcceptedResult];

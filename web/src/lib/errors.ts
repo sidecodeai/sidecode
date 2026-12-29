@@ -31,6 +31,28 @@ export function errorText(error: unknown, fallback: string = strings.errors.gene
   return fallback;
 }
 
+/**
+ * A78: a message was not sent because its files did not all get to the computer. It says why itself,
+ * unless the person took the message back, which `cancelled` tells.
+ */
+export class NotBrought extends Error {
+  readonly cancelled: boolean;
+  constructor(reason: string, cancelled = false) {
+    super(reason);
+    this.name = 'NotBrought';
+    this.cancelled = cancelled;
+  }
+}
+
+/**
+ * Why a message came back, or null where the person took it back themselves while its files were on
+ * their way (A78).
+ */
+export function sendRefusal(error: unknown): string | null {
+  if (error instanceof NotBrought && error.cancelled) return null;
+  return errorText(error, strings.composer.sendFailed);
+}
+
 /** Whether a sentence on screen is this one of the app's own, in whichever language it was said. */
 const says = (sentence: string, failure: 'disconnected' | 'deviceOffline'): boolean =>
   Object.values(stringTables).some(({ errors }) => errors[failure] === sentence);

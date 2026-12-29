@@ -510,6 +510,16 @@ export const zhHans: StringTable = {
     attach: '添加文件',
     reading: '正在读取…',
     readingFiles: '正在读取文件…',
+    attachTooMany: (max: number) => `最多 ${max} 个附件。`,
+    attachTooLarge: (name: string, max: string) =>
+      `${name} 超过 ${max}。更新这台设备的客户端后，文件大小不再受限。`,
+    attachFailed: (name: string) => `无法读取 ${name}。`,
+    noRoom: (name: string) => `设备的磁盘空间不足，放不下 ${name}。`,
+    uploading: (percent: number, received: string, size: string) =>
+      `正在上传 ${percent}% · ${received} / ${size}`,
+    uploadWaiting: (percent: number) => `正在等待连接 · 已上传 ${percent}%`,
+    uploadName: '上传',
+    cancelUpload: '取消上传',
   },
 
   approvals: {
@@ -601,9 +611,6 @@ export const zhHans: StringTable = {
   },
 
   composer: {
-    attachTooMany: (max: number) => `最多 ${max} 个附件。`,
-    attachTooLarge: (name: string, max: string) => `${name} 超过 ${max}。`,
-    attachFailed: (name: string) => `无法读取 ${name}。`,
     textTooLong: '消息过长（上限 64 KiB）。',
     deliveryUnconfirmed: '未确认送达',
     deliveryUnconfirmedBody: '网关没有确认你的上一条消息。',

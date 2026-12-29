@@ -8,7 +8,7 @@
  * files stay in a draft, with the reason: the page's while there is no session,
  * the session's once there is one.
  */
-import { errorText } from '../../../lib/errors';
+import { errorText, sendRefusal } from '../../../lib/errors';
 import { RequestError } from '../../../lib/ws';
 import type { CreateSessionParams } from '../../../protocol/frames';
 import type { Session } from '../../../protocol/types';
@@ -114,16 +114,12 @@ function sendFirst(session: Session): void {
     .send(key, {
       text: message.text,
       mode: 'auto',
-      attachments: message.attachments.map(({ name, mime, data_base64 }) => ({
-        name,
-        mime,
-        data_base64,
-      })),
+      attachments: message.attachments,
     })
     .catch((err: unknown) =>
       useDrafts.getState().refuse(key, {
         ...message,
-        reason: errorText(err, strings.composer.sendFailed),
+        reason: sendRefusal(err),
       }),
     );
 }

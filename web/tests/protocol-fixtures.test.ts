@@ -421,6 +421,20 @@ describe.runIf(fixturesAvailable())('protocol fixtures', () => {
     }
   });
 
+  it('decodes a file on its way and the message that names it (A78)', () => {
+    const piece = readFixture<{ type: string } & RequestParams<'device.upload'>>('app/device.upload.json');
+    expect(piece.type).toBe('device.upload');
+    expect(piece.upload_id).toMatch(/^[0-9a-f]{32}$/);
+    expect(piece.offset + atob(piece.data).length).toBeLessThanOrEqual(piece.size);
+
+    const reply = readFixture<Reply<{ received: number }>>('app/reply.device.upload.json');
+    expect(reply.ok && typeof reply.result.received).toBe('number');
+
+    const send = readFixture<RequestParams<'session.send'>>('app/session.send.uploaded.json');
+    const named = (send.attachments ?? []).filter((file) => 'upload_id' in file);
+    expect(named.length).toBeGreaterThan(0);
+  });
+
   it('decodes an edited queued message going back to its place (A43)', () => {
     const queue = readFixture<SessionEvent>('events/queue.json');
     const withFiles = readFixture<SessionEvent>('events/queue.attachments.json');

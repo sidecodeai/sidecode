@@ -10,7 +10,6 @@
  *   last entry's `ts`, whichever is later, so two sends in one millisecond still
  *   have an order an edit can go back into.
  */
-
 /** `queue_ts` as §6.3 takes it: absent, a non-negative integer, or refused (`null`). */
 export function readQueueTs(value: unknown): number | undefined | null {
   if (value === undefined || value === null) return undefined;

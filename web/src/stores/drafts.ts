@@ -18,7 +18,8 @@
  */
 import { create } from 'zustand';
 import {
-  MAX_ATTACHMENTS,
+  thatFit,
+  tooMany,
   type AttachmentDraft,
   type DraftFile,
   type FileToCome,
@@ -180,7 +181,7 @@ function isAboutTheField(draft: Draft, send: RefusedSend): boolean {
 /** What there is to say of a refused send: why, and that its files are more than there is room for. */
 const reasonsOf = (held: Held, send: RefusedSend): string[] => [
   ...(send.reason === null ? [] : [send.reason]),
-  ...(bringsTooMany(held, send) ? [strings.composer.attachTooMany(MAX_ATTACHMENTS)] : []),
+  ...(bringsTooMany(held, send) ? [tooMany(held.attachments, send.attachments)] : []),
 ];
 
 /** The draft with this instead of a file that was being read; the same draft if that has no place in it. */
@@ -265,16 +266,12 @@ export const useDrafts = create<DraftsState>((set, get) => ({
     ),
 
   addAttachments: (key, files) => {
-    const before = (get().drafts[key] ?? EMPTY_DRAFT).attachments.length;
-    const dropped = Math.max(0, before + files.length - MAX_ATTACHMENTS);
     if (files.length === 0) return 0;
+    const taken = thatFit(draftOf(key)(get()).attachments, files);
     set((state) =>
-      write(state, key, (draft) => ({
-        ...draft,
-        attachments: [...draft.attachments, ...files].slice(0, MAX_ATTACHMENTS),
-      })),
+      write(state, key, (draft) => ({ ...draft, attachments: [...draft.attachments, ...taken] })),
     );
-    return dropped;
+    return files.length - taken.length;
   },
 
   removeAttachment: (key, index) =>
@@ -296,7 +293,7 @@ export const useDrafts = create<DraftsState>((set, get) => ({
       write(state, key, (draft) => {
         const without = replaceFile(draft, place, []);
         if (without === draft) return draft;
-        return withReasons(without, [strings.composer.attachFailed(place.name)]);
+        return withReasons(without, [strings.compose.attachFailed(place.name)]);
       }),
     ),
 

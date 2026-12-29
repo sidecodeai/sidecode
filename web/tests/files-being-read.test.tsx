@@ -1,5 +1,6 @@
 /**
- * Files that are still being read, as those of a network drive or a cloud folder are for a while. One
+ * Files that are still being read, as those of a network drive or a cloud folder are for a while. A
+ * computer from before A78 takes them inside the message, so they are read as soon as they are picked. One
  * has its place in the draft from the moment it is picked: it is seen there, it can be taken out, and
  * whatever would send it waits. If its place has gone by the time it has been read, because the draft
  * went or the person did, nothing becomes of it.
@@ -8,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { claudeAgent, devices, sessions } from '../mock/fixtures';
+import { claudeAgent, sessions } from '../mock/fixtures';
 import { ChatPage } from '../src/features/chat/ChatPage';
 import { Composer } from '../src/features/chat/Composer';
 import { SEND_DELAY_MS } from '../src/features/chat/useImeGuard';
@@ -21,6 +22,7 @@ import { keyOf, useSessions } from '../src/stores/sessions';
 import { signOut } from '../src/stores/signOut';
 import { strings } from '../src/strings';
 import { composerField as field } from './composerField';
+import { olderComputers } from './olderComputers';
 import { contentOf, pick, slowDisk } from './slowDisk';
 import { answering, begin, field as firstWords, freshTab, openStart, settled } from './startPage';
 
@@ -55,6 +57,7 @@ beforeEach(() => {
   link.rpc.mockReset();
   link.rpc.mockImplementation(answering());
   freshTab();
+  useDevices.setState({ devices: olderComputers });
 });
 
 afterEach(() => {
@@ -92,7 +95,7 @@ describe('a file picked in a conversation', () => {
       loaded: true,
       agentFilter: null,
     });
-    useDevices.setState({ devices: [{ ...devices[0]!, agents: [claudeAgent] }] });
+    useDevices.setState({ devices: [{ ...olderComputers[0]!, agents: [claudeAgent] }] });
     render(
       <MemoryRouter initialEntries={[`/sessions/${keyOf(here)}`]}>
         <Routes>
@@ -159,9 +162,9 @@ describe('a file picked in a conversation', () => {
     await disk.loses('three.log');
 
     expect(said()).toEqual([
-      expect.stringContaining(strings.composer.attachFailed('one.log')),
+      expect.stringContaining(strings.compose.attachFailed('one.log')),
     ]);
-    expect(said()[0]).toContain(strings.composer.attachFailed('three.log'));
+    expect(said()[0]).toContain(strings.compose.attachFailed('three.log'));
     expect(attached()).toEqual(['two.log']);
     expect(round()).toHaveAccessibleName(strings.compose.send);
   });
@@ -187,7 +190,7 @@ describe('a file picked in a conversation', () => {
 
     await goTo(here);
     expect(attached()).toEqual([]);
-    expect(said()).toEqual([expect.stringContaining(strings.composer.attachFailed('trace.log'))]);
+    expect(said()).toEqual([expect.stringContaining(strings.compose.attachFailed('trace.log'))]);
   });
 
   it('is nobody’s once the account has signed out', async () => {

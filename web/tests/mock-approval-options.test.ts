@@ -32,7 +32,7 @@ const APPROVALS: [string, ApprovalEvent[]][] = [
   [
     'the scripted turns',
     asked([
-      ...played(turnScript('Go', 'run-1')),
+      ...played(turnScript({ text: 'Go' }, 'run-1')),
       ...played(sharedTurn('Go', 'n1', true)),
       ...played(codexSharedTurn('Go', 'n1', { turnId: 't1', steered: false, withApproval: true })),
     ]),

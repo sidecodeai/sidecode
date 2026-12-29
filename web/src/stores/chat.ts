@@ -7,8 +7,9 @@
  * state (PROTOCOL-FROZEN.md §8 and amendment A6).
  */
 import { create } from 'zustand';
+import { isAtHand } from '../features/chat/attachments';
 import { base64Size } from '../lib/base64';
-import { errorText } from '../lib/errors';
+import { NotBrought, errorText } from '../lib/errors';
 import { requestId } from '../lib/ids';
 import { rpc, getSocket } from '../lib/gateway';
 import { noConnection, RequestError } from '../lib/ws';
@@ -51,7 +52,8 @@ import {
 } from './timeline';
 import { useCommands } from './commands';
 import { useSessions, sessionKey, type SessionKey } from './sessions';
-import { useOutbox, type PendingSend } from './outbox';
+import { useOutbox, type PendingSend, type SentFile } from './outbox';
+import { bringFiles, letGo, useUploads } from './uploads';
 
 const HISTORY_PAGE = 200;
 
@@ -188,6 +190,7 @@ function unconnected(): boolean {
  * So none of that waits for it to be held, and what cannot leave is refused like any other request.
  */
 const sessionIdOf = (key: SessionKey): string => key.slice(key.indexOf('/') + 1);
+const deviceIdOf = (key: SessionKey): string => key.slice(0, key.indexOf('/'));
 
 /** Bumped by every `close`, so the order conversations were left in is exact. */
 let closeTick = 0;
@@ -196,14 +199,20 @@ let epoch = 0;
 /** The conversations with a repair in flight: a burst of skipped events asks once. */
 const repairsInFlight = new Set<string>();
 
+/** A78: whether files of a message are on their way, whose row says how far they are and can stop them. */
+function isBringing({ timeline }: ChatSession): boolean {
+  const { uploads } = useUploads.getState();
+  return timeline.optimistic.some(({ id }) => uploads[id] !== undefined);
+}
+
 /**
- * Keep the open conversations and the `KEEP_CLOSED` most recently left ones.
- * The slash-command list of an evicted conversation goes with it: it is the
+ * Keep the open conversations, those with files on their way and the
+ * `KEEP_CLOSED` most recently left ones. The slash-command list of an evicted conversation goes with it: it is the
  * same never-cleared shape, and it is re-fetched the moment one is opened.
  */
 function evictClosed(sessions: Record<string, ChatSession>): Record<string, ChatSession> {
   const closed = Object.values(sessions)
-    .filter((chat) => chat.closedSeq !== null)
+    .filter((chat) => chat.closedSeq !== null && !isBringing(chat))
     .sort((a, b) => (b.closedSeq ?? 0) - (a.closedSeq ?? 0));
   if (closed.length <= KEEP_CLOSED) return sessions;
   const next = { ...sessions };
@@ -247,7 +256,7 @@ interface ChatState {
     key: string,
     input: {
       text: string;
-      attachments?: OutgoingAttachment[];
+      attachments?: readonly SentFile[];
       mode: SendMode;
       /** A43: the `ts` of the queue entry an edited message goes back in place of. */
       queueTs?: number;
@@ -551,9 +560,12 @@ export const useChat = create<ChatState>((set, get) => ({
       error: null,
     };
     useOutbox.getState().add(message);
+    const sentIn = epoch;
     try {
       await deliver(set, message);
     } catch (err) {
+      // A sign-out ended its files on their way, and nobody is left to hand it back to.
+      if (sentIn !== epoch) return;
       // It went nowhere, so its words go back to where they were written.
       withdraw(set, message);
       throw err;
@@ -574,13 +586,15 @@ export const useChat = create<ChatState>((set, get) => ({
     } catch (err) {
       // Refused this time, it may still have arrived the time before.
       useOutbox.getState().fail(id, reasonOf(err));
-      throw err;
+      if (!(err instanceof NotBrought && err.cancelled)) throw err;
     }
   },
 
   dismissSend: (id) => {
     const message = useOutbox.getState().pending[id];
-    if (message) withdraw(set, message);
+    if (!message) return;
+    withdraw(set, message);
+    letGo(deviceIdOf(message.sessionKey), message.attachments);
   },
 
   /**
@@ -672,7 +686,7 @@ function countAfterBoth(
 function showPending(
   set: Setter,
   key: string,
-  input: { id: string; text: string; attachments: OutgoingAttachment[]; at: number },
+  input: { id: string; text: string; attachments: readonly SentFile[]; at: number },
 ): void {
   patch(set, key, (chat) => ({
     ...chat,
@@ -685,13 +699,18 @@ function showPending(
   }));
 }
 
-/** A3: the wire carries base64 and the device computes the size; so do we. */
-function metadataOf(attachment: OutgoingAttachment): Attachment {
-  return {
-    name: attachment.name,
-    mime: attachment.mime,
-    size: base64Size(attachment.data_base64),
-  };
+/** A3: of a file inside a message the wire carries base64 and the device computes the size; so do we. */
+function metadataOf(file: SentFile): Attachment {
+  const size = isAtHand(file) ? file.size : base64Size(file.data_base64);
+  return { name: file.name, mime: file.mime, size };
+}
+
+/** A file as the message names or carries it. */
+function onTheWire(file: SentFile): OutgoingAttachment {
+  const { name, mime } = file;
+  return isAtHand(file)
+    ? { name, mime, upload_id: file.upload_id }
+    : { name, mime, data_base64: file.data_base64 };
 }
 
 /** Take a message back: there is nothing to retry, and its row goes. */
@@ -737,6 +756,43 @@ const DEFINITE_FAILURES = new Set([
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : 'send failed');
 
+const post = (send: PendingSend): Promise<SendResult> =>
+  rpc(
+    'session.send',
+    {
+      session_id: send.sessionId,
+      text: send.text,
+      mode: send.mode,
+      ...(send.attachments.length > 0 ? { attachments: send.attachments.map(onTheWire) } : {}),
+      ...(send.queueTs === undefined ? {} : { queue_ts: send.queueTs }),
+    },
+    { id: send.id },
+  );
+
+/**
+ * A78: the message goes once its files are on the computer. One that lost them
+ * meanwhile, after a week or a reset, says `not_found`, as one without the
+ * session does; they are brought again if any is missing, and the message goes
+ * once more under the same id.
+ */
+async function postWithFiles(send: PendingSend): Promise<SendResult> {
+  const files = send.attachments.filter(isAtHand);
+  if (files.length === 0) return post(send);
+  const bring = (): Promise<boolean> => bringFiles(send.id, deviceIdOf(send.sessionKey), files);
+  if (!send.brought) {
+    await bring();
+    // Its answer is waited for from now on, and a Retry starts here.
+    useOutbox.getState().add({ ...send, at: Date.now(), brought: true });
+  }
+  try {
+    return await post(send);
+  } catch (err) {
+    const lost = err instanceof RequestError && err.code === 'not_found';
+    if (!lost || !(await bring())) throw err;
+    return post(send);
+  }
+}
+
 /**
  * Send what the outbox holds under its own request id. A Retry sends the same
  * entry again, so everything the first attempt carried — the files, the mode,
@@ -747,20 +803,10 @@ const reasonOf = (err: unknown): string => (err instanceof Error ? err.message :
 async function deliver(set: Setter, send: PendingSend): Promise<void> {
   let result: SendResult;
   try {
-    result = await rpc(
-      'session.send',
-      {
-        session_id: send.sessionId,
-        text: send.text,
-        mode: send.mode,
-        ...(send.attachments.length > 0 ? { attachments: send.attachments } : {}),
-        ...(send.queueTs === undefined ? {} : { queue_ts: send.queueTs }),
-      },
-      { id: send.id },
-    );
+    result = await postWithFiles(send);
   } catch (err) {
     const code = err instanceof RequestError ? err.code : 'internal';
-    if (DEFINITE_FAILURES.has(code)) throw err;
+    if (err instanceof NotBrought || DEFINITE_FAILURES.has(code)) throw err;
     // Uncertain delivery: never auto-resend, let the user retry with the same id.
     useOutbox.getState().fail(send.id, reasonOf(err));
     return;

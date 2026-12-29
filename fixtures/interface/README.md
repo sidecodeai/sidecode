@@ -360,7 +360,7 @@ it is written over.
 | `returned?` | String | What refused sends brought back before, as the draft remembers it. Missing: nothing. The words may have been changed since. |
 | `files` | Int | How many files the draft holds. |
 | `send` | `{ "words": String, "files": Int, "command"?: true }` | What was sent and refused. `command`: it was a slash command, which whoever sent it knows. |
-| `then` | `{ "words": String, "returned"?: String, "files": Int, "too_many"?: true }` | The draft after it. `too_many`: some files of the send were left out, and that is said (`composer.attachTooMany`). |
+| `then` | `{ "words": String, "returned"?: String, "files": Int, "too_many"?: true }` | The draft after it. `too_many`: some files of the send were left out, and that is said (`compose.attachTooMany`). |
 
 A send with neither words nor files changes nothing. For any other:
 

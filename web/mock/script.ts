@@ -5,6 +5,7 @@
 import type { ApprovalEvent, SessionEvent } from '../src/protocol/types';
 import { ONCE_ONLY, ONCE_OR_SESSION, ONCE_SESSION_OR_ALWAYS } from './approvalOptions';
 import { shellCall } from './shellCall';
+import type { Said } from './turns';
 
 export interface Step {
   after: number;
@@ -63,7 +64,7 @@ export function whileRunning(event: SessionEvent): SessionEvent {
   return { seq, ts, kind, block_id, tool, tool_kind, title, input, status: 'running', started_at: ts };
 }
 
-export function turnScript(prompt: string, run: string, blockId?: string): Step[] {
+export function turnScript({ text, blockId, attachments = [] }: Said, run: string): Step[] {
   const ids = turnIds(run);
   const steps: Step[] = [];
   let at = 0;
@@ -84,7 +85,8 @@ export function turnScript(prompt: string, run: string, blockId?: string): Step[
     kind: 'user_message',
     block_id: blockId ?? `u-${ts}`,
     source: 'remote',
-    text: prompt,
+    text,
+    ...(attachments.length > 0 ? { attachments } : {}),
   }));
   push(120, (seq, ts) => ({ seq, ts, kind: 'status', state: 'running' }));
 

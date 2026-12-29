@@ -4,7 +4,7 @@
  * where the session is opened next, with the words it is about.
  */
 import { describe, expect, it } from 'vitest';
-import { MAX_ATTACHMENTS, type AttachmentDraft } from '../src/features/chat/attachments';
+import { MAX_CARRIED, type AttachmentDraft } from '../src/features/chat/attachments';
 import { saysNoConnection, saysOffline } from '../src/lib/errors';
 import { draftOf, EMPTY_DRAFT, useDrafts } from '../src/stores/drafts';
 import { strings, stringTables } from '../src/strings';
@@ -189,8 +189,8 @@ describe('a send taken back', () => {
     takeBack('fix the flaky test', five('first'));
     takeBack('and the slow one', five('second'));
 
-    expect(draft().attachments).toEqual([...five('first'), ...five('second')].slice(0, MAX_ATTACHMENTS));
-    expect(draft().refused).toEqual([REASON, strings.composer.attachTooMany(MAX_ATTACHMENTS)]);
+    expect(draft().attachments).toEqual([...five('first'), ...five('second')].slice(0, MAX_CARRIED));
+    expect(draft().refused).toEqual([REASON, strings.compose.attachTooMany(MAX_CARRIED)]);
   });
 
   // It is about the words, and they are as they came for all of these.

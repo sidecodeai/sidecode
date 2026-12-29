@@ -239,6 +239,8 @@ export interface Device {
   terminal?: boolean;
   /** A77: true when the device shows its files. Absent from a client older than A77, which does not. */
   files?: boolean;
+  /** A78: true when the device takes a file of any size in pieces. Absent from a client older than A78. */
+  uploads?: boolean;
 }
 
 export interface GitInfo {
@@ -451,11 +453,21 @@ export interface Attachment {
   size: number;
 }
 
-export interface OutgoingAttachment {
+/** A file that travels inside its message. */
+export interface CarriedAttachment {
   name: string;
   mime: string;
   data_base64: string;
 }
+
+/** A78: a file that is on the device already, brought there by `device.upload`. */
+export interface UploadedAttachment {
+  name: string;
+  mime: string;
+  upload_id: string;
+}
+
+export type OutgoingAttachment = CarriedAttachment | UploadedAttachment;
 
 interface EventBase {
   seq: number;

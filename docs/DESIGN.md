@@ -1873,6 +1873,15 @@ conversation by then reads it on opening it again, and does not take the message
 typed in the field comes back the same way, unless its question has ended meanwhile: then its words
 come back alone, because the card says how it ended.
 
+**A file may be of any size** (A78). It goes up when the message is sent, not when it is picked, and
+the message stands in the conversation at once. Under it, in place of "Sending…", one quiet line says
+how far its files are, "Uploading 42% · 310.0 MiB of 738.2 MiB" (正在上传 42% · 310.0 MiB / 738.2
+MiB), with Cancel (取消) behind it, which gives the message and its files back to the field. A lost
+connection or a computer that is away stops nothing: the line says that it is waiting, and goes on by
+itself. The person may write on, open another conversation or leave the page meanwhile; a phone keeps
+its screen on as long as the app is in front. Only a computer whose client is older has a limit, and
+the reason says so with the file's name, and that an update lifts it.
+
 **What comes back never writes over anything.** Whoever has written on meanwhile finds the refused
 message in front of their own words, with an empty line between the two. Another that is refused
 goes behind the one before it, as long as nobody has changed that, and still in front of the new

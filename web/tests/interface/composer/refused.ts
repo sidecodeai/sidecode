@@ -1,5 +1,5 @@
 /** A message that was refused comes back to a draft, which may have been written on since. */
-import { MAX_ATTACHMENTS, type AttachmentDraft } from '../../../src/features/chat/attachments';
+import { MAX_CARRIED, type AttachmentDraft } from '../../../src/features/chat/attachments';
 import { bringsTooMany, refill, type Held, type Sent } from '../../../src/stores/returned';
 
 interface Brought {
@@ -124,7 +124,7 @@ export const refused: readonly Question[] = [
     files: 5,
     send: sent(SECOND, 5),
   },
-  { name: 'with files alone, and no room for any', words: NEWER, files: MAX_ATTACHMENTS, send: sent('', 1) },
+  { name: 'with files alone, and no room for any', words: NEWER, files: MAX_CARRIED, send: sent('', 1) },
 
   { name: 'as a command, behind newer words', words: NEWER, files: 0, send: command },
   {
