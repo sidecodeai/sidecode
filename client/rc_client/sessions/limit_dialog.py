@@ -321,12 +321,16 @@ class LimitDialogs:
                 entry, str(uuid.uuid4()), words, [], "remote", answer={QUESTION_ID: words}
             )
 
-    async def make_way(self, entry: SessionEntry, answers: dict[str, Any] | None = None) -> None:
+    async def make_way(
+        self, entry: SessionEntry, source: str, answers: dict[str, Any] | None = None
+    ) -> None:
         """The person's message closes the menu with Escape, and goes as any other (A63).
 
         The caller holds the lock. A terminal whose keyboard is in use, or a
         screen that no longer shows the menu for certain, keeps the menu and its
-        card, and the message waits in the queue.
+        card, and the message waits in the queue. The resume of A35 goes only after
+        an Escape of the device's, and is refused otherwise, so that it is tried again:
+        the person is at the terminal, and may just have called the continue off there.
         """
         state = entry.shared
         episode = state.limit if state is not None else None
@@ -338,6 +342,8 @@ class LimitDialogs:
             await self._end(entry, episode, by="remote", answers=closed)
         elif outcome in (Outcome.ELSEWHERE, Outcome.GONE):
             await self._settled_by(entry, episode, outcome, CLOSE)
+        if source == "resume" and outcome is not Outcome.CHOSEN:
+            raise RcError("conflict", BUSY)
 
     # ----------------------------------------------------------- lifecycle
 

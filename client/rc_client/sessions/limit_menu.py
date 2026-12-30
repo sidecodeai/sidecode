@@ -11,11 +11,15 @@ Everything here is pure and reads the text the proxy keeps of the screen
 redraws only the cells that changed, the proxy turns each jump over unchanged
 cells into one space, so a word the screen already half showed comes out
 broken ("confi m"), and every redraw is appended to what came before. So the
-menu is read from its last whole frame, word by word with gaps allowed, and it
-is the menu only when three things are there together:
+menu is read from its last whole frame, word by word with gaps allowed, and by
+its letters (`redraw.py`) where too few whole words are left: the footer of the
+menu that comes up by itself is drawn over "manual mode on · esc to interrupt"
+and reads "enter to c nfirm cancel". It is the menu only when three things are
+there together:
 
 - its title, "What do you want to do?", which the end of a free trial asks too;
-- at least one numbered row that only the usage-limit menu has;
+- at least one numbered row that only the usage-limit menu has, and a second
+  one it is known to have where the title or the footer is read by its letters;
 - its footer, "Enter to confirm · Esc to cancel".
 
 Rows are known by stable prefixes, never by their whole wording: which options
@@ -30,6 +34,8 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+
+from . import redraw
 
 TITLE = "What do you want to do?"
 FOOTER = "Enter to confirm \u00b7 Esc to cancel"
@@ -162,17 +168,27 @@ def _is_line(text: str, expected: str) -> bool:
     return found >= len(wanted) - LINE_SLACK and len(seen) <= len(wanted) + 2 * LINE_SLACK + 2
 
 
+def _is_worn_line(text: str, expected: str) -> bool:
+    """Whether a screen line is this one line of the menu by its letters, some of them missing."""
+    return redraw.is_only(_plain(text), expected)
+
+
 def is_title(text: str) -> bool:
-    return _is_line(text, TITLE)
+    return _is_line(text, TITLE) or _is_worn_line(text, TITLE)
 
 
 def is_footer(text: str) -> bool:
-    return _is_line(text, FOOTER)
+    return _is_line(text, FOOTER) or _is_worn_line(text, FOOTER)
 
 
 def clean_label(text: str) -> str:
     """A row's label with its white space made single and its frame taken off."""
     return " ".join(text.split()).strip(_FRAME)
+
+
+def _plain(text: str) -> str:
+    """A line without its frame, with every apostrophe made one."""
+    return clean_label(text).replace("\u2019", "'")
 
 
 def kind_of(label: str) -> str:
@@ -187,7 +203,8 @@ def _match(label: str) -> tuple[str, float]:
     order, with words the redraw broke or the width cut allowed to be missing,
     and it has to start as the option does: its first word, whole or broken. A
     label that ends in an ellipsis was cut, and only the words before the cut
-    count. The best match has to be clearly the best.
+    count. The best match has to be clearly the best. Where no option matches so,
+    the letters that are left decide.
     """
     label = clean_label(label)
     seen = words(label)
@@ -208,7 +225,24 @@ def _match(label: str) -> tuple[str, float]:
         scores.append((found / base if enough and base else 0.0, option.kind))
     scores.sort(reverse=True)
     (best, kind), (second, _) = scores[0], scores[1]
-    return (kind, best) if best >= MATCH and best > second else (UNKNOWN, 0.0)
+    return (kind, best) if best >= MATCH and best > second else _match_letters(label)
+
+
+def _match_letters(label: str) -> tuple[str, float]:
+    """The one option a label begins as, with letters missing after the first.
+
+    Without the first one "Continue automatically when your plan renews" would be
+    "Don't continue automatically".
+    """
+    text = _plain(label)
+    read = [
+        option.kind
+        for option in OPTIONS
+        if not option.whole
+        and text[:1].lower() == option.text[0].lower()
+        and redraw.begins(text, option.text)
+    ]
+    return (read[0], MATCH) if len(read) == 1 else (UNKNOWN, 0.0)
 
 
 def foreign(lines: Iterable[str], known: frozenset[str]) -> bool:
@@ -266,7 +300,8 @@ def _rows(lines: Sequence[str]) -> list[Row]:
 def find_menu(text: str) -> Menu | None:
     """The last usage-limit menu the screen text holds, whatever was drawn after it.
 
-    From the last title that opens one: the rows after it, up to its footer.
+    From the last title that opens one: the rows after it, up to its footer. A
+    title or a footer read by its letters needs two known rows between them.
     `Menu.last` says whether the menu is still the last thing drawn, which is
     what a menu just put up has to be; `read_menu` asks for both.
     """
@@ -282,7 +317,9 @@ def find_menu(text: str) -> Menu | None:
         numbers = [row.number for row in rows]
         if not rows or numbers != sorted(set(numbers)):
             continue
-        if not any(_BY_KIND[row.kind].only_here for row in rows if row.kind in _BY_KIND):
+        known = [_BY_KIND[row.kind] for row in rows if row.kind in _BY_KIND]
+        in_words = _is_line(lines[start], TITLE) and _is_line(lines[end], FOOTER)
+        if len(known) < (1 if in_words else 2) or not any(row.only_here for row in known):
             continue
         return Menu(rows=tuple(rows), after=tuple(lines[end + 1 :]))
     return None

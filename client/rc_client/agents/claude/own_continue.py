@@ -1,8 +1,8 @@
 """Claude Code going on by itself after a usage limit, as it says so itself (A63, PROTOCOL 7.2).
 
-From 2.1.234 on it continues a turn the limit stopped, half a minute to a minute and a half after
-the reset, which is when the device would send its own resume. It says so, and says when it will
-not, in two kinds of record of its own: an `informational` row of the transcript, and the answer to
+From 2.1.234 on it continues a turn the limit stopped some minutes after the reset at most, which is
+when the device would send its own resume. It says so, and says when it will not, in two kinds of
+record of its own: an `informational` row of the transcript, and the answer to
 `/rate-limit-options`. The words are read only there, never in anybody's message.
 
 Recorded with 2.1.358:
@@ -10,6 +10,8 @@ Recorded with 2.1.358:
 - The row that it is set to continue comes a few milliseconds before or after the one of the stop.
 - Where a turn it began that way meets the limit again, it is set to continue once more and says
   nothing. The third time it stops, and says that before the row of the stop.
+- It continues 41 to 288 seconds after the reset, a multiple of 30 seconds after the stop. Taking
+  "Stop and wait for limit to reset" in its menu does not change that, and it says nothing of it.
 - A session the device runs through the SDK never continues by itself, and has no such row.
 
 Why it no longer continues decides whose the resume is. Where it gave up by itself, ours is due

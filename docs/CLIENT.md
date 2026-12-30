@@ -1367,7 +1367,8 @@ time fires on waking.
 | --- | --- |
 | A limit stop on a `remote` or `shared` session, switch on | `resume {status: "scheduled"}` at `resets_at` + 60 s, or now + the window (five hours when unknown) with `estimated: true`. A `terminal` session gets none: the device has no way in |
 | The time passes, session idle | `resume {status: "fired"}`, then the prompt through the ordinary send path: `user_message {source: "resume"}` and `turn_started {trigger: "resume"}` |
-| The time passes, a turn is running | `cancelled` — somebody took the session further |
+| The time passes, and a turn is running, an approval or a question waits, or a usage-limit menu is up that the device cannot drive (A63) | `cancelled` ("the session is running again") |
+| The time passes, and the session waits at the usage-limit menu the device drives, and at nothing else | `fired`: one Escape closes the menu, then the prompt goes. Where the keyboard is in use, the menu was just answered in the terminal or the Escape did not close it, no prompt goes and it is `rescheduled` a minute on, as for a `conflict` below |
 | The time passes, scheduled as `shared`, and the session reads as held by nobody (`control: "none"`) | `rescheduled` a minute on, and again, up to three times; after the third, `dropped` ("The terminal that owned this session was closed.") |
 | The resumed turn hits the limit again | `rescheduled` with `attempts + 1`; after the third such turn, `dropped`. A resume Claude Code's own continue took the place of is not counted and ends no count, and after `dropped` its giving up on that turn brings none back. A message or a command from an app, or a turn that ends without the limit, starts the count again |
 | A turn the person typed in the terminal hits the limit | The count starts again: `scheduled`, or `rescheduled` with `attempts: 0` where a resume was still to come. The row of what they typed has to say so, so a turn the device begins to read in the middle, after a restart, is not taken for theirs; nor is one of the device's own resume, or one Claude Code goes on with by itself |
@@ -1380,11 +1381,13 @@ time fires on waking.
 | The switch goes off | every pending resume `cancelled`, on every session |
 
 **Claude Code going on by itself** (`agents/claude/own_continue.py`). In a terminal it continues a
-turn the limit stopped, 30 to 90 seconds after the reset, unless the person has turned that off in it
-or called it off with Escape; the prompt of the device would come at 60. Its words count only in the
-two kinds of record it writes itself, never in a message: a `system` row with the subtype
-`informational`, which the apps are shown as an `info` notice in its own words, and the answer to
-`/rate-limit-options`, which they are not. Recorded with 2.1.358:
+turn the limit stopped once the limit resets, unless the person has turned that off in it or called
+it off with Escape. Of 14 times recorded with 2.1.358, the first and the second after a stop came 41
+to 106 seconds after the reset and the third 281 to 288, each a multiple of 30 seconds after the
+stop, the third five minutes. The prompt of the device would come from 60 on, so before or after it.
+Its words count only in the two kinds of record it writes itself, never in a message: a `system` row
+with the subtype `informational`, which the apps are shown as an `info` notice in its own words, and
+the answer to `/rate-limit-options`, which they are not. Recorded with 2.1.358:
 
 - "Usage limit reached · set to continue automatically at …" comes some milliseconds before or after
   the row of the stop, and says `again` where the person typed something meanwhile.
@@ -2632,10 +2635,15 @@ drives it).
   order: the options, their order and the time a row names change with the plan and Claude Code's
   experiments (under one of them the first row is "Switch to usage credits" or "Upgrade your
   plan"), a narrow terminal cuts or wraps a row, and Claude Code redraws only the cells that
-  changed, so a word it half redrew reads "confi m". A plain "Stop" is a row of its own, never "Stop
-  and wait". The end of a free trial asks under the same title and footer, but with none of those
-  rows, and is not the menu. No menu within the five seconds means the CLI had a continue left and
-  goes on by itself. A 429 row written more than ten minutes before it is read opens no menu.
+  changed, so a word it half redrew reads "confi m". Where too few whole words are left, the title,
+  the footer and the rows are read by their letters (`sessions/redraw.py`): the footer of the menu
+  that comes up by itself is drawn over "⏸ manual mode on · esc to interrupt" and reads "enter to c
+  nfirm cancel". A title or footer read so needs two known rows between them, one of them the
+  menu's own. A reply that quotes the menu has the prompt box drawn after it, so it is never the
+  last thing on screen. A plain "Stop" is a row of its own, never "Stop and wait". The end of a free
+  trial asks under the same title and footer, but with none of those rows, and is not the menu. No
+  menu within the five seconds means the CLI had a continue left and goes on by itself. A 429 row
+  written more than ten minutes before it is read opens no menu.
 - **Showing it.** The turn ends as A35 has it, with `limit`. The menu then becomes a `question`
   block, `needs_input`, and the gateway's "waiting for your answer" push. Its one question is the
   CLI's sentence and a line saying Claude Code waits in its terminal and that words written instead
@@ -2646,9 +2654,11 @@ drives it).
   which only the computer can finish.
 - **Escape is the device's own key.** It closes the menu, writes nothing into the transcript and
   leaves Claude Code's own continue as it was; the CLI is idle again and runs at once whatever it
-  had queued, which is never sent again. "Stop and wait for limit to reset", the first row, cancels
-  a continue that is queued or due, and under that experiment the first row costs money, so the
-  device never presses a row for the person on its own account.
+  had queued, which is never sent again. "Stop and wait for limit to reset", mostly the first row,
+  does no more than that with 2.1.358: a continue that is set comes after the reset all the same, and
+  after "Automatic continue stopped …" none does. "Don't continue automatically" is the row that calls
+  it off. Under that experiment the first row costs money, so the device never presses a row for the
+  person on its own account.
 - **A row the person picks.** `session.answer` with an option takes the session's lock, reads the
   menu on screen again and looks for that option's row in the words the card showed. A row whose
   words changed — the time moved, the option went — is `conflict` ("the menu in the terminal has
@@ -2677,8 +2687,8 @@ drives it).
   for two seconds. The card resolves `by: "remote"` (`close`, or the words), and the words or the
   message then go as on an idle CLI, or wait in Up next until a minute after the limit resets when
   that is still to come. When the menu cannot be confirmed on screen, or the keyboard is in use, the
-  message is held and the card stays. Only the person's messages and the A35 resume do this; what
-  another agent sends never closes the menu.
+  message is held and the card stays; the resume is not held but tried again a minute later. Only
+  the person's messages and the A35 resume do this; what another agent sends never closes the menu.
 - **Answered in the terminal.** While the menu is up the device looks every second at whether the
   person has pressed a key there, and reads the screen only then: the menu drawn over is the
   terminal's answer, and the card resolves `by: "terminal"`. So does Claude Code's record saying the
@@ -2697,11 +2707,11 @@ drives it).
 - **Resuming after the limit** (A35) on, with "Wait here" on screen in words the device reads whole:
   no card. Once the terminal's keyboard has been still for two seconds the device presses that row,
   found by its words and never by its place, with an `info` notice naming it, and Claude Code
-  continues by itself 30–90 s after the reset. When the transcript then says so, the scheduler's
+  continues by itself after the reset. When the transcript then says so, the scheduler's
   pending resume is cancelled (see "The resume scheduler"); one a person sets later, or one without
   that word, is sent as before.
-  Without "Wait here", with its words broken, or with the switch turned off while the menu is up,
-  the card goes up as usual.
+  Without "Wait here", which was in no menu recorded with 2.1.358, with its words broken, or with the
+  switch turned off while the menu is up, the card goes up as usual.
 - **What it cannot read it does not touch.** After a stop, a menu whose title or footer is up but
   none of whose rows it knows, and one on a terminal the device does not own (an older shim, the
   interpreter gone), where Claude Code's own record (`~/.claude/sessions/<pid>.json`,
@@ -2711,12 +2721,14 @@ drives it).
   and runs them the moment the person answers. A device update waits while any of this is under way
   (A56).
 
-**Unverified:** the menu's bytes as Claude Code 2.1.318–2.1.326 draws them have not been captured
-through the proxy, so the rows and footer the tests use are the strings in those binaries laid out
-the way the 2.1.299 effort slider was recorded. Known limits: the menu is read from the 8 KB of
-screen text the proxy keeps, which a long stretch of other output can push it out of, and that menu
-is then answered in the terminal; a daemon that restarts while the menu is up expires its card and
-does not raise it again.
+Recorded with 2.1.358 against a stand-in for the API (`tests/fixtures/claude/limit-menu-*.raw`): the
+menu that comes up by itself at the fourth stop, with "Stop and wait for limit to reset" and "Upgrade
+your plan"; the one `/rate-limit-options` opens after a stop, which has "Don’t continue
+automatically" between them; and what is drawn once Escape closed it. "Wait here…" was in none of
+them, so that row, the other plans' rows and their order are still the strings of 2.1.318–2.1.326.
+Known limits: the menu is read from the 8 KB of screen text the proxy keeps, which a long stretch of
+other output can push it out of, and that menu is then answered in the terminal; a daemon that
+restarts while the menu is up expires its card and does not raise it again.
 
 ## Codex on the shared daemon
 

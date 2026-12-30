@@ -384,7 +384,7 @@ class ResumeScheduler:
             self.registry.delete_resume(record.session_id)
             return
         session = entry.session
-        if session.state in BUSY_STATES:
+        if session.state in BUSY_STATES and not self.hub.shared.at_limit_menu(entry):
             await self._forget(record, "cancelled", ALREADY_RUNNING)
             return
         if record.control == "shared" and session.control == "none":

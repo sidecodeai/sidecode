@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from rc_client.channel.screen import Screen
-from rc_client.sessions import limit_menu
+from rc_client.sessions import limit_dialog, limit_menu
 from rc_client.sessions.limit_menu import (
     UNKNOWN,
     Row,
@@ -33,8 +35,46 @@ from .limit_helpers import (
     WAIT_AT,
     WAIT_RESET,
     WAIT_SHORTLY,
+    LimitTerminal,
     menu_text,
 )
+from .test_shared_control import (
+    Harness,
+    answer_card,
+    card_up,
+    limited,
+    options,
+    stop_at_limit,
+)
+from .test_shared_control import harness as harness
+from .test_shared_control import menu_timing as menu_timing
+
+RECORDED = Path(__file__).parent / "fixtures" / "claude"
+# The line under the prompt box, over which the menu's footer is drawn.
+MODES = (
+    "manual mode on",
+    "plan mode on (shift+tab to cycle)",
+    "accept edits on",
+    "accept edits on (shift+tab to cycle)",
+    "bypass permissions on",
+    "bypass permissions on (shift+tab to cycle)",
+    "auto mode on (shift+tab to cycle)",
+)
+HINTS = ("esc to interrupt", "? for shortcuts", "? for shortcuts \u00b7 \u2190 for agents")
+
+
+def recorded(name: str) -> str:
+    """What the proxy keeps of bytes Claude Code 2.1.358 drew against a stand-in for the API."""
+    screen = Screen()
+    screen.feed((RECORDED / f"{name}-2.1.358.raw").read_bytes())
+    return screen.text()
+
+
+def drawn_over(line: str, under: str) -> str:
+    """A line as the proxy reads it where only the cells that differ from `under` are written."""
+    cells = zip(line, under.ljust(len(line)), strict=False)
+    kept = "".join("\0" if cell == old else cell for cell, old in cells)
+    return " ".join(part for part in kept.split("\0") if part)
 
 
 def kinds(text: str) -> list[tuple[int, str]]:
@@ -251,6 +291,91 @@ def test_the_menu_as_the_proxy_reads_claude_code_s_own_bytes() -> None:
         (3, "credits"),
     ]
     assert [card_label(row) for row in menu.free] == [STOP_WAIT, WAIT_AT]
+
+
+# ------------------------------------------------- drawn over another line
+
+
+def test_the_menu_that_comes_up_by_itself_is_read() -> None:
+    """The fourth stop, whose footer lost six letters in a row to the line under it."""
+    text = recorded("limit-menu")
+    assert "enter to c nfirm cancel" in text
+    assert kinds(text) == [(1, "stop_wait"), (2, "upgrade")]
+    menu = read_menu(text)
+    assert menu is not None
+    assert [card_label(row) for row in menu.free] == [STOP_WAIT]
+
+
+@pytest.mark.parametrize(("pick", "key"), [("stop_wait", "1"), ("close", limit_dialog.ESCAPE)])
+async def test_the_menu_that_comes_up_by_itself_is_answered_from_an_app(
+    harness: Harness, menu_timing: None, pick: str, key: str
+) -> None:
+    terminal = LimitTerminal((STOP_WAIT, UPGRADE))
+    terminal.text = recorded("limit-menu")
+    entry = await limited(harness, terminal)
+    await stop_at_limit(harness, entry)
+
+    card = await card_up(harness)
+    assert [option["id"] for option in options(card)] == ["stop_wait", "close"]
+    assert harness.events("notice") == []
+    await answer_card(harness, card, [pick])
+    assert terminal.typed == [key]
+
+
+def test_the_menu_opened_by_its_command_is_read_and_its_closing_seen() -> None:
+    text = recorded("limit-menu-opened")
+    assert kinds(text) == [(1, "stop_wait"), (2, "no_auto"), (3, "upgrade")]
+    menu = read_menu(text)
+    assert menu is not None
+    # Drawn after the Escape that closed it.
+    closed = recorded("limit-menu-closed")
+    assert foreign(limit_menu.screen_lines(closed), menu.vocabulary)
+    assert read_menu(text + closed) is None
+    assert not shows_dialog(text + closed)
+
+
+@pytest.mark.parametrize("hint", HINTS)
+@pytest.mark.parametrize("mode", MODES)
+def test_the_footer_is_read_over_every_line_it_is_drawn_over(mode: str, hint: str) -> None:
+    sign = "\u23f8" if mode.startswith(("manual", "plan")) else "\u23f5\u23f5"
+    footer = "  enter to confirm \u00b7 esc to cancel"
+    assert limit_menu.is_footer(drawn_over(footer, f"  {sign} {mode} \u00b7 {hint}"))
+
+
+@pytest.mark.parametrize(
+    ("label", "kind"),
+    [
+        ("St p a d w it f r li it to re et", "stop_wait"),
+        ("Don\u2019t c nt nue a tom tical y", "no_auto"),
+        ("Up r de y ur p an", "upgrade"),
+        ("Stop and wait for the build", UNKNOWN),
+        ("Wait for limit to reset", UNKNOWN),
+        ("Switch models", UNKNOWN),
+    ],
+)
+def test_a_row_too_few_whole_words_are_left_of_is_known_by_its_letters(
+    label: str, kind: str
+) -> None:
+    assert kind_of(label) == kind
+    # It is on the card in the option's own words, and never pressed.
+    assert not limit_menu.whole(Row(number=1, label=label, kind=kind))
+
+
+def test_a_footer_read_by_its_letters_needs_two_rows_of_the_menu() -> None:
+    worn = "enter to c nfirm cancel"
+    assert read_menu(menu_text((STOP_WAIT, UPGRADE), footer=worn)) is not None
+    assert read_menu(menu_text((STOP_WAIT,), footer=worn)) is None
+    assert read_menu(menu_text((STOP_WAIT, "Something new"), footer=worn)) is None
+    assert read_menu(menu_text((STOP_WAIT, "Something new"))) is not None
+
+
+@pytest.mark.parametrize("footer", [FOOTER, "enter to c nfirm cancel"])
+def test_a_reply_that_quotes_the_menu_is_not_the_menu(footer: str) -> None:
+    """What the conversation says always has the prompt box drawn after it."""
+    quoted = menu_text((STOP_WAIT, NO_AUTO, UPGRADE), footer=footer)
+    assert read_menu(quoted + CONVERSATION + PROMPT_BOX) is None
+    assert not shows_dialog(quoted + CONVERSATION + PROMPT_BOX)
+    assert read_menu(quoted.replace(TITLE, "It asks:") + CONVERSATION) is None
 
 
 # ------------------------------------------------------- what else is said

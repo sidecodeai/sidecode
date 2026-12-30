@@ -91,7 +91,7 @@ from ..models import Command, now_ms
 from . import titles
 from .agents_at_work import AGENT_HANDOFF, AgentsAtWork
 from .attach import Attachment, HookQuestion, TurnHook
-from .limit_dialog import RESET_LEAD_MS, LimitDialogs, LimitEpisode
+from .limit_dialog import RESET_LEAD_MS, LimitDialogs, LimitEpisode, Mode
 from .limits import LimitStop, TurnEnd
 from .prompt_calls import (
     answered_by_result,
@@ -1374,6 +1374,17 @@ class SharedControl:
         """Whether the usage-limit menu holds messages back: driven, or looked for after a stop."""
         return state.limit is not None and state.limit.holds
 
+    @staticmethod
+    def at_limit_menu(entry: SessionEntry) -> bool:
+        """Whether the usage-limit menu, read as such, is all the session waits on (A63).
+
+        No turn is open then, and no approval or question is up beside the menu's own card.
+        """
+        state = entry.shared
+        if state is None or state.limit is None or state.limit.mode is not Mode.DRIVEN:
+            return False
+        return entry.session.turn is None and not state.busy and not state.asking
+
     def waiting_for_reset(self, state: SharedState) -> bool:
         """Whether the usage limit that stopped the CLI has not reset a minute ago yet (A63)."""
         until = state.limit_until_ms
@@ -1589,7 +1600,7 @@ class SharedControl:
         if self.limits.drives(state, source):
             # A63: the person's message closes the usage-limit menu with Escape, and goes as any
             # other, held while the limit has not reset; a menu that cannot be closed now stays.
-            await self.limits.make_way(entry, answer)
+            await self.limits.make_way(entry, source, answer)
         if (entry.queue or state.steers) and self.deliverable(state):
             # A turn's end drains from a task of its own, so a message the turn
             # held may not have gone yet: it goes first, and this one after it.
