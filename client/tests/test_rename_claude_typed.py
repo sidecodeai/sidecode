@@ -153,19 +153,19 @@ async def test_text_that_was_not_normalised_is_never_typed(harness: Harness, nam
 
 
 @pytest.mark.parametrize(
-    "busy",
-    [{"draft": 3}, {"idle_for": 0.5}],
+    ("busy", "reason"),
+    [({"draft": 3}, typist.UNSENT), ({"idle_for": 0.5}, typist.BUSY)],
     ids=["somebody-is-typing", "the-keyboard-was-just-used"],
 )
 async def test_a_busy_terminal_refuses_the_rename_and_nothing_is_typed(
-    harness: Harness, busy: dict[str, Any]
+    harness: Harness, busy: dict[str, Any], reason: str
 ) -> None:
     entry = await harness.attach(FakeTerminal(**busy))
 
     with pytest.raises(RcError) as caught:
         await harness.hub.set_options(ask())
 
-    assert (caught.value.code, caught.value.message) == ("conflict", typist.BUSY)
+    assert (caught.value.code, caught.value.message) == ("conflict", reason)
     assert harness.terminal.typed == []
     assert entry.session.title == ""
     assert not titles.pinned(harness.registry, "sess-1")

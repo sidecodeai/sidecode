@@ -1,0 +1,329 @@
+"""Changing the model and the effort while Claude Code works (A79).
+
+The terminal here has a prompt box, as Claude Code 2.1.339 and later draw it on
+Ctrl+L, and says what it took on the screen alone while a turn runs. What the
+box looks like, and that nothing is written to the transcript meanwhile, was
+seen on 2.1.358.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+
+from rc_client.agents.claude import transcripts
+from rc_client.channel.versions import takes_settings_in_turn
+from rc_client.errors import RcError
+from rc_client.sessions import redraw, typist
+from rc_client.sessions.ptys import TerminalState
+from tests.test_shared_control import FakeAttachment
+from tests.test_typist import PICKER_ROWS, FakeTerminal, Harness, _until
+
+RULE = "─" * 40
+MARK = typist.HIGHLIGHT
+COMMANDS = (typist.MODEL_COMMAND, typist.EFFORT_COMMAND)
+OFFER = f"{MARK} /effort                     Set the model's effort level"
+
+
+def screen(box: str | None, conversation: str = "⏺ working on it") -> str:
+    """A full redraw: the conversation, then the prompt box between its rules."""
+    held = "" if box is None else f"\n\n{MARK}\u00a0{box} \n\n{RULE}"
+    return f"{conversation}\n\n{RULE}{held}\n\n⏸ manual mode on · esc to interrupt\n"
+
+
+class BoxTerminal(FakeTerminal):
+    """A Claude Code whose prompt box can hold somebody's text, and that may be in a turn."""
+
+    def __init__(self, *, box: str = "", in_turn: bool = True, dialog: bool = False, **known: Any):
+        super().__init__(**known)
+        self.box = box
+        self.in_turn = in_turn
+        self.dialog = dialog
+        self.conversation = "⏺ working on it"
+        self.drawn = ""
+        self.sent: list[str] = []
+        self.escaped_turn = False
+        self.capped: str | None = None
+
+    async def keys(self, data: str, clear: bool = False) -> TerminalState:
+        if clear:
+            self.drawn = ""
+        return await super().keys(data, clear)
+
+    def _press(self, data: str) -> None:
+        if data == typist.ESCAPE and self.showing == "none":
+            self.escaped_turn = self.in_turn
+        if self.dialog:
+            return
+        if self.showing != "none":
+            before = (self.applied_effort, self.applied_model)
+            super()._press(data)
+            if (self.applied_effort, self.applied_model) != before:
+                self._say()
+        elif data == typist.REDRAW:
+            self.drawn += screen(self.box, self.conversation)
+        elif data == typist.ENTER:
+            held, self.box = self.box, ""
+            if held in COMMANDS:
+                super()._press(held + typist.ENTER)
+            else:
+                self.sent.append(held)
+        elif set(data) == {typist.BACKSPACE}:
+            self.box = self.box[: -len(data)]
+        else:
+            self.box += data
+            self.drawn += data
+
+    def _say(self) -> None:
+        if not self.in_turn:
+            return
+        if self.applied_effort is not None:
+            level = self.capped or self.applied_effort
+            self.drawn += f"Set effort level to {level} (this session only): thinks for longer\n"
+        else:
+            self.drawn += "Set m del to Opus 5.6 for this  ession only\n"
+
+    def _drawn(self) -> str:
+        return self.drawn + (super()._drawn() if self.showing != "none" else "")
+
+
+@pytest.fixture
+async def harness(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setattr(typist, "PROMPT_TIMEOUT", 0.05)
+    monkeypatch.setattr(typist, "REDRAW_TIMEOUT", 0.3)
+    monkeypatch.setattr(typist, "PICKER_TIMEOUT", 0.3)
+    monkeypatch.setattr(typist, "CONFIRM_TIMEOUT", 1.0)
+    monkeypatch.setattr(typist, "ROW_TIMEOUT", 0.3)
+    built = Harness(tmp_path)
+    built.attachment.claude_version = "2.1.358"
+    yield built
+    built.close()
+
+
+async def working(harness: Harness, terminal: FakeTerminal) -> Any:
+    entry = await harness.attach(terminal)
+    assert entry.shared is not None
+    await harness.hub.shared.tick(entry, running=True)
+    return entry
+
+
+async def change(harness: Harness, **settings: str) -> dict[str, Any]:
+    result = await harness.hub.set_options({"session_id": "sess-1", **settings})
+    return dict(result["session"])
+
+
+async def refusal(harness: Harness, **settings: str) -> tuple[str, str]:
+    with pytest.raises(RcError) as caught:
+        await change(harness, **settings)
+    return caught.value.code, caught.value.message
+
+
+# ---------------------------------------------------------------- the change
+
+
+async def test_the_effort_is_changed_while_a_turn_runs(harness: Harness) -> None:
+    terminal = BoxTerminal()
+    entry = await working(harness, terminal)
+
+    session = await change(harness, effort="max")
+
+    right = typist.RIGHT * typist.EFFORT_ORDER.index("max")
+    typed = ["/effort", typist.REDRAW, "\r", typist.LEFT * typist.EFFORT_STEPS + right, "s"]
+    assert terminal.typed == typed
+    assert (session["effort"], entry.session.state) == ("max", "running")
+    assert entry.shared.typed is None
+    assert not terminal.escaped_turn
+
+
+async def test_the_model_is_changed_while_a_turn_runs(harness: Harness) -> None:
+    terminal = BoxTerminal()
+    await working(harness, terminal)
+
+    session = await change(harness, model="opus")
+
+    assert (terminal.applied_model, session["model"]) == (PICKER_ROWS[1], "opus")
+    assert not terminal.escaped_turn
+
+
+async def test_a_capped_level_is_the_one_the_session_shows(harness: Harness) -> None:
+    terminal = BoxTerminal()
+    terminal.capped = "high"
+    await working(harness, terminal)
+
+    assert (await change(harness, effort="max"))["effort"] == "high"
+
+
+async def test_the_rows_of_the_turn_do_not_bring_the_old_level_back(harness: Harness) -> None:
+    """That turn goes on at the level it began with, and says so in every row."""
+    entry = await working(harness, BoxTerminal())
+    await change(harness, effort="max")
+
+    async def row(level: str) -> str | None:
+        fields = transcripts.read_settings({"type": "assistant", "effort": level})
+        await entry.channel.set_meta(**harness.hub.shared.settings_seen(entry, fields))
+        return entry.session.effort
+
+    assert await row("medium") == "max"
+    # The next turn runs at the new level; a change made in the terminal counts again.
+    assert await row("max") == "max"
+    assert await row("low") == "low"
+
+
+async def test_the_end_of_the_turn_lets_the_new_level_go(harness: Harness) -> None:
+    entry = await working(harness, BoxTerminal())
+    await change(harness, effort="max")
+
+    await harness.hub.shared.tick(entry, running=False)
+
+    seen = harness.hub.shared.settings_seen(entry, {"effort": "low"})
+    assert seen == {"effort": "low"}
+
+
+async def test_a_bridge_that_registers_again_keeps_the_new_level(harness: Harness) -> None:
+    entry = await working(harness, BoxTerminal())
+    await change(harness, effort="max")
+
+    await harness.hub.attach_registered(FakeAttachment())
+
+    assert entry.shared.effort_ahead == "max"
+
+
+async def test_an_idle_terminal_is_confirmed_by_its_transcript(harness: Harness) -> None:
+    terminal = BoxTerminal(in_turn=False)
+    entry = await harness.attach(terminal)
+    asked = asyncio.create_task(change(harness, effort="high"))
+    await _until(lambda: terminal.applied_effort is not None)
+    await harness.confirm(entry, "/effort", "Set effort level to high (this session only): more")
+
+    assert (await asyncio.wait_for(asked, timeout=2))["effort"] == "high"
+
+
+async def test_a_turn_the_device_has_not_heard_of_is_confirmed_by_the_screen(
+    harness: Harness,
+) -> None:
+    await harness.attach(BoxTerminal())
+
+    assert (await change(harness, effort="low"))["effort"] == "low"
+
+
+# ------------------------------------------------------- what is in the way
+
+
+@pytest.mark.parametrize("in_turn", [True, False])
+@pytest.mark.parametrize("draft", ["half a draft ", "one\n  two ", "/", "/effort"])
+async def test_words_in_the_prompt_box_are_never_sent(
+    harness: Harness, draft: str, in_turn: bool
+) -> None:
+    """Whatever the count of keys says of them, and whatever the conversation looks like."""
+    terminal = BoxTerminal(box=draft, in_turn=in_turn, draft=0)
+    terminal.conversation = f"{OFFER}\n{MARK} /effort\n⏺ working on it"
+    entry = await harness.attach(terminal)
+    await harness.hub.shared.tick(entry, running=in_turn)
+
+    assert await refusal(harness, effort="max") == ("conflict", typist.UNSENT)
+
+    assert (terminal.box, terminal.sent) == (draft, [])
+    assert terminal.applied_effort is None
+    assert typist.ESCAPE not in terminal.typed
+    assert entry.shared is not None and entry.shared.typed is None
+
+
+async def test_a_stale_count_of_keys_does_not_keep_the_settings_shut(harness: Harness) -> None:
+    """A draft taken back some way the proxy cannot count leaves a number and an empty box."""
+    await working(harness, BoxTerminal(draft=6))
+
+    assert (await change(harness, effort="low"))["effort"] == "low"
+
+
+async def test_somebody_at_the_keyboard_is_left_alone(harness: Harness) -> None:
+    terminal = BoxTerminal(idle_for=0.5)
+    await working(harness, terminal)
+
+    assert await refusal(harness, effort="max") == ("conflict", typist.BUSY)
+    assert terminal.typed == []
+
+
+async def test_a_question_is_answered_first(harness: Harness) -> None:
+    terminal = BoxTerminal(dialog=True)
+    entry = await working(harness, terminal)
+    entry.shared.approvals["p-1"] = object()
+
+    assert await refusal(harness, effort="max") == ("conflict", typist.ANSWER_FIRST)
+    assert terminal.typed == []
+
+
+async def test_a_question_the_device_has_not_heard_of_gets_no_enter(harness: Harness) -> None:
+    """A question takes the place of the prompt box, so there is no box to read."""
+    terminal = BoxTerminal(dialog=True)
+    await working(harness, terminal)
+
+    assert await refusal(harness, effort="max") == ("conflict", typist.BUSY)
+    assert terminal.typed == ["/effort", typist.REDRAW, typist.BACKSPACE * len("/effort")]
+
+
+async def test_a_slider_that_never_opens_does_not_stop_the_turn(harness: Harness) -> None:
+    """Escape closes a dialog of the device's own, and nothing else, while a turn runs."""
+    terminal = BoxTerminal(opens=False)
+    await working(harness, terminal)
+
+    code, _ = await refusal(harness, effort="max")
+
+    assert code == "conflict"
+    assert typist.ESCAPE not in terminal.typed
+
+
+async def test_a_turn_being_stopped_is_left_to_end(harness: Harness) -> None:
+    terminal = BoxTerminal()
+    entry = await working(harness, terminal)
+    entry.shared.stopping = True
+
+    assert await refusal(harness, effort="max") == ("conflict", typist.BUSY)
+    assert terminal.typed == []
+
+
+async def test_an_older_claude_code_waits_for_its_turn_to_end(harness: Harness) -> None:
+    harness.attachment.claude_version = "2.1.338"
+    terminal = BoxTerminal()
+    await working(harness, terminal)
+
+    assert await refusal(harness, effort="max") == ("conflict", typist.BUSY)
+    assert terminal.typed == []
+    assert [takes_settings_in_turn(v) for v in ("2.1.339", "2.2.0", "2.1.338", "", None)] == [
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]
+
+
+# ------------------------------------------------------------ reading it
+
+
+def test_the_prompt_box_is_the_last_one_drawn() -> None:
+    assert typist.prompt_box(screen("/effort")) == "/effort"
+    assert typist.prompt_box(screen("")) == ""
+    assert typist.prompt_box(screen("one\n  two /effort")) == "one\n  two /effort"
+    assert typist.prompt_box(screen("a draft") + screen("/effort")) == "/effort"
+    # What the turn writes after the redraw stands behind the box.
+    assert typist.prompt_box(screen("/effort") + "line 9 of the answer\n") == "/effort"
+
+
+def test_where_there_is_no_prompt_box_none_is_read() -> None:
+    assert typist.prompt_box("") is None
+    assert typist.prompt_box("/effort") is None
+    # A question in its place, and a message in the conversation, which has a plain space.
+    assert typist.prompt_box(f"{RULE}\n Do you want to proceed?\n {MARK} 1. Yes\n") is None
+    assert typist.prompt_box(f"{RULE}\n{MARK} /effort\n{RULE}\n") is None
+
+
+def test_a_sentence_is_read_with_letters_missing_and_none_added() -> None:
+    told = "Set m del to Opus 5.6 for this  ession only\n"
+    assert redraw.between(told, *typist.MODEL_SHOWN) == ["opus5.6"]
+    said = "Set effort level to max (this session only): thinks for longer\n"
+    assert redraw.between(said, *typist.EFFORT_SHOWN) == ["max"]
+    footer = "←/→ to adjust · Enter to confirm · s for this session only · Esc to cancel\n"
+    talk = "I will set effort level to low (this session only) for you\n"
+    assert redraw.between(footer + talk, *typist.EFFORT_SHOWN) == []

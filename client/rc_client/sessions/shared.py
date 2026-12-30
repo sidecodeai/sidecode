@@ -283,6 +283,9 @@ class SharedState:
     limit: LimitEpisode | None = None
     limit_until_ms: int | None = None
     limit_seen: LimitStop | None = None
+    # The effort set while a turn runs, which goes on at the old one and says so in
+    # every row (A79). The turn's end lets it go.
+    effort_ahead: str | None = None
     # Until when the rows Claude Code records for a choice in that menu are the
     # device's own key's, not a command the person typed (A63).
     menu_rows_until: float = 0.0
@@ -361,6 +364,22 @@ class SharedState:
         """
         menu = self.limit is not None and self.limit.holds
         return not self.busy and self.question is None and not self.busy_typing and not menu
+
+    @property
+    def asking(self) -> bool:
+        """Whether the CLI waits for the person's answer: an approval, or a question of its own."""
+        return bool(self.approvals) or self.question is not None
+
+    @property
+    def settable(self) -> bool:
+        """Whether the model and the effort can be typed (A79): a turn under way does not matter.
+
+        What owns the keyboard does: a dialog, the usage-limit menu, a command
+        somebody typed that has not ended, or a turn that is being stopped.
+        """
+        menu = self.limit is not None and self.limit.holds
+        commanded = self.busy_typing or self.command_at is not None or self.stopping
+        return not self.asking and not menu and not commanded
 
     def lapse_prompt(self) -> None:
         """A prompt no `Stop` closed and no turn followed is not a turn any more."""
@@ -633,6 +652,7 @@ class SharedControl:
         state.approvals, state.by_channel = previous.approvals, previous.by_channel
         state.question = previous.question
         state.limit, state.limit_seen = previous.limit, previous.limit_seen
+        state.effort_ahead = previous.effort_ahead
 
     async def closed(self, entry: SessionEntry, attachment: Attachment, control: str) -> None:
         """Detach and hand the session back to the terminal, or to nobody."""
@@ -757,6 +777,7 @@ class SharedControl:
             # How the turn ended is judged by its own state, before that is let go.
             _halt_agents(state, end)
             state.lapse_prompt()
+            state.effort_ahead = None
         state.running = running
         await self._recover_handed(entry, state)
         await self._recover_at_stop(entry, state)
@@ -1785,10 +1806,36 @@ class SharedControl:
         """
         async with entry.lock:
             typist = Typist(entry, self.terminal(entry), self)
-            if model is not None:
-                await typist.set_model(model)
-            if effort is not None:
-                await typist.set_effort(effort)
+            try:
+                if model is not None:
+                    await typist.set_model(model)
+                if effort is not None:
+                    await typist.set_effort(effort)
+            except RcError as exc:
+                state = entry.shared
+                in_turn = state is not None and state.busy
+                log.info("a setting was not changed", reason=exc.message, in_turn=in_turn)
+                raise
+
+    def set_ahead(self, entry: SessionEntry, effort: str) -> None:
+        """Remember an effort set during a turn, which the turn's own rows do not say yet (A79)."""
+        if entry.shared is not None:
+            entry.shared.effort_ahead = effort
+
+    def settings_seen(self, entry: SessionEntry, fields: dict[str, Any]) -> dict[str, Any]:
+        """What the settings in a transcript row say of the session (A17).
+
+        A row of the turn an effort was set in names the level before it, which is
+        no change of the person's (A79).
+        """
+        state = entry.shared
+        ahead = state.effort_ahead if state is not None else None
+        if state is None or ahead is None or "effort" not in fields:
+            return fields
+        if fields["effort"] == ahead:
+            state.effort_ahead = None
+            return fields
+        return {key: value for key, value in fields.items() if key != "effort"}
 
     async def stop(self, entry: SessionEntry) -> None:
         """Type Escape into the terminal to stop the turn running there (A42).

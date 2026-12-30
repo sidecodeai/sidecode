@@ -1066,7 +1066,7 @@ class MirrorService:
         if emit.kind in {transcripts.SESSION_SETTINGS, GROK_SETTINGS}:
             # Amendment A17: what the terminal chose, from its own records.
             # `set_meta` publishes only the fields that actually changed.
-            await entry.channel.set_meta(**emit.fields)
+            await entry.channel.set_meta(**self.hub.shared.settings_seen(entry, emit.fields))
             return
         if emit.kind == transcripts.QUESTION_ANSWERED:
             # Amendment A20: the terminal answered its own dialog first.

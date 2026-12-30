@@ -2233,19 +2233,34 @@ comes back with the escapes taken out and the horizontal jumps Claude Code lays 
 turned into spaces (`channel/screen.py`), so `1. Sonnet` and the picker's `❯` can be read out of a
 redraw; a `keys` frame may clear the screen buffer first, since a redrawn TUI leaves the previous
 picker's frames in it. The terminal's own answers to the CLI's queries (`CSI c` and the like) are
-not counted as typing. Nothing of what the person typed leaves the terminal: the proxy reports
-**how many** characters are in their unfinished line, never which.
+not counted as typing, and keys a terminal reports as sequences (`CSI 99;5u` for Ctrl-C) count as
+the keys they are. Nothing of what the person typed leaves the terminal: the proxy reports
+**how many** characters are in their unfinished line, never which. The screen may show such a line, and
+the device keeps nothing of it.
 
 `sessions/typist.py` holds the scripts. Each one holds the session's lock, so a message from an app
 waits behind the keystrokes rather than landing between two of them. The transcript reader that
 confirms each change never waits for that lock: a held message it finds ready goes to the session's
-drain task, which injects it once the script is done. Three rules make this safe to do to somebody
+drain task, which injects it once the script is done. Four rules make this safe to do to somebody
 else's terminal:
 
 - **Only into an idle terminal.** No turn, no dialog, an empty draft, and a keyboard still for two
-  seconds. Anything else is `conflict` ("the terminal is busy; try again in a moment") and
-  **nothing is queued**. A terminal that may still hold the text of a rename nobody confirmed is
-  `conflict` as well, until the person has used it (see "Renaming a session (A55)").
+  seconds. Anything else is `conflict` ("the terminal is busy; try again in a moment", or for a draft
+  "the terminal's prompt holds unsent text; send it or clear it there first") and **nothing is
+  queued**. A terminal that may still hold the text of a rename nobody confirmed is
+  `conflict` as well, until the person has used it (see "Renaming a session (A55)"). The model and
+  the effort need no idle terminal from Claude Code 2.1.339 on: a running turn is no hindrance,
+  everything else is (A79, below).
+- **Enter only on a prompt that holds the command alone (A79).** From the same version on, `/model`
+  and `/effort` are typed without Enter first. Then the device presses Ctrl+L, which makes the CLI
+  draw its whole screen again and changes nothing (2.1.126 and later), and reads the prompt box out
+  of it: the lines between the last two rules, which open with `❯` and a no-break space. Only when
+  they are the command and nothing else does Enter follow. Otherwise the letters are taken back with
+  as many Backspaces, and the person's text stands as it did. Counting keys cannot do this: a prompt
+  recalled with an arrow key was never typed, and a draft cleared some other way leaves a count
+  behind. Neither can the list of commands the CLI offers, since a redraw brings the conversation
+  with it, and that may show the same line. A question on screen has no prompt box, so it gets no
+  Enter; one that comes up while the box holds text waits until the box is empty (2.1.339).
 - **Never the argument form**, except for `/rename`. `/model opus` and `/effort low` apply at once and
   save the choice as the person's default; `/rename <name>` saves nothing but the session's own name,
   so it is typed with its argument (see "Renaming a session (A55)"). The scripts walk the pickers — `/model` by row, `/effort` all the way left
@@ -2272,9 +2287,19 @@ else's terminal:
   the wait begins, and a session that had no transcript until this command started one has it
   found then (see "Terminal sessions"), so the first change typed into a fresh session is confirmed
   like any other. A picker that does not open, or an answer that does not come within eight
-  seconds, presses Escape and answers `conflict`. The rows the device typed are claimed, so A32
+  seconds, presses Escape and answers `conflict`; during a turn Escape would stop it, so there it is
+  pressed only on a dialog that was seen open. The rows the device typed are claimed, so A32
   draws no terminal bubble for them; `/compact` is echoed as the app's own `user_message` (A27) and
   the compaction notice is A32's as before.
+
+**During a turn the CLI writes no row (A79).** It takes `/model` and `/effort` at once and says so on
+its screen only: `Set effort level to max (this session only): …`, `Set model to Opus 5.6 for this
+session only`. So the device looks for that line after pressing `s` (`sessions/redraw.py`), with the
+letters missing that the redraw skipped. A turn that the device has not heard of yet gives itself away
+the same way: no row within a second and a half, and the line on screen. The new effort is used from
+the next message on, a new model from the turn's next request on. Until the turn ends, its assistant
+rows still name the old effort. They are no change of the person's, so the session keeps the new one
+(`SharedState.effort_ahead`) until a row names it or the turn is over. Seen on Claude Code 2.1.358.
 
 **Stop is the fourth script, and the one the rules above do not fit (A42).** `session.stop` on a
 `shared` Claude session presses Escape, which is how a turn is stopped in that terminal. It keeps

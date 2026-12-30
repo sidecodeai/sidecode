@@ -435,7 +435,7 @@ async def test_an_effort_answer_naming_no_level_we_know_is_refused(
 
 
 async def test_the_person_at_the_keyboard_always_wins(harness: Harness) -> None:
-    """Three ways a terminal is busy, and the same refusal for each."""
+    """Three ways a terminal is not the device's to type into, in a CLI that waits for its turns."""
     entry = await harness.attach()
     state = entry.shared
     assert state is not None
@@ -446,11 +446,12 @@ async def test_the_person_at_the_keyboard_always_wins(harness: Harness) -> None:
     assert (caught.value.code, caught.value.message) == ("conflict", typist.BUSY)
     state.running = False
 
-    for terminal in (FakeTerminal(draft=3), FakeTerminal(idle_for=0.5)):
+    busy = ((FakeTerminal(draft=3), typist.UNSENT), (FakeTerminal(idle_for=0.5), typist.BUSY))
+    for terminal, reason in busy:
         harness.hub.ptys.add(terminal)
         with pytest.raises(RcError) as caught:
             await harness.hub.set_options({"session_id": "sess-1", "model": "opus"})
-        assert (caught.value.code, caught.value.message) == ("conflict", typist.BUSY)
+        assert (caught.value.code, caught.value.message) == ("conflict", reason)
         assert terminal.typed == []
     assert entry.session.model != "opus"
 

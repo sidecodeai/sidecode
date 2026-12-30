@@ -337,7 +337,7 @@ async def test_a_busy_terminal_is_still_a_conflict(harness: Harness) -> None:
 
     error = await times_out(harness)
 
-    assert (error.code, error.message) == ("conflict", typist.BUSY)
+    assert (error.code, error.message) == ("conflict", typist.UNSENT)
 
 
 # ------------------------------------------------------------------ the link itself

@@ -19,6 +19,11 @@ the answer arrives looking exactly like keystrokes — so escape sequences are
 read and dropped rather than counted; otherwise a terminal that reported its
 version once would look busy for as long as it lived.
 
+The keys a terminal reports as sequences are the exception: asked to tell more
+keys apart, it sends Escape, Ctrl-C and Ctrl-U as `CSI 27 u`, `CSI 99;5u` and
+`CSI 117;5u`, or in the older `CSI 27;5;99~` form, and those end a line as their
+plain bytes do.
+
 Both classes are pure and stdlib-only: the proxy runs before the CLI does, and
 anything imported here is time the terminal spends not starting.
 """
@@ -36,6 +41,11 @@ CTRL_C = 0x03
 CTRL_U = 0x15
 RESET_KEYS = frozenset({ENTER, NEWLINE, CTRL_C, CTRL_U})
 ERASE_KEYS = frozenset({0x7F, 0x08})
+# The modifiers of a key told as a sequence, as bits of the number sent less one,
+# and the event that says it was let go.
+_SHIFT, _CTRL = 1, 4
+_LOCKS = 64 | 128
+_RELEASED = "3"
 
 # CSI final bytes that move the cursor along a line, or clear part of one: the
 # TUI uses them where a layout would use spaces.
@@ -51,6 +61,28 @@ _STRING_STARTS = frozenset(b"]P^_X")
 
 def _is_final(byte: int) -> bool:
     return 0x40 <= byte <= 0x7E
+
+
+def told_key(params: str, final: int) -> tuple[int, int] | None:
+    """The key a sequence tells and the modifiers held with it, or None where it tells none."""
+    fields = [field.split(":") for field in params.split(";")]
+    if final == 0x7E and len(fields) == 3 and fields[0] == ["27"]:
+        code, held = fields[2], fields[1]
+    elif final == 0x75:
+        code, held = fields[0], fields[1] if len(fields) > 1 else ["1"]
+    else:
+        return None
+    if held[1:2] == [_RELEASED]:
+        return None
+    try:
+        return int(code[0]), max(0, int(held[0] or 1) - 1) & ~_LOCKS
+    except ValueError:
+        return None
+
+
+def _writes(code: int) -> bool:
+    """Whether a key puts something in the line; the arrows and their like are private codes."""
+    return code in RESET_KEYS or (code >= 0x20 and code != 0x7F and not 0xE000 <= code <= 0xF8FF)
 
 
 class Screen:
@@ -138,10 +170,11 @@ class Keyboard:
     has been still, which is the whole point of counting.
     """
 
-    __slots__ = ("_state", "draft", "last_key_at")
+    __slots__ = ("_params", "_state", "draft", "last_key_at")
 
     def __init__(self) -> None:
         self.draft = 0
+        self._params = bytearray()
         self.last_key_at = time.monotonic()
         self._state = _NORMAL
 
@@ -161,6 +194,9 @@ class Keyboard:
         elif self._state == _CSI:
             if _is_final(byte):
                 self._state = _NORMAL
+                self._told(told_key(self._params.decode("ascii", "replace"), byte))
+            else:
+                self._params.append(byte)
         elif self._state == _SS3:
             self._state = _NORMAL
         elif self._state == _STRING:
@@ -176,12 +212,28 @@ class Keyboard:
             self.draft = 0
         elif byte in ERASE_KEYS:
             self.draft = max(0, self.draft - 1)
-        elif byte >= 0x20 and byte != 0x7F:
+        elif byte >= 0x20 and byte & 0xC0 != 0x80:
+            # One character, however many bytes it has: one key takes it back.
+            self.draft += 1
+
+    def _told(self, key: tuple[int, int] | None) -> None:
+        """A key that came as a sequence does what its plain byte would."""
+        if key is None:
+            return
+        code, held = key
+        if held == _CTRL and 0x61 <= code <= 0x7A:
+            self._byte(code & 0x1F)
+        elif held == 0 and (code in RESET_KEYS or code == ESCAPE):
+            self.draft = 0
+        elif held == 0 and code in ERASE_KEYS:
+            self.draft = max(0, self.draft - 1)
+        elif held in (0, _SHIFT) and _writes(code):
             self.draft += 1
 
     def _after_escape(self, byte: int) -> None:
         if byte == 0x5B:
             self._state = _CSI
+            self._params.clear()
         elif byte == 0x4F:
             self._state = _SS3
         elif byte in _STRING_STARTS:

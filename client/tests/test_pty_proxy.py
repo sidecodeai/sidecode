@@ -107,6 +107,55 @@ def test_the_keyboard_counts_a_draft_and_forgets_it_on_enter() -> None:
     assert keys.idle_for < 1.0
 
 
+def test_one_backspace_takes_back_one_character_however_many_bytes_it_has() -> None:
+    keys = Keyboard()
+    keys.feed("改强度".encode())
+    assert keys.draft == 3
+    keys.feed(b"\x7f" * 3)
+    assert keys.draft == 0
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        b"\x1b[27u",
+        b"\x1b[99;5u",
+        b"\x1b[117;5u",
+        b"\x1b[13u",
+        b"\x1b[27;5;99~",
+        b"\x1b[27;5;117~",
+        b"\x1b[99;5:1u",
+        b"\x1b[99;69u",
+    ],
+    ids=[
+        "esc",
+        "ctrl-c",
+        "ctrl-u",
+        "enter",
+        "ctrl-c-old",
+        "ctrl-u-old",
+        "ctrl-c-event",
+        "ctrl-c-caps",
+    ],
+)
+def test_a_key_told_as_a_sequence_ends_the_draft_as_its_byte_does(key: bytes) -> None:
+    keys = Keyboard()
+    keys.feed(b"draft")
+    keys.feed(key)
+    assert keys.draft == 0
+
+
+def test_keys_told_as_sequences_count_like_the_ones_they_are() -> None:
+    keys = Keyboard()
+    keys.feed(b"ab\x1b[127u")
+    assert keys.draft == 1
+    # Shift+Enter starts a line in the same draft; the arrows and a key let go are nothing.
+    keys.feed(b"\x1b[13;2u")
+    assert keys.draft == 2
+    keys.feed(b"\x1b[A\x1b[57419u\x1b[1;5C\x1b[99;5:3u\x1b[57441;2u")
+    assert keys.draft == 2
+
+
 class Terminal:
     """A terminal for the proxy to live in, read in a thread so nothing blocks.
 

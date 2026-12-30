@@ -12,15 +12,25 @@ Three rules make that safe to do to somebody else's terminal.
 - **Only into an idle terminal.** No turn, no dialog, an empty draft and a
   keyboard that has been still for two seconds; anything else is `conflict` and
   nothing is queued. A person mid-sentence must never have characters appear.
+  A turn does not keep the model and the effort from being changed where the CLI
+  takes the two commands in one (A79).
 - **Never the argument form.** `/model opus` and `/effort low` apply at once
   but save the choice as the person's default. The pickers, confirmed with `s`,
   are the only route this file knows.
+- **What the prompt box holds decides, where it can.** Counting keys cannot tell
+  a box with text in it from one the person has emptied some other way. So the
+  command is typed without its Enter first, and the CLI is asked to draw its
+  screen again: Enter follows only when the box holds the command and nothing
+  else. Otherwise the letters are taken back, and the person's own text is as it
+  was. A question that comes up meanwhile waits while the box holds text, so that
+  Enter never answers it (A79).
 - **The transcript decides.** A script is done when the CLI has written the
   command and its answer, not when the keystrokes went out; until then the
   phone is told nothing and the session's `meta` says the old value. The
   answer is also what the session then says: where the model or the person's
   settings cap the effort, the CLI takes a lower level than the one asked for,
-  and the session reports that one.
+  and the session reports that one. During a turn the CLI writes neither row and
+  says the answer on the screen only, so it is read there.
 
 `/rename` (amendment A55) is the one script that types an argument, because it
 saves nothing but the session's own name. It keeps the idle gate, and what
@@ -42,14 +52,17 @@ up, or looked for, or there and unreadable, no script here types anything.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import re
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from ..channel.versions import takes_settings_in_turn
 from ..errors import RcError
 from ..logging_setup import logger
-from .ptys import PtyLink, TerminalGone, TerminalSilent
+from . import redraw
+from .ptys import PtyLink, TerminalGone, TerminalSilent, TerminalState
 from .rename import normalise
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
@@ -60,6 +73,8 @@ log = logger("rc_client.typist")
 
 BUSY = "the terminal is busy; try again in a moment"
 REFUSED = "the terminal did not take the change"
+# What the prompt box holding somebody's text says (A79).
+UNSENT = "the terminal's prompt holds unsent text; send it or clear it there first"
 # What a rename that went unconfirmed says (A55): the keystrokes may have landed.
 NOT_CONFIRMED = "the terminal did not confirm the new name"
 # And what every script says after one, until the person has used the terminal.
@@ -79,6 +94,11 @@ QUIET_SECONDS = 2.0
 # How long a picker has to appear, and how often the screen is read.
 PICKER_TIMEOUT = 2.0
 POLL_INTERVAL = 0.1
+# How long the CLI has to draw its screen again with the command in the prompt box.
+REDRAW_TIMEOUT = 1.5
+# How long the row of a change has to come before the screen is asked as well: a turn
+# the device has not heard of yet keeps it from being written.
+ROW_TIMEOUT = 1.5
 # How long the transcript has to show the command and its answer. The mirror
 # reads the file every two seconds, and once more the moment the wait begins,
 # finding the transcript of a session that had none until now, so this is
@@ -103,6 +123,9 @@ LEFT = "\x1b[D"
 RIGHT = "\x1b[C"
 ESCAPE = "\x1b"
 ENTER = "\r"
+BACKSPACE = "\x7f"
+# Ctrl+L: the CLI draws its whole screen again and changes nothing else.
+REDRAW = "\x0c"
 THIS_SESSION = "s"
 
 MODEL_COMMAND = "/model"
@@ -114,6 +137,10 @@ EXIT_COMMAND = "/exit"
 # What the CLI prints when it has taken the change, matched loosely: the rest
 # of the sentence says where it was saved, which is what we are avoiding.
 MODEL_CONFIRMS = "set model"
+# The lines it shows for the two during a turn, but for the model's own name and
+# the level (A79).
+MODEL_SHOWN = ("Set model to", "for this session only")
+EFFORT_SHOWN = ("Set effort level to", "(this session only)")
 # Every answer to `/effort` names it, and says which level it set: the one asked
 # for, or the nearest one the model or the person's settings allow. A slider that
 # stops short says so the first way below, a cap in their settings the second
@@ -135,6 +162,10 @@ MODEL_ROWS = {
 # The marker the TUI puts on the highlighted row (U+276F), written as an
 # escape so nothing reflows it.
 HIGHLIGHT = "\u276f"
+# How the prompt box opens, which a message in the conversation does not, and the start
+# of the rules above and below it.
+BOX_MARKER = f"{HIGHLIGHT}\u00a0"
+RULE = "\u2500" * 3
 _NAMES = "|".join(MODEL_ROWS.values())
 # A row of the picker, as the full frame draws it: `1. Default (recommended)`.
 _ROW = re.compile(rf"(\d)\.[ \t]+({_NAMES})\b")
@@ -159,7 +190,10 @@ EFFORT_HINTS = ("\u2190/\u2192 to adjust", "s for this session only", "Smarter",
 # meets it. Enter takes the highlighted yes. 2.1.299 asks the same about a new
 # effort level, under a title of its own.
 SWITCH_PROMPT = "Switch model?"
-EFFORT_PROMPTS = ("Change effort level?", "Yes, switch to")
+EFFORT_PROMPTS = (
+    "Change effort level?",
+    *(f"Yes, switch to {level}" for level in EFFORT_ORDER),
+)
 PROMPT_TIMEOUT = 1.5
 
 
@@ -208,6 +242,14 @@ class TypedCommand:
     def resolve(self, answer: str | None) -> None:
         if self.done is not None and not self.done.done():
             self.done.set_result(answer)
+
+
+@dataclass(frozen=True, slots=True)
+class Answer:
+    """What the CLI said of a change: its row in the transcript, or what the screen names (A79)."""
+
+    row: str = ""
+    shown: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,6 +319,29 @@ def may_hold(screen: str, name: str) -> bool:
     return first in "".join(screen.split())
 
 
+def prompt_box(screen: str) -> str | None:
+    """What the prompt box holds in the last full redraw, or None where there is no box.
+
+    The box stands under the conversation, between two rules, and opens with the
+    marker and a no-break space. A question or a menu takes its place, and shell
+    mode has another marker.
+    """
+    held: str | None = None
+    lines = [line for line in screen.splitlines() if line.strip()]
+    for above, line in enumerate(lines[1:]):
+        if not (lines[above].startswith(RULE) and line.startswith(BOX_MARKER)):
+            continue
+        rest = itertools.takewhile(lambda text: not text.startswith(RULE), lines[above + 2 :])
+        held = "\n".join([line.removeprefix(BOX_MARKER), *rest]).strip()
+    return held
+
+
+def level_shown(said: list[str], asked: str) -> str:
+    """The level the CLI says it took: the one asked for, unless a cap lowered it."""
+    levels = [level for level in said if level in EFFORT_ORDER]
+    return levels[-1] if levels and asked not in levels else asked
+
+
 class Typist:
     """One script of keystrokes into one terminal, from one request."""
 
@@ -284,6 +349,11 @@ class Typist:
         self.entry = entry
         self.link = link
         self.control = control
+        # Whether a turn runs beside the script (A79); whether the script has run a command
+        # that opens a dialog; and whether that dialog was seen and is up still.
+        self._in_turn = False
+        self._ran = False
+        self._opened = False
 
     # --------------------------------------------------------------- scripts
 
@@ -292,14 +362,14 @@ class Typist:
         name = MODEL_ROWS.get(choice)
         if name is None:
             raise RcError("bad_request", f"unknown model for claude: {choice}")
-        await self._gate()
+        await self._settings_gate()
         pending = self.control.expect(self.entry, MODEL_COMMAND, MODEL_CONFIRMS)
         try:
-            await self.link.keys(MODEL_COMMAND + ENTER, clear=True)
+            await self._enter(MODEL_COMMAND)
             await self._walk_to(name)
-            await self.link.keys(THIS_SESSION, clear=True)
+            await self._apply()
             await self._accept((SWITCH_PROMPT,))
-            await self._confirmed(pending)
+            await self._answered(pending, MODEL_SHOWN)
         except RcError:
             await self._give_up(pending)
             raise
@@ -310,19 +380,27 @@ class Typist:
 
         The session reports the level the CLI's answer names, which a capped
         model, or a cap in the person's settings, makes lower than the one asked
-        for.
+        for. A turn that runs goes on at the old level and the next message is the
+        first at the new one, so what the turn's rows still say is not taken for
+        the session's (A79).
         """
         if level not in EFFORT_ORDER:
             raise RcError("bad_request", f"unknown effort for claude: {level}")
-        await self._gate()
+        await self._settings_gate()
         pending = self.control.expect(self.entry, EFFORT_COMMAND, EFFORT_CONFIRMS)
         try:
-            await self.link.keys(EFFORT_COMMAND + ENTER, clear=True)
+            await self._enter(EFFORT_COMMAND)
             await self._wait_for_text(EFFORT_HINTS, "the effort slider did not open")
+            self._opened = True
             await self.link.keys(LEFT * EFFORT_STEPS + RIGHT * EFFORT_ORDER.index(level))
-            await self.link.keys(THIS_SESSION, clear=True)
+            await self._apply()
             await self._accept(EFFORT_PROMPTS)
-            taken = effort_taken(await self._confirmed(pending))
+            answer = await self._answered(pending, EFFORT_SHOWN)
+            if answer.shown:
+                taken = level_shown(answer.shown, level)
+                self.control.set_ahead(self.entry, taken)
+            else:
+                taken = effort_taken(answer.row)
         except RcError:
             await self._give_up(pending)
             raise
@@ -429,17 +507,77 @@ class Typist:
             raise RcError("conflict", LIMIT_MENU)
         if state is None or not state.injectable:
             raise RcError("conflict", BUSY)
+        if (await self._quiet()).draft > 0:
+            raise RcError("conflict", UNSENT)
+
+    async def _settings_gate(self) -> None:
+        """The gate of the model and the effort, which a turn under way need not keep shut (A79)."""
+        state = self.entry.shared
+        if state is None or not self._takes_commands_in_turn:
+            await self._gate()
+            return
+        if state.limit is not None:
+            raise RcError("conflict", LIMIT_MENU)
+        if state.asking:
+            raise RcError("conflict", ANSWER_FIRST)
+        if not state.settable:
+            raise RcError("conflict", BUSY)
+        self._in_turn = state.busy
+        await self._quiet()
+
+    @property
+    def _takes_commands_in_turn(self) -> bool:
+        state = self.entry.shared
+        return state is not None and takes_settings_in_turn(state.attachment.claude_version)
+
+    async def _quiet(self) -> TerminalState:
+        """The terminal's state, with nobody at the keyboard and no rename of ours left in it."""
+        state = self.entry.shared
         terminal = await self.link.state()
-        if state.unconfirmed is not None:
+        if state is not None and state.unconfirmed is not None:
             if not state.unconfirmed.moved(terminal.idle_for):
                 raise RcError("conflict", UNCONFIRMED)
             state.unconfirmed = None
-        if terminal.draft > 0 or terminal.idle_for < QUIET_SECONDS:
+        if terminal.idle_for < QUIET_SECONDS:
             raise RcError("conflict", BUSY)
+        return terminal
+
+    async def _enter(self, command: str) -> None:
+        """Run a command that opens a dialog, once the prompt box is seen to hold it alone (A79).
+
+        The redraw shows the box as it is, so words of the person's, however they
+        came there, are never sent with the command: its letters are taken back.
+        """
+        if not self._takes_commands_in_turn:
+            self._ran = True
+            await self.link.keys(command + ENTER, clear=True)
+            return
+        await self.link.keys(command)
+        await self.link.keys(REDRAW, clear=True)
+        held: str | None = None
+        deadline = time.monotonic() + REDRAW_TIMEOUT
+        while time.monotonic() < deadline:
+            held = prompt_box((await self.link.screen()).text)
+            if held == command:
+                self._ran = True
+                await self.link.keys(ENTER, clear=True)
+                return
+            await asyncio.sleep(POLL_INTERVAL)
+        await self.link.keys(BACKSPACE * len(command))
+        state = self.entry.shared
+        if state is not None and state.asking:
+            raise RcError("conflict", ANSWER_FIRST)
+        raise RcError("conflict", UNSENT if held else BUSY)
+
+    async def _apply(self) -> None:
+        """Press `s` in the open dialog, which closes it: the choice is this session's only."""
+        self._opened = False
+        await self.link.keys(THIS_SESSION, clear=True)
 
     async def _walk_to(self, name: str) -> None:
         """Move the highlight onto the row, and make sure it landed there."""
         picker = await self._wait_for_picker()
+        self._opened = True
         target = picker.row_for(name)
         here = picker.row_for(picker.current)
         if target is None or here is None:
@@ -486,24 +624,33 @@ class Typist:
             await asyncio.sleep(POLL_INTERVAL)
         raise RcError("conflict", failure)
 
-    async def _confirmed(self, pending: TypedCommand) -> str:
-        """Wait for the CLI's own record that the change happened, and return it.
+    async def _answered(self, pending: TypedCommand, sentence: tuple[str, str]) -> Answer:
+        """Wait for the CLI to say that it took the change, and return its words.
 
         The rows are being written now, so the transcript is read at once
         rather than at the next pass; a session that had no transcript yet has
-        one from this command on, and it is looked for as well.
+        one from this command on, and it is looked for as well. With a turn
+        under way no row comes, and `sentence` on the screen is the answer (A79).
         """
         future = pending.done
-        if future is None:
-            return ""
+        deadline = time.monotonic() + CONFIRM_TIMEOUT
+        by_row = time.monotonic() + (0 if self._in_turn else ROW_TIMEOUT)
         self.control.read_soon()
-        try:
-            answer = await asyncio.wait_for(asyncio.shield(future), timeout=CONFIRM_TIMEOUT)
-        except TimeoutError as exc:
-            raise RcError("conflict", REFUSED) from exc
-        if answer is None:
-            raise RcError("conflict", REFUSED)
-        return answer
+        while future is not None and time.monotonic() < deadline:
+            try:
+                said = await asyncio.wait_for(asyncio.shield(future), timeout=POLL_INTERVAL)
+            except TimeoutError:
+                if not self._takes_commands_in_turn or time.monotonic() < by_row:
+                    continue
+                shown = redraw.between((await self.link.screen()).text, *sentence)
+                if shown:
+                    self.control.unclaim(self.entry, pending)
+                    return Answer(shown=shown)
+                continue
+            if said is not None:
+                return Answer(row=said)
+            break
+        raise RcError("conflict", REFUSED)
 
     async def _named(self, pending: TypedCommand, name: str) -> str:
         """Wait for the `custom-title` row the CLI writes, and return the name it carries.
@@ -551,8 +698,16 @@ class Typist:
         )
 
     async def _give_up(self, pending: TypedCommand) -> None:
-        """Close whatever is open and leave the terminal as it was found."""
+        """Close whatever is open and leave the terminal as it was found.
+
+        Escape is for a dialog of the script's. With a turn under way it would stop
+        the turn, so there the dialog has to have been seen.
+        """
         self.control.unclaim(self.entry, pending)
+        state = self.entry.shared
+        in_turn = self._in_turn or (state is not None and state.busy)
+        if not (self._opened if in_turn else self._ran):
+            return
         try:
             await self.link.keys(ESCAPE)
         except RcError:

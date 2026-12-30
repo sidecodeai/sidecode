@@ -4167,11 +4167,14 @@ kept, and a device from before A55 still treats it so.
   applies to `permission_mode` when the agent cannot change it live.
 - On a `shared` Claude session, `session.set` for a key in `shared_settings_keys` and
   `session.command` are typed into the CLI's terminal (A40). The device types only into an idle
-  terminal — no turn running, no dialog open, nobody typing there — and otherwise answers
-  `conflict` ("the terminal is busy; try again in a moment") without queueing anything. It replies
-  to `session.set` only once the transcript confirms the change, so the `Session` it returns is what
-  the terminal now runs; the change is for this session only, and no settings file of the person's
-  is written. A key outside `shared_settings_keys` is refused with `unsupported` as before.
+  terminal — no turn running, no dialog open, nobody typing there, no unsent text in its prompt —
+  and otherwise answers `conflict` without queueing anything; the message says what is in the way
+  ("the terminal is busy; try again in a moment"). A running turn does not keep `model` and `effort`
+  from being changed where the CLI takes the two commands during one (A79). It replies to
+  `session.set` only once the CLI has confirmed the change, so the `Session` it returns is what the
+  terminal now runs; the change is for this session only, and no settings file of the person's is
+  written. An effort changed during a turn is used from the next message on, and the `Session` says
+  the new one at once. A key outside `shared_settings_keys` is refused with `unsupported` as before.
 
 #### Slash commands (A27)
 
@@ -6137,7 +6140,9 @@ with A65: the words carry `%@` for the gateway's name.
 - [ ] On a `shared` Claude session, applies `session.set` for `model` and `effort`, and
       `session.command` for `compact`, by typing into the CLI's terminal; types only when the
       terminal is idle and nobody is typing there, answers `conflict` otherwise and queues nothing;
-      confirms a settings change from the transcript before replying and before `meta` says so;
+      changes `model` and `effort` during a turn too where the CLI allows it, and never sends or
+      loses text the person left in the prompt (A79); has a settings change confirmed by the CLI,
+      in its transcript or during a turn on its screen, before replying and before `meta` says so;
       writes no settings file of the person's; reports `shared_settings: true` with
       `shared_settings_keys: ["model", "effort"]` and the `commands` capability only when the shim
       that provides the pseudo-terminal is installed (A40).
@@ -7696,3 +7701,16 @@ the person's own computer ends it. An upload goes on after a lost connection fro
 A message may have 100 files that were uploaded and, as before, 8 that it carries itself.
 `fixtures/app/device.upload.json`, `device.upload.resume.json`, `device.upload_cancel.json`,
 `reply.device.upload.json` and `session.send.uploaded.json` are the worked examples. See 2.6, 4.1, 4.8, 6.3, 7.1, 8 (rule 28) and 9.
+
+**2026-12-30 A79 — The model and the effort of a Claude Code terminal can be changed while it works.**
+A40 lets the device type into an idle terminal only, so an app was told "the terminal is busy" for as
+long as a turn ran, which can be hours, though Claude Code itself takes `/model` and `/effort` at any
+time. The device now types the two during a turn as well, where the CLI is known to take them then.
+What A40 protects stays protected: the device does not type while somebody is at the keyboard or while
+a question or a menu is on screen, it presses Enter only when the prompt holds its own command and
+nothing else, takes its letters back otherwise, and never presses a key that could stop the turn or
+answer a question. The CLI writes no transcript row for such a change, so the device reads the answer
+off its screen. A new model is used from the turn's next request on, a new effort from the next message
+on. The `Session` says the new values at once, and the rows of the turn that still name the old effort
+do not bring it back. `/compact`, `/rename` and `/exit` still need an idle terminal. No message changes
+and an app needs nothing new. See 6.3 and 9.

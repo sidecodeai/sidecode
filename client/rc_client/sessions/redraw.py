@@ -1,0 +1,51 @@
+"""Reading a sentence off a terminal that redraws only the cells that changed.
+
+Claude Code writes a line over the one before it and skips every cell that
+already holds the right character, and the proxy's screen text marks each skip
+with a space. "Set model to Opus for this session only" may therefore read "Set
+m del to Opus for this  ession only". Now and then it draws the whole screen
+again, and the conversation with it, whose words can be anybody's. So a line
+counts only where it begins with the sentence, with letters missing and none
+added.
+"""
+
+from __future__ import annotations
+
+# How much of a sentence has to be there, and how many letters in a row may be gone.
+ENOUGH = 0.8
+GAP = 3
+
+
+def _letters(text: str) -> str:
+    return "".join(text.split()).lower()
+
+
+def _read(line: str, sentence: str) -> tuple[int, bool]:
+    """How many letters of the line the sentence takes, and whether enough of it was there."""
+    at = found = 0
+    for letter in line:
+        ahead = sentence.find(letter, at, at + GAP + 1)
+        if ahead < 0:
+            break
+        at = ahead + 1
+        found += 1
+    return found, found >= ENOUGH * len(sentence)
+
+
+def begins(line: str, sentence: str) -> bool:
+    """Whether the line begins with the sentence, letters missing or not."""
+    return _read(_letters(line), _letters(sentence))[1]
+
+
+def between(text: str, head: str, tail: str) -> list[str]:
+    """What stands between the two halves of a sentence, for every line that begins with it."""
+    found = []
+    for line in map(_letters, text.splitlines()):
+        used, enough = _read(line, _letters(head))
+        if not enough:
+            continue
+        ends = (end for end in range(used + 1, len(line)) if begins(line[end:], tail))
+        end = next(ends, None)
+        if end is not None:
+            found.append(line[used:end])
+    return found

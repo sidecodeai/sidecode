@@ -1364,9 +1364,11 @@ command the device could type for it — `shared_settings_keys` says which is wh
 each setting one way or the other, never as a control that fails when tapped. The terminal shows
 what happened the way it shows the person's own commands: `/model` or `/effort` and the answer
 appear in the transcript there, and the model card on the phone follows once the terminal has
-confirmed the change, not before. Two rules keep the device a polite typist: it never types over a
-draft — while a turn runs, a dialog is open, or someone has been typing in the terminal, the change
-is refused with "the terminal is busy; try again in a moment", and nothing is queued — and it never
+confirmed the change, not before. The model and the effort can be changed while a turn runs too: a new
+effort is used from the next message on, and the pickers say the new one at once (A79). Two rules keep
+the device a polite typist: it never types over a draft — while a dialog is open, someone has been
+typing in the terminal, or words stand unsent in its prompt, the change is refused in words that say
+so, and nothing is queued; `/compact` and a new name wait for the turn to end as well — and it never
 writes the person's settings: a change from the phone is for this session only, exactly like
 pressing `s` in the terminal's own picker. Stop is the same keystroke the person would use, Escape,
 typed only while a turn is running and nothing is asked on screen (A42): an approval or a question

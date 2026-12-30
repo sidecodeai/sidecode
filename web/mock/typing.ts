@@ -54,7 +54,10 @@ export function lockedKeys(
 export const typedSession = (session: Session, agent: AgentInfo | undefined): boolean =>
   session.control === 'shared' && agent?.attach === 'channel';
 
-/** A turn is running or a dialog is open, so nobody else may type there. */
+/**
+ * A turn is running or a dialog is open, so no command goes in there. The model
+ * and the effort do, unless a dialog is open (A79).
+ */
 export const terminalBusy = (session: Session): boolean =>
   session.turn !== null ||
   session.state === 'running' ||
@@ -63,7 +66,7 @@ export const terminalBusy = (session: Session): boolean =>
 
 /**
  * A42: the CLI is asking something, so the Escape that Stop types would answer
- * the prompt instead of ending the turn. Unlike a setting, Stop does not wait
+ * the prompt instead of ending the turn. Unlike a command, Stop does not wait
  * for the terminal to fall idle — a running turn is exactly what it is for.
  */
 export const promptOnScreen = (session: Session): boolean =>

@@ -413,8 +413,10 @@ how the daemon pairs the two — and types what the daemon asks it to. The daemo
 the person would: `/model` and `/effort` open their own pickers and are confirmed with `s`, "this
 session only", so no settings file of the person's is written; `/compact` is typed as is. It types
 only into an idle terminal — no turn, no dialog, nobody typing (the proxy counts the person's
-keystrokes since their last Enter) — and answers `conflict` otherwise, queueing nothing; it reports a
-settings change only once the transcript's `<command-name>` row confirms it. `AgentInfo` says which
+keystrokes since their last Enter) — and answers `conflict` otherwise, queueing nothing; `/model` and
+`/effort` alone may go in while a turn runs, once the prompt box is seen to hold nothing else (A79).
+It reports a settings change only once the transcript's `<command-name>` row confirms it, or during a
+turn, when the CLI writes none, its screen. `AgentInfo` says which
 settings this covers through `shared_settings_keys`: for Claude `model` and `effort`; the permission
 mode has no command to type and stays the terminal's.
 

@@ -1753,13 +1753,14 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       }
       const title = plan.outcome === 'rename' ? plan.title : undefined;
       // A40, A55: a setting or a name the device has to type lands when the
-      // terminal has taken it. A busy terminal was refused above for a name,
-      // and is refused here for a setting. Nothing is queued.
+      // terminal has taken it. A busy terminal was refused above for a name; a
+      // setting goes in during a turn too (A79), but not past an open prompt.
+      // Nothing is queued.
       if (
         typedSession(session, agentFor(session)) &&
         (settingKeys(frame).length > 0 || title !== undefined)
       ) {
-        if (terminalBusy(session)) return replyError(conn, id, 'conflict', TERMINAL_BUSY);
+        if (promptOnScreen(session)) return replyError(conn, id, 'conflict', ANSWER_THE_PROMPT);
         setTimeout(() => applySet(conn, id, sessionId, frame, title), TYPING_MS);
         return;
       }
