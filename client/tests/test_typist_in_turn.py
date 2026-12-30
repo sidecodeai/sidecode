@@ -238,6 +238,76 @@ async def test_what_the_cli_said_of_the_change_before_is_not_taken_for_this_one(
     assert (terminal.applied_effort, terminal.showing) == ("max", "none")
 
 
+SWITCH_QUESTION = f"""
+Switch m del?
+ Your next response will be slower
+ and use more tokens
+ This conversation is cached for the
+ current model. Switching to
+ Haiku 5.5 means the full history
+ gets re-read.
+{MARK} 1. Yes, sw tch to Haiku 5.5
+   2. No, go back
+"""
+
+
+def test_the_question_about_switching_is_read_with_letters_missing() -> None:
+    assert typist.asks(SWITCH_QUESTION, typist.SWITCH_PROMPT)
+    effort = SWITCH_QUESTION.replace("Switch m del?", "Change ef ort level?")
+    assert typist.asks(effort, typist.EFFORT_PROMPT)
+    untitled = SWITCH_QUESTION.replace("Switch m del?", " w t    del?")
+    assert typist.asks(untitled.replace("Yes, sw tch to", "  s  sw   h   "), typist.SWITCH_PROMPT)
+    for title in ("Switch m del?", "Change ef ort level?"):
+        assert not typist.asks(f"{title}\nIt is up to you.\n", typist.SWITCH_PROMPT)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Switch model to the one you like best.",
+        "Switch model?",
+        "Switch model?\n  1. Yes\n  2. No",
+        "Yes, switch to high",
+        f"Do you want to proceed?\n{MARK} 1. Yes\n  2. No, and tell Claude what to do",
+    ],
+)
+async def test_a_reply_about_switching_gets_no_enter(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, reply: str
+) -> None:
+    """A permission prompt may stand behind the picker, and Enter would allow it."""
+    monkeypatch.setattr(typist, "PROMPT_TIMEOUT", 0.3)
+
+    class Writing(BoxTerminal):
+        async def screen(self) -> TerminalState:
+            state = await super().screen()
+            return TerminalState(state.draft, state.idle_for, f"{reply}\n{state.text}")
+
+    terminal = Writing()
+    await working(harness, terminal)
+
+    assert (await change(harness, model="opus"))["model"] == "opus"
+    assert (await change(harness, effort="max"))["effort"] == "max"
+    assert [data for data in terminal.typed if data == typist.ENTER] == [typist.ENTER] * 2
+
+
+async def test_a_list_in_the_reply_is_not_an_open_picker(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The picker did not open, and an Escape would stop the turn."""
+    monkeypatch.setattr(typist, "PICKER_TIMEOUT", 0.4)
+
+    class Closed(BoxTerminal):
+        def _drawn(self) -> str:
+            return "1. Haiku\n2. Opus\n" if self.showing == "model" else super()._drawn()
+
+    terminal = Closed()
+    await working(harness, terminal)
+
+    assert await refusal(harness, model="opus") == ("conflict", "the model picker did not open")
+    assert terminal.escaped_turn is False
+    assert typist.ESCAPE not in terminal.typed
+
+
 async def test_a_capped_level_is_the_one_the_session_shows(harness: Harness) -> None:
     terminal = BoxTerminal()
     terminal.capped = "high"

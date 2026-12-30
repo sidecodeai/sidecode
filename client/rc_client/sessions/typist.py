@@ -198,12 +198,16 @@ EFFORT_HINTS = ("\u2190/\u2192 to adjust", "s for this session only", "Smarter",
 # switches ("Switch model? … 1. Yes, switch to … 2. No, go back"), with the yes
 # row highlighted. A fresh session never asks, so a scratch-home check never
 # meets it. Enter takes the highlighted yes. 2.1.299 asks the same about a new
-# effort level, under a title of its own.
-SWITCH_PROMPTS = ("Switch model?", "This conversation is cached for the current model")
-EFFORT_PROMPTS = (
-    "Change effort level?",
-    *(f"Yes, switch to {level}" for level in EFFORT_ORDER),
-)
+# effort level, under a title of its own. A permission prompt takes Enter for a
+# yes as well, so the title alone, which a reply may hold, is not the question:
+# one of its answers has to stand within so many lines under it. Letters may be
+# missing from any line, so the line under the title will do for it.
+SWITCH_PROMPT = "Switch model?"
+EFFORT_PROMPT = "Change effort level?"
+PROMPT_REASON = "Your next response will be slower"
+PROMPT_ANSWERS = ("Yes, switch to", "No, go back")
+_ANSWER_ROW = re.compile(rf"[ \t\u00a0]*{HIGHLIGHT}?[ \t\u00a0]*(?:\d\.?)?[ \t]*(.*)")
+QUESTION_LINES = 10
 PROMPT_TIMEOUT = 1.5
 
 
@@ -264,10 +268,12 @@ class Answer:
 
 @dataclass(frozen=True, slots=True)
 class Picker:
-    """A numbered picker as the screen shows it, and the row it is sitting on."""
+    """A numbered picker as the screen shows it, the row it is sitting on, and whether its title
+    was drawn, without which the rows may be a list in the conversation."""
 
     rows: dict[int, str]
     current: str | None
+    titled: bool = False
 
     def row_for(self, name: str | None) -> int | None:
         if name is None:
@@ -296,7 +302,7 @@ def read_picker(text: str) -> Picker:
     else:
         rows = {int(number): name for number, name in _ROW.findall(text)}
     found = _CURRENT.findall(text)
-    return Picker(rows=rows, current=found[-1] if found else None)
+    return Picker(rows=rows, current=found[-1] if found else None, titled=bool(titles))
 
 
 def _is_title(line: str) -> bool:
@@ -337,6 +343,21 @@ def read_step(text: str) -> Step:
         named=frozenset(_LABEL.findall(text)),
         marked=HIGHLIGHT in text,
     )
+
+
+def asks(text: str, question: str) -> bool:
+    """Whether the CLI asks to confirm a change: the question, and one of its answers under it."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    return any(
+        (redraw.is_only(line, question) or redraw.begins(line, PROMPT_REASON))
+        and any(_is_answer(under) for under in lines[at + 1 : at + 1 + QUESTION_LINES])
+        for at, line in enumerate(lines)
+    )
+
+
+def _is_answer(line: str) -> bool:
+    row = _ANSWER_ROW.match(line)
+    return row is not None and any(redraw.begins(row.group(1), one) for one in PROMPT_ANSWERS)
 
 
 def _shows(text: str, marks: tuple[str, ...]) -> bool:
@@ -428,7 +449,7 @@ class Typist:
             await self._enter(MODEL_COMMAND)
             await self._walk_to(name)
             await self._apply()
-            await self._answered(pending, MODEL_SHOWN, name, SWITCH_PROMPTS)
+            await self._answered(pending, MODEL_SHOWN, name, SWITCH_PROMPT)
         except RcError:
             await self._give_up(pending)
             raise
@@ -453,7 +474,7 @@ class Typist:
             self._opened = True
             await self.link.keys(LEFT * EFFORT_STEPS + RIGHT * EFFORT_ORDER.index(level))
             await self._apply()
-            answer = await self._answered(pending, EFFORT_SHOWN, level, EFFORT_PROMPTS)
+            answer = await self._answered(pending, EFFORT_SHOWN, level, EFFORT_PROMPT)
             if answer.shown:
                 taken = level_shown(answer.shown, level)
                 self.control.set_ahead(self.entry, taken)
@@ -679,7 +700,9 @@ class Typist:
             raise RcError("conflict", REFUSED)
 
     async def _wait_for_picker(self) -> Picker:
-        """The picker's rows, and its highlight where that was drawn."""
+        """The picker's rows, and its highlight where that was drawn.
+
+        During a turn it has to be the picker for certain: its Escape would stop the turn."""
         deadline = time.monotonic() + PICKER_TIMEOUT
         before: dict[int, str] = {}
         while time.monotonic() < deadline:
@@ -687,7 +710,8 @@ class Typist:
             # A picker that cannot be read is closed all the same.
             self._opened = self._opened or _shows(text, (PICKER_FOOT,))
             picker = read_picker(text)
-            if picker.rows and (picker.current is not None or picker.rows == before):
+            drawn = picker.rows and (picker.titled or not self._in_turn)
+            if drawn and (picker.current is not None or picker.rows == before):
                 return picker
             before = picker.rows
             await asyncio.sleep(POLL_INTERVAL)
@@ -724,11 +748,11 @@ class Typist:
         pending: TypedCommand,
         sentence: tuple[str, str],
         asked: str,
-        prompts: tuple[str, ...],
+        question: str,
     ) -> Answer:
         """Wait for the CLI to say that it took the change, and return its words.
 
-        It may ask once more first: the prompt's yes row is the highlighted one, so Enter is the
+        It may ask the `question` first: the yes row is the highlighted one, so Enter is the
         answer. A CLI that asks nothing is not waited on past the timeout.
 
         The rows are being written now, so the transcript is read at once rather than at the next
@@ -749,9 +773,9 @@ class Typist:
                 said = await asyncio.wait_for(asyncio.shield(future), timeout=POLL_INTERVAL)
             except TimeoutError:
                 text = (await self.link.screen()).text
-                if prompts and now < prompted and _shows(text, prompts):
+                if question and now < prompted and asks(text, question):
                     await self.link.keys(ENTER, clear=True)
-                    prompts, shown = (), []
+                    question, shown = "", []
                     continue
                 shown = redraw.between(text, *sentence) or shown
                 fits = any(line.startswith(asked.lower()) for line in shown)
