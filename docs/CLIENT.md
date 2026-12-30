@@ -1421,9 +1421,12 @@ three minutes of rows, `rescheduled` each time, before the `dropped` that it alw
 person took back during such a wait, by a message, in an app or with the switch, stays away: whatever
 its send then meets, it is neither put off nor `dropped`.
 
-The limit of three has two known exceptions. A subagent that works on after the stop, and a prompt
-that a hook of the person's blocks, each open a turn that ends without the limit, which starts the
-count again. With one of them after every stop the resumes do not end at the third.
+The limit of three has known exceptions. A subagent that works on after the stop, a prompt that a
+hook of the person's blocks, and a `/model` or `/effort` typed into a resumed turn each read as a
+turn that ends without the limit, which starts the count again; with one of them after every stop
+the resumes do not end at the third. And once the three are spent, a turn that a finished task or a
+teammate's message begins, and that meets the limit without a word of Claude Code's on it, gets three
+of its own.
 
 The prompt is one constant, `RESUME_PROMPT`, verbatim from PROTOCOL 7.2 and never edited per
 session; it is the one message the device writes for the person, so it never names the session
