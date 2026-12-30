@@ -8,10 +8,11 @@ instead of silently skipping its content.
 
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import dataclass, field
 from typing import Any
+
+from .jsontext import as_object
 
 READ_CHUNK = 4 * 1024 * 1024
 
@@ -70,15 +71,10 @@ class FileTail:
         self.offset += consumed + 1
         rows: list[dict[str, Any]] = []
         for line in data[: consumed + 1].splitlines():
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-            except ValueError:
-                # Not JSON, or not even UTF-8: the rest of a row that a mark put
-                # at a file's end landed inside, a character's bytes and all.
-                continue
-            if isinstance(row, dict):
+            # None for what is not JSON, or not even UTF-8: the rest of a row that a mark put
+            # at a file's end landed inside, a character's bytes and all.
+            row = as_object(line)
+            if row is not None:
                 rows.append(row)
         return rows
 

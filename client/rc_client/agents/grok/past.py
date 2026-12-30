@@ -7,11 +7,11 @@ the session that started it knows: it keeps a `subagents/<id>/meta.json` for eac
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from ...jsontext import as_object
 from ..past import OpenedSession, PastPage, PastQuery, PastSession, first_words, moment, title_line
 from ..past_files import SessionFile, SessionFiles, head_rows, last_rows, session_file
 from ..past_rows import HistoryRows
@@ -62,10 +62,10 @@ def _children() -> set[str]:
     for path in runtime.sessions_dir().glob("*/*/subagents/*/meta.json"):
         found.add(path.parent.name)
         try:
-            meta = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            meta = as_object(path.read_bytes())
+        except OSError:
             continue
-        if isinstance(meta, dict):
+        if meta is not None:
             found.update(str(meta[key]) for key in _CHILD_KEYS if meta.get(key))
     return found
 

@@ -38,7 +38,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from ..agents.claude import live
+from ..agents.claude import live, own_continue
+from ..agents.claude.own_continue import OwnContinue
 from ..errors import RcError
 from ..logging_setup import logger
 from . import limit_menu
@@ -84,10 +85,8 @@ ESCAPE = "\x1b"
 CLOSE = "close"
 WAIT = "wait"
 QUESTION_ID = "q0"
-# What Claude Code records for a choice in the menu, and what it says once "Wait here" is
-# taken: the transcript's own word that the CLI will go on by itself.
+# What Claude Code records for a choice in the menu.
 MENU_COMMAND = "/rate-limit-options"
-CONTINUES = "continue automatically"
 # Whose messages close the menu: the person's, and the resume they asked for (A35).
 PERSON_SOURCES = frozenset({"remote", "resume"})
 
@@ -260,22 +259,21 @@ class LimitDialogs:
         await self._end(entry, episode, by="terminal")
 
     async def command_output(self, entry: SessionEntry, text: str) -> None:
-        """What the CLI printed for a command: after "Wait here", that it will go on by itself.
+        """What the CLI printed for a command: for a choice in the menu, whether it goes on.
 
-        That is the transcript's own word that the menu went and that the CLI
-        resumes after the reset, which is when the device's own resume would
-        be a second one (A35, 7.2).
+        After "Wait here" it does, which also says that the menu went.
         """
         state = entry.shared
-        if state is None or CONTINUES not in text.lower():
+        word = own_continue.told(text)
+        if state is None or word is None:
             return
         episode = state.limit
-        if episode is not None:
+        if episode is not None and word is OwnContinue.GOES_ON:
             if episode.typing:
                 episode.went = True
             else:
                 await self._end(entry, episode, by="terminal")
-        await self.control.continues_by_itself(entry)
+        await self.control.own_continue(entry, word)
 
     def claims(self, state: SharedState, command: str) -> bool:
         """Whether a typed-command row is the menu's own, for a choice the device pressed."""

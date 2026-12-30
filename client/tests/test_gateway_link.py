@@ -531,13 +531,8 @@ async def test_a_gateway_that_never_acknowledges_the_hello_is_given_up_on(
     link = GatewayLink(gateway.url, "device-token", hello=hello_payload, handlers={}, proxy=DIRECT)
     link.start()
 
-    async def redialled() -> None:
-        while gateway.connections < 2:
-            await asyncio.sleep(0.01)
-
-    await asyncio.wait_for(redialled(), timeout=5)
+    await arrived(gateway, "hello", 2)
     assert not link.connected
-    assert len(gateway.frames("hello")) >= 2
     await link.stop()
     await gateway.stop()
 
@@ -742,4 +737,49 @@ async def test_a_transient_close_is_retried(
             await asyncio.sleep(0.01)
 
     await asyncio.wait_for(reconnected(), timeout=5)
+    await link.stop()
+
+
+async def test_half_a_character_costs_no_reply_and_no_connection(
+    gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def hello() -> dict[str, Any]:
+        return {**await payload(), "sessions": [{"session_id": "s1", "title": "Look \ud83d"}]}
+
+    async def handler(frame: dict[str, Any]) -> dict[str, Any]:
+        return {"echo": frame["text"], "own": "\ud83d"}
+
+    payload = hello_payload
+    monkeypatch.setitem(globals(), "hello_payload", hello)
+    link = await link_to(gateway, {"device.sessions": handler})
+    assert gateway.frames("hello")[0]["sessions"][0]["title"] == "Look \ufffd"
+    await gateway.send({"type": "device.sessions", "id": "r1", "text": "Say \ud83d"})
+    reply = await gateway.wait_for("reply")
+    assert reply["result"] == {"echo": "Say \ufffd", "own": "\ufffd"}
+    await link.stop()
+
+
+async def test_a_reply_that_cannot_be_written_is_an_error_not_silence(gateway: FakeGateway) -> None:
+    async def handler(frame: dict[str, Any]) -> dict[str, Any]:
+        return {"odd": object()}
+
+    link = await link_to(gateway, {"device.sessions": handler})
+    await gateway.send({"type": "device.sessions", "id": "r1", "from": "app-1"})
+    reply = await gateway.wait_for("reply")
+    assert (reply["id"], reply["from"], reply["ok"]) == ("r1", "app-1", False)
+    assert reply["error"]["code"] == "internal"
+    await link.stop()
+
+
+async def test_a_session_that_cannot_be_written_does_not_keep_the_device_offline(
+    gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def hello() -> dict[str, Any]:
+        odd = {"session_id": "s1", "todos": object()}
+        return {**await payload(), "sessions": [odd, {"session_id": "s2"}]}
+
+    payload = hello_payload
+    monkeypatch.setitem(globals(), "hello_payload", hello)
+    link = await link_to(gateway, {})
+    assert gateway.frames("hello")[0]["sessions"] == [{"session_id": "s2"}]
     await link.stop()

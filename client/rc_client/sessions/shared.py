@@ -65,7 +65,6 @@ injected either, since it would only stop at the limit again.
 from __future__ import annotations
 
 import asyncio
-import json
 import re
 import time
 import uuid
@@ -75,22 +74,25 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from .. import attachments
 from ..agents.claude.calls import Call
+from ..agents.claude.own_continue import OwnContinue
 from ..agents.claude.plans import PLAN_TOOL, fit_plan, plan_fields, verdict
 from ..agents.claude.questions import QUESTION_TOOL, answers_for_tool, answers_from_tool
 from ..agents.claude.subagents import SUBAGENT_STALE_S
 from ..agents.claude.tools import described, reads_session_file, tool_kind, tool_title
+from ..agents.claude.transcripts import find_transcript
 from ..agents.questions import normalise_questions
 from ..channel.versions import continues_after_limit
 from ..channel.wire import AGENT_EVENTS, LIMIT_EVENT
 from ..errors import RcError
 from ..events import approval_reason
+from ..jsontext import as_object
 from ..logging_setup import logger
 from ..models import now_ms
 from . import titles
 from .agents_at_work import AGENT_HANDOFF, AgentsAtWork
 from .attach import Attachment, HookQuestion, TurnHook
 from .limit_dialog import RESET_LEAD_MS, LimitDialogs, LimitEpisode
-from .limits import LimitStop, TurnEnd
+from .limits import LimitStop, TurnEnd, claude_transcript_limit
 from .prompt_calls import (
     answered_by_result,
     bind_approvals,
@@ -286,6 +288,9 @@ class SharedState:
     limit: LimitEpisode | None = None
     limit_until_ms: int | None = None
     limit_seen: LimitStop | None = None
+    # The CLI is set to go on by itself once that limit resets, so no resume of ours is due (7.2).
+    # It says so once and means every stop of the turns it goes on with, until it says otherwise.
+    goes_on: bool = False
     # The effort set while a turn runs, which goes on at the old one and says so in
     # every row (A79). The turn's end lets it go.
     effort_ahead: str | None = None
@@ -455,11 +460,8 @@ def approval_title(tool: str, preview: str, description: str, cwd: str) -> str:
     titles understand; when it is plain text it is already the best summary
     there is.
     """
-    try:
-        parsed = json.loads(preview)
-    except (json.JSONDecodeError, TypeError):
-        parsed = None
-    if isinstance(parsed, dict):
+    parsed = as_object(preview)
+    if parsed is not None:
         return tool_title(tool, parsed, cwd)
     for candidate in (preview, description):
         line = candidate.strip().splitlines()[0].strip() if candidate.strip() else ""
@@ -470,11 +472,7 @@ def approval_title(tool: str, preview: str, description: str, cwd: str) -> str:
 
 def previewed_input(preview: str) -> dict[str, Any]:
     """The tool input the relay's preview carries as JSON, or nothing."""
-    try:
-        parsed = json.loads(preview)
-    except (json.JSONDecodeError, TypeError):
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
+    return as_object(preview) or {}
 
 
 def _sent_order(item: dict[str, Any]) -> tuple[int, float]:
@@ -497,6 +495,12 @@ def _ended_as(approval: SharedApproval, failed: bool) -> str:
     terminal answered (A11's reserved id).
     """
     return ELSEWHERE if approval.plan is not None else DENY if failed else ALLOW
+
+
+def _last_limit(entry: SessionEntry) -> LimitStop | None:
+    """The last usage-limit stop its transcript records, which a restarted device has not read."""
+    path = entry.transcript or find_transcript(entry.session.session_id)
+    return claude_transcript_limit(path) if path is not None else None
 
 
 def _halt_agents(state: SharedState, end: TurnEnd | None) -> None:
@@ -660,6 +664,7 @@ class SharedControl:
         state.approvals, state.by_channel = previous.approvals, previous.by_channel
         state.question = previous.question
         state.limit, state.limit_seen = previous.limit, previous.limit_seen
+        state.goes_on = previous.goes_on
         state.effort_ahead = previous.effort_ahead
 
     async def closed(self, entry: SessionEntry, attachment: Attachment, control: str) -> None:
@@ -1364,16 +1369,24 @@ class SharedControl:
         """The account's `resume_after_limit` (A35): "Wait here" is picked for the person (A63)."""
         return self.hub.resumes.enabled
 
-    async def continues_by_itself(self, entry: SessionEntry) -> None:
-        """The CLI said it goes on by itself after the reset: no resume prompt of ours (A63).
+    async def own_continue(self, entry: SessionEntry, word: OwnContinue) -> None:
+        """The CLI said whether it goes on by itself after the reset, or our resume is due (A63).
 
         Only a Claude Code that does (2.1.234 and later), and only once its own
         transcript says so; a version the device cannot read keeps the resume.
+        It may say it before the row of the stop is read. The turn is open then,
+        and its end schedules a resume or does not; after it, what the
+        transcript said of the stop does.
         """
         state = entry.shared
         if state is None or not continues_after_limit(state.attachment.claude_version):
             return
-        await self.hub.resumes.continues_itself(entry.session.session_id)
+        state.goes_on = word is OwnContinue.GOES_ON
+        if state.goes_on:
+            await self.hub.resumes.continues_itself(entry.session.session_id)
+        elif word is OwnContinue.WAITS and entry.session.turn is None:
+            limit = await asyncio.to_thread(_last_limit, entry)
+            await self.hub.resumes.waits_after_all(entry.session, limit)
 
     def claim_menu_rows(self, entry: SessionEntry, seconds: float) -> None:
         """Take the rows the usage-limit menu leaves for a while as the device's key's (A63)."""

@@ -11,6 +11,8 @@ import copy
 import json
 from typing import Any
 
+from .jsontext import whole
+
 MAX_INPUT_BYTES = 8 * 1024
 MAX_OUTPUT_BYTES = 16 * 1024
 MAX_PATCH_BYTES = 32 * 1024
@@ -53,6 +55,7 @@ BLOCK_KINDS = frozenset(
 
 def truncate_text(value: str, limit: int) -> tuple[str, bool]:
     """Cut `value` to `limit` UTF-8 bytes on a character boundary."""
+    value = whole(value)
     encoded = value.encode("utf-8")
     if len(encoded) <= limit:
         return value, False
@@ -75,7 +78,7 @@ def approval_reason(words: Any, title: str) -> dict[str, str]:
 
 
 def _json_size(value: Any) -> int:
-    return len(json.dumps(value, ensure_ascii=False, default=str).encode("utf-8"))
+    return len(json.dumps(value, ensure_ascii=False, default=str).encode("utf-8", "replace"))
 
 
 def fits_input(value: dict[str, Any]) -> bool:

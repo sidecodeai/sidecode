@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .events import bound_block, dedup_key
+from .jsontext import whole
 from .logging_setup import logger
 from .models import Session, now_ms
 
@@ -114,8 +115,9 @@ class Registry:
 
     def _defer(self, sql: str, params: tuple[Any, ...]) -> None:
         """Queue one statement. Order is preserved; the worker commits the batch."""
+        written = tuple(whole(param) if isinstance(param, str) else param for param in params)
         with self._lock:
-            self._queued.append((sql, params))
+            self._queued.append((sql, written))
         if not self._start_writer():
             self.flush()
 
@@ -163,10 +165,17 @@ class Registry:
             batch, self._queued = self._queued, []
             prunes, self._prunes = self._prunes, set()
             for sql, params in batch:
-                self._db.execute(sql, params)
+                self._apply(sql, params)
             for session_id in sorted(prunes):
                 self._prune(session_id)
             self._db.commit()
+
+    def _apply(self, sql: str, params: tuple[Any, ...]) -> None:
+        """Run one statement. What SQLite cannot hold costs its own row, not those beside it."""
+        try:
+            self._db.execute(sql, params)
+        except (ValueError, OverflowError, sqlite3.ProgrammingError):
+            log.exception("a row could not be written")
 
     # ---------------------------------------------------------------- sessions
 
@@ -212,6 +221,9 @@ class Registry:
         with self._lock:
             self._seqs.pop(session_id, None)
             self._since_prune.pop(session_id, None)
+
+    def forget_events(self, session_id: str) -> None:
+        self._defer("DELETE FROM events WHERE session_id = ?", (session_id,))
 
     def rekey_session(self, old_id: str, new_id: str) -> None:
         """Move a provisional session id to the agent's real one."""

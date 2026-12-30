@@ -180,3 +180,15 @@ def test_pruning_keeps_the_newest_events_without_counting_the_rest(tmp_path: Pat
         assert registry_module.MAX_EVENTS_PER_SESSION > 0
     finally:
         registry.close()
+
+
+async def test_what_cannot_be_written_costs_its_own_row_and_none_beside_it(tmp_path: Path) -> None:
+    registry = Registry(tmp_path / "state.sqlite3")
+    registry.set_kv("before", "1")
+    registry.set_kv("half", "a \ud83d")
+    registry._defer("INSERT INTO kv (key, value) VALUES (?, ?)", ("odd", {}))
+    registry._defer("INSERT INTO kv (key, value) VALUES (?, ?)", ("large", 2**70))
+    registry.set_kv("after", "1")
+    kept = [registry.get_kv(key) for key in ("before", "half", "odd", "large", "after")]
+    assert kept == ["1", "a \ufffd", None, None, "1"]
+    registry.close()

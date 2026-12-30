@@ -20,6 +20,7 @@ from websockets.asyncio.client import ClientConnection, connect
 
 from . import PROTOCOL_VERSION, __version__, linkstate
 from .errors import RcError
+from .jsontext import loads, whole
 from .logging_setup import logger
 from .proxy import websocket_proxy
 
@@ -60,6 +61,8 @@ MAX_FRAME_BYTES = 80 * 1024 * 1024
 SEND_QUEUE_ITEMS = 4096
 SEND_QUEUE_BYTES = 96 * 1024 * 1024
 MAX_ERROR_CHARS = 200
+# How `json.dumps` refuses a value.
+UNWRITABLE = (TypeError, ValueError, RecursionError)
 
 Handler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
 # A gateway → device frame that is told, not asked: it carries no `id` and is
@@ -247,8 +250,7 @@ class GatewayLink:
         """
         if not (self._connected or self._greeting):
             return
-        payload = json.dumps(frame, ensure_ascii=False)
-        if not self._queue.offer(payload):
+        if not self._queue.offer(_encode(frame)):
             log.warning("outbound frame dropped", type=frame.get("type"))
 
     def offer(self, frame: dict[str, Any]) -> Receipt | None:
@@ -260,7 +262,7 @@ class GatewayLink:
         if not (self._connected or self._greeting):
             return None
         receipt: Receipt = asyncio.get_running_loop().create_future()
-        if not self._queue.offer(json.dumps(frame, ensure_ascii=False), receipt):
+        if not self._queue.offer(_encode(frame), receipt):
             log.warning("outbound frame dropped", type=frame.get("type"))
             return None
         return receipt
@@ -320,7 +322,7 @@ class GatewayLink:
             # Nothing has run since the snapshot was taken, so no change can fall between it and
             # this flag.
             self._greeting = True
-            await socket.send(json.dumps(hello, ensure_ascii=False))
+            await socket.send(_encode_hello(hello))
             early = await self._await_ack(socket)
             self._connected = True
             linkstate.record(linkstate.CONNECTED)
@@ -486,14 +488,44 @@ class GatewayLink:
         else:
             reply["ok"] = True
             reply["result"] = outcome
-        await self.send(reply)
+        try:
+            await self.send(reply)
+        except UNWRITABLE as exc:
+            if isinstance(outcome, RcError):
+                raise
+            log.exception("a reply could not be written", request=frame.get("type"))
+            await self._reply(frame, RcError("internal", type(exc).__name__))
+
+
+def _encode(frame: dict[str, Any]) -> str:
+    """The text of a frame, which UTF-8 can hold whatever the frame says."""
+    return whole(json.dumps(frame, ensure_ascii=False))
+
+
+def _encode_hello(hello: dict[str, Any]) -> str:
+    """The text of a hello. A session that cannot be written is left out: one that kept the
+    device from saying hello would keep it offline until it is started again."""
+    try:
+        return _encode(hello)
+    except UNWRITABLE:
+        log.exception("a session could not be written into the hello")
+        sessions = [session for session in hello.get("sessions", []) if _can_be_written(session)]
+        return _encode({**hello, "sessions": sessions})
+
+
+def _can_be_written(value: Any) -> bool:
+    try:
+        json.dumps(value)
+    except UNWRITABLE:
+        return False
+    return True
 
 
 def _decode(raw: str | bytes) -> dict[str, Any] | None:
     """One gateway frame, or None for what is not a JSON object."""
     try:
-        frame = json.loads(raw)
-    except (json.JSONDecodeError, TypeError):
+        frame = loads(raw)
+    except (ValueError, TypeError):
         log.warning("dropping malformed gateway frame")
         return None
     return frame if isinstance(frame, dict) else None

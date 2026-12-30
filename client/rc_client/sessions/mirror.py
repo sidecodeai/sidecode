@@ -1107,6 +1107,9 @@ class MirrorService:
             if entry.shared is not None:
                 await self.hub.shared.command_output(entry, str(emit.fields.get("text") or ""))
             return
+        if emit.kind == transcripts.OWN_CONTINUE:
+            await self.hub.shared.own_continue(entry, emit.fields["word"])
+            return
         if entry.shared is not None and emit.kind == "tool_call":
             status = str(emit.fields.get("status") or "")
             if status in {"succeeded", "failed"}:

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from ...config import state_dir, write_atomic
+from ...jsontext import loads
 from ...logging_setup import logger
 from ...models import Command, now_ms
 
@@ -158,8 +159,8 @@ def recall() -> list[Command]:
     except OSError:
         return []
     try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
+        data = loads(raw)
+    except ValueError:
         log.warning("ignoring an unreadable grok command store")
         return []
     if not isinstance(data, dict) or data.get("version") != STORE_VERSION:

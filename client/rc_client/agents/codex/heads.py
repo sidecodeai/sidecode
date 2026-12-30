@@ -12,11 +12,11 @@ on worker threads, so the cache is locked.
 
 from __future__ import annotations
 
-import json
 import threading
 from dataclasses import dataclass
 from typing import Any
 
+from ...jsontext import as_object
 from .provenance import owned_here
 
 
@@ -34,11 +34,8 @@ def session_meta(path: str) -> dict[str, Any] | None:
             first = handle.readline()
     except OSError:
         return None
-    try:
-        row = json.loads(first)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(row, dict) or row.get("type") != "session_meta":
+    row = as_object(first)
+    if row is None or row.get("type") != "session_meta":
         return None
     payload = row.get("payload")
     return payload if isinstance(payload, dict) else None

@@ -23,6 +23,7 @@ from typing import Any
 
 from ...errors import RcError
 from ...helper_process import end_child
+from ...jsontext import loads
 from ...logging_setup import logger
 
 log = logger("rc_client.pi.rpc")
@@ -164,8 +165,8 @@ class PiProcess:
 
     async def _handle_line(self, line: bytes) -> None:
         try:
-            message = json.loads(line.rstrip(b"\r\n"))
-        except json.JSONDecodeError:
+            message = loads(line)
+        except ValueError:
             log.warning("dropping malformed pi line", bytes=len(line))
             return
         if not isinstance(message, dict):

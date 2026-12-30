@@ -169,14 +169,22 @@ class ResumeScheduler:
     # ----------------------------------------------------------- turn ending
 
     async def on_turn_end(self, session: Session, limit: LimitStop | None) -> None:
-        """Every turn reports here; only one that hit the limit schedules a resume."""
+        """Every turn reports here; only one that hit the limit schedules a resume.
+
+        None is due where Claude Code has said that it goes on by itself (A63).
+        """
+        entry = self.hub.entries.get(session.session_id)
+        shared = entry.shared if entry is not None else None
         if limit is None:
+            if shared is not None:
+                shared.goes_on = False
             record = self._records.get(session.session_id)
             if record is not None and not record.pending:
                 # The session got past the limit, so the attempts start again.
                 await self._forget(record, None, "")
             return
-        await self._schedule_after_limit(session, limit)
+        if shared is None or not shared.goes_on:
+            await self._schedule_after_limit(session, limit)
 
     async def _schedule_after_limit(self, session: Session, limit: LimitStop) -> None:
         if not self._enabled or session.control not in RESUMABLE_CONTROL:
@@ -251,13 +259,25 @@ class ResumeScheduler:
     async def continues_itself(self, session_id: str) -> None:
         """The CLI said it goes on by itself once the limit resets: no prompt of the device's (A63).
 
-        Its own transcript says so after "Wait here" is taken in its usage-limit
-        menu; a prompt then would be a second continue.
+        Its own transcript says so at the stop, and after "Wait here" is taken in
+        its usage-limit menu; a prompt then would be a second continue.
         """
         record = self._records.get(session_id)
         if record is None or not record.pending:
             return
         await self._forget(record, "cancelled", CONTINUES_ITSELF)
+
+    async def waits_after_all(self, session: Session, limit: LimitStop | None) -> None:
+        """The CLI said it does not go on by itself any more: the resume is ours again (A63).
+
+        Not once the limit has reset: whoever called it off then is at the terminal.
+        """
+        record = self._records.get(session.session_id)
+        if record is not None and record.pending:
+            return
+        if limit is None or limit.resets_at_ms is None or limit.resets_at_ms <= self._clock():
+            return
+        await self._schedule_after_limit(session, limit)
 
     async def cancelled_by_person(self, session_id: str) -> None:
         """A message or a command the person sent: they got there first (6.3)."""

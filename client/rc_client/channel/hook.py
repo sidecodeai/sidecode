@@ -35,6 +35,7 @@ from typing import IO, Any
 
 from ..agents.claude.plans import PLAN_TOOL, fit_plan, plan_from_file, plan_text
 from ..agents.claude.questions import QUESTION_TOOL
+from ..jsontext import as_object
 from . import paths, wire
 
 MAX_STDIN_BYTES = 64 * 1024
@@ -125,11 +126,7 @@ def read_payload(
         return None
     if len(raw) > limit:
         return None
-    try:
-        parsed = json.loads(raw)
-    except (TypeError, ValueError):
-        return None
-    return parsed if isinstance(parsed, dict) else None
+    return as_object(raw)
 
 
 def frame(payload: dict[str, Any], pid: int) -> dict[str, Any] | None:

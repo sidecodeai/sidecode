@@ -465,6 +465,13 @@ class SessionHub:
         self.registry.upsert_session(session)
         return entry
 
+    def take_back(self, entry: SessionEntry) -> None:
+        """Undo `register_mirrored` for a session nobody has been told of or has begun to use."""
+        session_id = entry.session.session_id
+        if entry.runner is None and entry.session.control == "none":
+            self.entries.pop(session_id, None)
+            self.registry.delete_session(session_id)
+
     @property
     def closing(self) -> bool:
         """Whether the daemon is stopping, so nothing new may start."""

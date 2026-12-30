@@ -54,7 +54,7 @@ _MARKDOWN_MARK = re.compile(r"^[\s#>*\-+`]+")
 
 
 def _json_bytes(text: str) -> int:
-    return len(json.dumps(text, ensure_ascii=False).encode("utf-8"))
+    return len(json.dumps(text, ensure_ascii=False).encode("utf-8", "replace"))
 
 
 def fit_plan(plan: str) -> tuple[str, bool]:

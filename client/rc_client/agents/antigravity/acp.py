@@ -25,6 +25,7 @@ from typing import Any
 from ... import __version__
 from ...errors import RcError
 from ...helper_process import end_child, exited
+from ...jsontext import loads
 from ...logging_setup import logger
 
 log = logger("rc_client.antigravity.acp")
@@ -222,8 +223,8 @@ class AgyConnection:
                 if not line:
                     break
                 try:
-                    message = json.loads(line)
-                except json.JSONDecodeError:
+                    message = loads(line)
+                except ValueError:
                     log.warning("dropping a malformed line from agy", bytes=len(line))
                     continue
                 if isinstance(message, dict):

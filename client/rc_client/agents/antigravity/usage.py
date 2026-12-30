@@ -10,7 +10,6 @@ one run, and the last good one stands in for up to half an hour when a run fails
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -19,6 +18,7 @@ from typing import Any
 
 from ...child_env import sanitized_child_env
 from ...helper_process import run_helper
+from ...jsontext import loads
 from ...models import AgentAccount, AgentLimit, now_ms
 from ..earlier_reading import standing_in
 from . import runtime
@@ -152,8 +152,8 @@ async def query(binary: str) -> tuple[Group, ...]:
     if done.code != 0:
         raise UsageFailed(FAILED)
     try:
-        data = json.loads(done.out)
-    except json.JSONDecodeError as exc:
+        data = loads(done.out)
+    except ValueError as exc:
         raise UsageFailed(UNREADABLE) from exc
     return parse(data)
 

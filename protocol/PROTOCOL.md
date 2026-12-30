@@ -5340,14 +5340,17 @@ the account's `resume_after_limit` (3.2) is on, resumes the session itself (amen
   `The usage limit has reset. Continue where you left off, and let any subagents you started continue their work.`
 - **Again.** When the resumed turn ends with `limit` once more, the device reschedules from the new
   `resets_at` (`rescheduled`, `attempts` + 1); after the third such turn it drops the resume.
-- **Claude Code going on by itself.** Claude Code 2.1.234 and later continue a turn the limit
-  stopped by themselves once it resets when "Wait here" is taken in the usage-limit menu, which the
-  transcript records as `/rate-limit-options` and "Claude Code will continue automatically …"
-  (A63). When a `shared` session's transcript says so and its CLI is such a version, the device
-  cancels its pending resume, `cancelled` with `reason: "Claude Code continues by itself once the
-  limit resets"`; without that word, or for a version the device cannot read, the resume stays as
-  above. With `resume_after_limit` on, the device takes "Wait here" in that menu for the person, as
-  A63 says.
+- **Claude Code going on by itself.** In a terminal, Claude Code 2.1.234 and later continue a turn
+  the limit stopped by themselves about a minute after it resets, unless the person turned that off
+  or called it off. The transcript says so, in an `informational` row at the stop or in the answer to
+  `/rate-limit-options` once "Wait here" is taken in the usage-limit menu (A63); the same words in
+  anybody's message say nothing. When a `shared` session's transcript says so, the device schedules
+  no resume, cancels a pending one, `cancelled` with `reason: "Claude Code continues by itself once
+  the limit resets"`, and shows the row as a `notice`. That holds for the turns Claude Code goes on
+  with, until it says otherwise or a turn ends well. When Claude Code gives up by itself before the
+  reset, a resume is scheduled as above; when the person called it off in the terminal, none is.
+  Without such a word the resume stays as above. With `resume_after_limit` on, the device takes
+  "Wait here" in that menu for the person, as A63 says.
 - **Cancelling.** A `session.send` or `session.command` from a person on a session with a pending
   resume cancels it, unless the command has `anytime` (A82); so does turning `resume_after_limit` off, which cancels every pending resume on
   every device of the account, each with `resume {status: "cancelled"}`. Turning it on schedules

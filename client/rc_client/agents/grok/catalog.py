@@ -8,12 +8,12 @@ catalogue is what clamps an effort to the model that is actually running.
 
 from __future__ import annotations
 
-import json
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ...jsontext import as_object
 from ...models import Choice
 from . import runtime
 
@@ -67,10 +67,9 @@ def _label(effort: str) -> str:
 
 def _read_json(path: Path) -> dict[str, Any]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        return as_object(path.read_bytes()) or {}
+    except OSError:
         return {}
-    return data if isinstance(data, dict) else {}
 
 
 def _read_config(path: Path) -> dict[str, Any]:

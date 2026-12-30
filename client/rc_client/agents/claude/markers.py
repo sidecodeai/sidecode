@@ -39,6 +39,8 @@ _INTERRUPTIONS = frozenset(
 _COMMAND_TAGS = ("<command-name>", "<command-message>")
 # The `system` row of a command whose answer is for the person alone.
 LOCAL_COMMAND = "local_command"
+# The `system` row of a line the CLI itself puts into the conversation.
+INFORMATIONAL = "informational"
 _NAME = re.compile(r"<command-name>(.*?)</command-name>", re.DOTALL)
 _ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.DOTALL)
 
@@ -80,6 +82,14 @@ def is_interruption(text: str) -> bool:
     return text.strip() in _INTERRUPTIONS
 
 
+def is_from_someone(row: Mapping[str, Any]) -> bool:
+    """Whether the CLI says that a `user` row holds a prompt, and so is no record of its own.
+
+    Older versions say it of none, and there a prompt that looks like a record is taken for one.
+    """
+    return bool(row.get("origin") or row.get("promptSource"))
+
+
 def is_command_output(text: str) -> bool:
     """Whether the text is what the CLI printed in reply to a typed command.
 
@@ -102,6 +112,17 @@ def local_command(row: Mapping[str, Any]) -> str | None:
         return None
     content = row.get("content")
     return content if isinstance(content, str) else None
+
+
+def informational(row: Mapping[str, Any]) -> str | None:
+    """A line the CLI put into the conversation in its own name, or `None`.
+
+    Asked only of `system` rows, as above.
+    """
+    content = row.get("content")
+    if row.get("subtype") != INFORMATIONAL or not isinstance(content, str):
+        return None
+    return content
 
 
 def typed_command(text: str) -> str | None:

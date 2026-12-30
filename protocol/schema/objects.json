@@ -269,7 +269,7 @@
         "group": {
           "type": "string",
           "minLength": 1,
-          "description": "Where the command comes from, for sectioning a long list: `Skills`, `Prompts`, `Extensions`, `Plugins`, `Workflows`, `Built-in`. Absent when the agent draws no distinction."
+          "description": "Where the command comes from, for sectioning a long list: `Skills`, `Personal`, `Prompts`, `Extensions`, `Plugins`, `Workflows`, `Built-in`. Absent when the agent draws no distinction."
         },
         "anytime": {
           "description": "True where the device answers the command itself, so that it runs also during a turn and while a terminal controls the session (A82).",

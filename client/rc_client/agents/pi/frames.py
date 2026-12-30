@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ...jsontext import as_object
+
 # Extension to device.
 HELLO = "hello"
 EVENT = "event"
@@ -58,8 +60,4 @@ def encode(frame: dict[str, Any]) -> bytes:
 
 def decode(line: bytes) -> dict[str, Any] | None:
     """One frame, or None when the line is not a JSON object."""
-    try:
-        message = json.loads(line.rstrip(b"\r\n"))
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return None
-    return message if isinstance(message, dict) else None
+    return as_object(line)

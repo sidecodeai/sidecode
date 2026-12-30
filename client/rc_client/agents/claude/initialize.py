@@ -13,6 +13,7 @@ from typing import Any
 
 from ...child_env import sanitized_child_env
 from ...helper_process import run_helper
+from ...jsontext import as_object
 
 ASK_TIMEOUT = 6.0
 
@@ -55,8 +56,8 @@ async def ask(
     for line in done.out.splitlines():
         if b'"control_response"' not in line:
             continue
-        frame = json.loads(line)
-        if isinstance(frame, dict) and frame.get("type") == "control_response":
+        frame = as_object(line)
+        if frame is not None and frame.get("type") == "control_response":
             answer = frame.get("response")
             told = answer.get("response") if isinstance(answer, dict) else None
             if isinstance(told, dict):

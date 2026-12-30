@@ -7,7 +7,6 @@ said is remembered until the file changes. All of it runs on a worker thread.
 
 from __future__ import annotations
 
-import json
 import os
 import threading
 import time
@@ -16,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..jsontext import as_object
 from ..tailing import FileTail
 from .past import PAGE_TIME, PastPage, PastQuery, PastSession, marker
 
@@ -105,7 +105,7 @@ def head_rows(path: str, limit: int) -> Iterator[dict[str, Any]]:
     try:
         with open(path, "rb") as handle:
             for line in handle:
-                row = _row(line)
+                row = as_object(line)
                 if row is not None:
                     yield row
                 read += len(line)
@@ -123,17 +123,7 @@ def tail_rows(path: str, limit: int) -> list[dict[str, Any]]:
             lines = handle.read().splitlines()
     except OSError:
         return []
-    return [row for row in map(_row, lines) if row is not None]
-
-
-def _row(line: bytes) -> dict[str, Any] | None:
-    if not line.strip():
-        return None
-    try:
-        row = json.loads(line)
-    except ValueError:
-        return None
-    return row if isinstance(row, dict) else None
+    return [row for row in map(as_object, lines) if row is not None]
 
 
 def last_rows(tail: FileTail) -> Iterator[dict[str, Any]]:

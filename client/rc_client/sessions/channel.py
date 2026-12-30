@@ -18,10 +18,14 @@ from ..agents.roster import all_over
 from ..attachments import without_paths
 from ..events import BLOCK_KINDS, DELTA_FLUSH_MS, bound_event, should_store
 from ..ids import block_uuid
+from ..jsontext import whole_value
+from ..logging_setup import logger
 from ..models import UNSET, Session, SessionState, now_ms
 from ..registry import Registry
 from .busy import BUSY_STATES
 from .limits import LimitStop
+
+log = logger("rc_client.channel")
 
 Publisher = Callable[[dict[str, Any]], Awaitable[None]]
 # What a finished turn reports to whoever schedules resumes: the session it
@@ -151,12 +155,15 @@ class SessionChannel:
 
         Nobody is sent any of it: an app reads it with `session.history`, as it reads everything
         from before it looked. The loop gets a turn between the batches, for there can be
-        thousands of rows.
+        thousands of rows. One that cannot be stored costs itself alone.
         """
         async with self._lock:
             for first in range(0, len(events), RESTORE_BATCH):
                 for event in events[first : first + RESTORE_BATCH]:
-                    self._record(event.kind, event.fields)
+                    try:
+                        self._record(event.kind, event.fields)
+                    except (TypeError, ValueError, RecursionError):
+                        log.exception("a row of an older session was left out", kind=event.kind)
                 await asyncio.sleep(0)
 
     async def _write(self, kind: str, fields: dict[str, Any]) -> dict[str, Any]:
@@ -169,7 +176,7 @@ class SessionChannel:
     def _record(self, kind: str, fields: dict[str, Any]) -> dict[str, Any]:
         """Number an event and store it, if history has it; what goes on the wire of it."""
         seq = self.registry.next_seq(self.session.session_id)
-        payload = dict(fields)
+        payload = whole_value(fields)
         for key in ("block_id", "parent_block_id"):
             value = payload.get(key)
             if isinstance(value, str) and value:
@@ -254,6 +261,7 @@ class SessionChannel:
         for key, value in fields.items():
             if value is UNSET:
                 continue
+            value = whole_value(value)
             if getattr(self.session, key, None) != value:
                 setattr(self.session, key, value)
                 changed[key] = value

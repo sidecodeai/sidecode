@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ...jsontext import as_object
 from .previews import previewed
 
 # How much of a transcript's end is read. A call the person is asked about is among its last
@@ -103,15 +104,7 @@ def read_calls(path: str | Path, window: int = CALL_WINDOW) -> dict[str, Call]:
     lines = data.splitlines()
     if size > window:
         del lines[:1]  # the first line begins before the window, and is a fragment
-    rows: list[dict[str, Any]] = []
-    for line in lines:
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
-    return calls_in(rows)
+    return calls_in([row for row in map(as_object, lines) if row is not None])
 
 
 def open_calls(

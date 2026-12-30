@@ -21,6 +21,7 @@ from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 
 from ....errors import RcError
+from ....jsontext import loads
 from ....logging_setup import logger
 from ..errors import CodexError
 from ..provenance import DAEMON_CLIENT_NAME
@@ -250,8 +251,8 @@ class DaemonClient:
         try:
             async for raw in connection:
                 try:
-                    message = json.loads(raw)
-                except json.JSONDecodeError:
+                    message = loads(raw)
+                except ValueError:
                     log.warning("dropping a malformed daemon frame", bytes=len(raw))
                     continue
                 if isinstance(message, dict):
@@ -356,7 +357,7 @@ async def handshake_ok(version: str, socket: Path | None = None) -> bool:
         await connection.send(json.dumps({**probe, "params": initialize_params(version)}))
         while True:
             raw = await asyncio.wait_for(connection.recv(), timeout=HANDSHAKE_TIMEOUT)
-            message = json.loads(raw)
+            message = loads(raw)
             if isinstance(message, dict) and message.get("id") == 1:
                 return "result" in message
     except Exception:

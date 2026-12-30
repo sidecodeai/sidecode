@@ -14,6 +14,7 @@ from typing import Any
 
 from ...errors import RcError
 from ...helper_process import end_child
+from ...jsontext import loads
 from ...logging_setup import logger
 from .errors import CodexError
 from .provenance import DAEMON_CLIENT_NAME, EMBEDDED_CLIENT_NAME
@@ -137,8 +138,8 @@ class CodexAppServer:
                 if not line:
                     break
                 try:
-                    message = json.loads(line)
-                except json.JSONDecodeError:
+                    message = loads(line)
+                except ValueError:
                     log.warning("dropping malformed app-server line", bytes=len(line))
                     continue
                 self._handle(message)

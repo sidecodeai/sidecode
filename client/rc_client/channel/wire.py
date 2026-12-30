@@ -13,6 +13,8 @@ import re
 from collections.abc import AsyncIterator
 from typing import Any
 
+from ..jsontext import as_object
+
 MAX_LINE_BYTES = 256 * 1024
 # What Claude Code can call the job of a session it runs in the background (A72). The name becomes
 # an argument of a command, so nothing that reads as an option is one.
@@ -80,14 +82,7 @@ async def lines(reader: asyncio.StreamReader) -> AsyncIterator[bytes]:
 
 def decode(line: bytes) -> dict[str, Any] | None:
     """Parse one frame, returning None for blank or malformed lines."""
-    text = line.strip()
-    if not text:
-        return None
-    try:
-        parsed = json.loads(text)
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return None
-    return parsed if isinstance(parsed, dict) else None
+    return as_object(line)
 
 
 def register(

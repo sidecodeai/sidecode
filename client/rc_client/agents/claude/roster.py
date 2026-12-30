@@ -13,13 +13,13 @@ lists it as a member.
 
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ...jsontext import as_object, loads
 from ..roster import MAX_ITEMS, Subagent, SubagentState
 from .subagents import (
     AGENT_PREFIX,
@@ -149,7 +149,7 @@ def _first_time(path: Path) -> int | None:
     """The `timestamp` of a transcript's first row, in milliseconds."""
     try:
         with open(path, "rb") as handle:
-            row = json.loads(handle.readline(HEAD_BYTES))
+            row = loads(handle.readline(HEAD_BYTES))
         stamp = datetime.fromisoformat(str(row["timestamp"]).replace("Z", "+00:00"))
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -158,10 +158,9 @@ def _first_time(path: Path) -> int | None:
 
 def _json_object(path: Path) -> dict[str, Any]:
     try:
-        value = json.loads(path.read_bytes())
-    except (OSError, ValueError):
+        return as_object(path.read_bytes()) or {}
+    except OSError:
         return {}
-    return value if isinstance(value, dict) else {}
 
 
 def _text(value: Any) -> str:

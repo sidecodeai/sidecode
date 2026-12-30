@@ -1358,8 +1358,29 @@ time fires on waking.
 | The resumed turn hits the limit again | `rescheduled` with `attempts + 1`; after the third such turn, `dropped` |
 | The time passes, and the send is refused as the terminal's (`conflict`), or because a live terminal CLI holds the session and its bridge has not reconnected, or because the process table could not be read (`timeout`) | `fired`, then `rescheduled` a minute on, and again, up to three times; the next refusal is `dropped`, with that refusal's own message |
 | The person sends a message or runs a command, one that only looks aside (A82) | `cancelled` ("you sent a message") |
-| A `shared` session's transcript says "Claude Code will continue automatically" (after "Wait here" in the usage-limit menu), on Claude Code 2.1.234 or later | `cancelled` at once ("Claude Code continues by itself once the limit resets"): the CLI goes on by itself after the reset, and a prompt would be a second continue (A63). Without those words, or for a version the device cannot read, the resume stays |
+| A `shared` session's Claude Code, 2.1.234 or later, says that it goes on by itself (see below) | none is scheduled for the stop, and a pending one is `cancelled` at once ("Claude Code continues by itself once the limit resets"): a prompt would be a second continue (A63). Without its word, or for a version the device cannot read, the resume stays |
+| It says that it does not any more, before the reset | `scheduled` again, from the last limit row of the transcript; not when it says that it ended or moved the session elsewhere |
 | The switch goes off | every pending resume `cancelled`, on every session |
+
+**Claude Code going on by itself** (`agents/claude/own_continue.py`). In a terminal it continues a
+turn the limit stopped, 30 to 90 seconds after the reset, unless the person has turned that off in it
+or called it off with Escape; the prompt of the device would come at 60. Its words count only in the
+two kinds of record it writes itself, never in a message: a `system` row with the subtype
+`informational`, which the apps are shown as an `info` notice in its own words, and the answer to
+`/rate-limit-options`, which they are not. Recorded with 2.1.358:
+
+- "Usage limit reached · set to continue automatically at …" comes some milliseconds before or after
+  the row of the stop, and says `again` where the person typed something meanwhile.
+- A turn it began that way and the limit stops again is followed by no word at all, and it goes on
+  once more. So its word holds for the attached process until it says otherwise or a turn ends without
+  a limit. The third time it says "Automatic continue stopped after repeated usage limit hits", and
+  puts its menu up.
+- "Automatic continue cancelled · /rate-limit-options to wait again" is Escape in the terminal, and
+  the resume of the device is due again, as after the same choice in the menu.
+- A session the device runs through the SDK never continues by itself and has no such row, so its
+  resume is always the device's.
+
+While it goes on by itself there is no `resume` event, so no `limit_reached` push either.
 
 A resume is not asked for again by anybody, and just after a daemon restart every session reads as
 held by nobody, or as `remote` with no process when the device holds it (A58), until the scan finds
@@ -1595,6 +1616,9 @@ open is opened as `control: "terminal"`, and the mirror follows its file until t
 that could not be finished opens it as `none`; the look before a resume, below, comes again. A TUI with
 an app-server of its own beside a running daemon is not found: its thread is in the daemon's index, which
 says nothing of it.
+
+An opening that fails leaves nothing behind: the session is not in the list, or is in it without its
+history as before, and the next opening reads all of it again.
 
 ### What counts as the person's words
 
@@ -2548,9 +2572,9 @@ drives it).
 - **Resuming after the limit** (A35) on, with "Wait here" on screen in words the device reads whole:
   no card. Once the terminal's keyboard has been still for two seconds the device presses that row,
   found by its words and never by its place, with an `info` notice naming it, and Claude Code
-  continues by itself 30–90 s after the reset. When the transcript then says "Claude Code will
-  continue automatically" on Claude Code 2.1.234 or later, the scheduler's pending resume is
-  cancelled (see its table); a resume a person set, or one without that word, is sent as before.
+  continues by itself 30–90 s after the reset. When the transcript then says so, the scheduler's
+  pending resume is cancelled (see "The resume scheduler"); one a person sets later, or one without
+  that word, is sent as before.
   Without "Wait here", with its words broken, or with the switch turned off while the menu is up,
   the card goes up as usual.
 - **What it cannot read it does not touch.** After a stop, a menu whose title or footer is up but
@@ -3915,7 +3939,16 @@ not know with `unsupported`. Only a connection that closes, or says nothing for 
 sends more than 256 frames, or 8 MiB, ahead of the ack, ends the wait: what waits is kept in memory,
 so it is bounded both ways, and a gateway that sends that much is hung up on with a logged error and
 dialled again with the usual backoff. A frame that is by itself over the byte bound, an attachment
-sent in the race window, is lost with it, and its app retries. A frame that is not a JSON object is skipped there as it is later.
+sent in the race window, is lost with it, and its app retries. A frame that is not a JSON object is
+skipped there as it is later.
+
+What a session says cannot keep the device from the gateway. JSON can spell half of a character
+(`"\ud83d"`), and an agent that cuts a text in the middle of an emoji leaves one behind, but no UTF-8
+can hold it: a frame with one could not be sent, and a `hello` with one failed at every reconnect.
+Whatever is read from an agent, a hook or the gateway has each half replaced by U+FFFD
+(`jsontext.py`), and so has what reaches a session's channel, the registry and the link another way. A
+reply that still cannot be written is answered with `internal`, a session that cannot be written is
+left out of the `hello`, and a row the registry cannot hold costs none of those written with it.
 
 ### Staying on time
 
@@ -4051,9 +4084,9 @@ plugins and what claude.ai has synced.
   folder `ccg` is `/user:ccg:go`. An app finds each by the name it has in a terminal as well, `ccg:go`,
   which is among its `aliases`: Claude Code gives most skills that name itself, and the device gives it
   to the others (`commands.py`), unless another command of the session has it, or Claude Code means one
-  of its own by it, offered or not (`terminal_names.py`), or the apps do. In the list they have a group of their own,
-  `Personal`, and the project's are under `Skills`; `/skills` marks them `[user]` and those
-  `[project]`. A `claude` in a terminal has the same ones as `/mine`, in the same group.
+  of its own by it, offered or not (`terminal_names.py`), or the apps do. In the list they have a group
+  of their own, `Personal`, and the project's are under `Skills`; `/skills` marks them `[user]` and
+  those `[project]`. A `claude` in a terminal has the same ones as `/mine`, in the same group.
 - **The folder.** One plugin folder is made for each set of links and never changed, so a session that
   runs keeps its own when `skills` or `commands` comes or goes, and the next one gets another. A folder
   that is not exactly as the device made it, a file added for instance, is made anew before a session

@@ -137,8 +137,14 @@ class PastSessions:
                 if opened is None:
                     raise _unknown(session_id)
                 # A scan may have taken it on in the meantime.
-                entry = self.hub.entries.get(session_id) or self._register(info.agent, opened)
-                await self._fill(entry, opened)
+                listed = self.hub.entries.get(session_id)
+                entry = listed or self._register(info.agent, opened)
+                try:
+                    await self._fill(entry, opened)
+                except BaseException:
+                    if listed is None:
+                        self.hub.take_back(entry)
+                    raise
             elif self._is_blank(entry):
                 await self._fill(entry, await self._history_of(info, entry))
             await self.hub.look_for_terminal(entry)
@@ -209,7 +215,12 @@ class PastSessions:
         for event in opened.events:
             if event.kind == TODOS:
                 entry.session.todos = todo_counts(event.fields["items"])
-        await entry.channel.restore(opened.events)
+        try:
+            await entry.channel.restore(opened.events)
+        except BaseException:
+            # A part of a history would pass for all of it the next time.
+            registry.forget_events(session_id)
+            raise
 
 
 # ------------------------------------------------------------- the parameters

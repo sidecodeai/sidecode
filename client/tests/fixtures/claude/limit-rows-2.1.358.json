@@ -1,0 +1,676 @@
+{
+ "about": "What Claude Code 2.1.358 writes about a usage limit and going on by itself, recorded against a stand-in for the API.",
+ "rows": {
+  "escape": [
+   {
+    "type": "user",
+    "origin": {
+     "kind": "human"
+    },
+    "promptSource": "typed",
+    "timestamp": "2026-12-30T11:20:12.327Z",
+    "message": {
+     "role": "user",
+     "content": "say hello"
+    },
+    "uuid": "row-0"
+   },
+   {
+    "type": "assistant",
+    "isApiErrorMessage": true,
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "quotaLimits": {
+     "status": "rejected",
+     "resetsAt": 1798640412,
+     "unifiedRateLimitFallbackAvailable": false,
+     "rateLimitType": "five_hour",
+     "overageStatus": "rejected",
+     "overageDisabledReason": "org_level_disabled",
+     "isUsingOverage": false
+    },
+    "timestamp": "2026-12-30T11:20:12.348Z",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "You've hit your 5-hour limit · resets 10:20pm (UTC)"
+      }
+     ],
+     "stop_reason": "stop_sequence"
+    },
+    "uuid": "row-1"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Usage limit reached · set to continue automatically at 10:20pm",
+    "timestamp": "2026-12-30T11:20:12.349Z",
+    "uuid": "row-2"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Automatic continue cancelled · /rate-limit-options to wait again",
+    "timestamp": "2026-12-30T11:20:14.993Z",
+    "uuid": "row-3"
+   }
+  ],
+  "typed again": [
+   {
+    "type": "user",
+    "origin": {
+     "kind": "human"
+    },
+    "promptSource": "typed",
+    "timestamp": "2026-12-30T11:20:33.599Z",
+    "message": {
+     "role": "user",
+     "content": "say hello"
+    },
+    "uuid": "row-0"
+   },
+   {
+    "type": "assistant",
+    "isApiErrorMessage": true,
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "quotaLimits": {
+     "status": "rejected",
+     "resetsAt": 1798640433,
+     "unifiedRateLimitFallbackAvailable": false,
+     "rateLimitType": "five_hour",
+     "overageStatus": "rejected",
+     "overageDisabledReason": "org_level_disabled",
+     "isUsingOverage": false
+    },
+    "timestamp": "2026-12-30T11:20:33.619Z",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "You've hit your 5-hour limit · resets 10:20pm (UTC)"
+      }
+     ],
+     "stop_reason": "stop_sequence"
+    },
+    "uuid": "row-1"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Usage limit reached · set to continue automatically at 10:20pm",
+    "timestamp": "2026-12-30T11:20:33.619Z",
+    "uuid": "row-2"
+   },
+   {
+    "type": "user",
+    "origin": {
+     "kind": "human"
+    },
+    "promptSource": "typed",
+    "timestamp": "2026-12-30T11:20:37.323Z",
+    "message": {
+     "role": "user",
+     "content": "go on with something else"
+    },
+    "uuid": "row-3"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Usage limit reached again · set to continue automatically at 10:20pm",
+    "timestamp": "2026-12-30T11:20:37.340Z",
+    "uuid": "row-4"
+   },
+   {
+    "type": "assistant",
+    "isApiErrorMessage": true,
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "quotaLimits": {
+     "status": "rejected",
+     "resetsAt": 1798640433,
+     "unifiedRateLimitFallbackAvailable": false,
+     "rateLimitType": "five_hour",
+     "overageStatus": "rejected",
+     "overageDisabledReason": "org_level_disabled",
+     "isUsingOverage": false
+    },
+    "timestamp": "2026-12-30T11:20:37.341Z",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "You've hit your 5-hour limit · resets 10:20pm (UTC)"
+      }
+     ],
+     "stop_reason": "stop_sequence"
+    },
+    "uuid": "row-5"
+   }
+  ],
+  "exit": [
+   {
+    "type": "user",
+    "origin": {
+     "kind": "human"
+    },
+    "promptSource": "typed",
+    "timestamp": "2026-12-30T11:20:50.557Z",
+    "message": {
+     "role": "user",
+     "content": "say hello"
+    },
+    "uuid": "row-0"
+   },
+   {
+    "type": "assistant",
+    "isApiErrorMessage": true,
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "quotaLimits": {
+     "status": "rejected",
+     "resetsAt": 1798640450,
+     "unifiedRateLimitFallbackAvailable": false,
+     "rateLimitType": "five_hour",
+     "overageStatus": "rejected",
+     "overageDisabledReason": "org_level_disabled",
+     "isUsingOverage": false
+    },
+    "timestamp": "2026-12-30T11:20:50.577Z",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "You've hit your 5-hour limit · resets 10:20pm (UTC)"
+      }
+     ],
+     "stop_reason": "stop_sequence"
+    },
+    "uuid": "row-1"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Usage limit reached · set to continue automatically at 10:20pm",
+    "timestamp": "2026-12-30T11:20:50.578Z",
+    "uuid": "row-2"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "warning",
+    "isMeta": false,
+    "content": "Automatic continue cancelled · Claude Code exited during the wait, so the task will not resume on its own when the usage limit resets (send a prompt after the reset to continue)",
+    "timestamp": "2026-12-30T11:20:54.380Z",
+    "uuid": "row-3"
+   }
+  ],
+  "goes on": [
+   {
+    "type": "user",
+    "origin": {
+     "kind": "human"
+    },
+    "promptSource": "typed",
+    "timestamp": "2026-12-30T11:21:12.736Z",
+    "message": {
+     "role": "user",
+     "content": "say hello"
+    },
+    "uuid": "row-0"
+   },
+   {
+    "type": "assistant",
+    "isApiErrorMessage": true,
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "quotaLimits": {
+     "status": "rejected",
+     "resetsAt": 1798629717,
+     "unifiedRateLimitFallbackAvailable": false,
+     "rateLimitType": "five_hour",
+     "overageStatus": "rejected",
+     "overageDisabledReason": "org_level_disabled",
+     "isUsingOverage": false
+    },
+    "timestamp": "2026-12-30T11:21:12.753Z",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "You've hit your 5-hour limit · resets 7:21pm (UTC)"
+      }
+     ],
+     "stop_reason": "stop_sequence"
+    },
+    "uuid": "row-1"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Usage limit reached · set to continue automatically at 7:21pm",
+    "timestamp": "2026-12-30T11:21:12.753Z",
+    "uuid": "row-2"
+   },
+   {
+    "type": "queue-operation",
+    "content": "Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete.",
+    "operation": "enqueue",
+    "timestamp": "2026-12-30T11:23:12.775Z",
+    "uuid": "row-3"
+   },
+   {
+    "type": "queue-operation",
+    "operation": "dequeue",
+    "timestamp": "2026-12-30T11:23:12.790Z",
+    "uuid": "row-4"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Usage limit reset · Continuing automatically",
+    "timestamp": "2026-12-30T11:23:12.777Z",
+    "uuid": "row-5"
+   },
+   {
+    "type": "user",
+    "isMeta": true,
+    "origin": {
+     "kind": "auto-continuation"
+    },
+    "promptSource": "system",
+    "timestamp": "2026-12-30T11:23:12.802Z",
+    "message": {
+     "role": "user",
+     "content": "Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete."
+    },
+    "uuid": "row-6"
+   },
+   {
+    "type": "assistant",
+    "timestamp": "2026-12-30T11:23:12.839Z",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "ok"
+      }
+     ],
+     "stop_reason": "end_turn"
+    },
+    "uuid": "row-7"
+   }
+  ],
+  "wait here": [
+   {
+    "type": "user",
+    "origin": {
+     "kind": "human"
+    },
+    "promptSource": "typed",
+    "timestamp": "2026-12-30T11:26:14.101Z",
+    "message": {
+     "role": "user",
+     "content": "say hello"
+    },
+    "uuid": "row-0"
+   },
+   {
+    "type": "assistant",
+    "isApiErrorMessage": true,
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "quotaLimits": {
+     "status": "rejected",
+     "resetsAt": 1798640774,
+     "unifiedRateLimitFallbackAvailable": false,
+     "rateLimitType": "five_hour",
+     "overageStatus": "rejected",
+     "overageDisabledReason": "org_level_disabled",
+     "isUsingOverage": false
+    },
+    "timestamp": "2026-12-30T11:26:14.443Z",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "You've hit your 5-hour limit · resets 10:26pm (UTC)"
+      }
+     ],
+     "stop_reason": "stop_sequence"
+    },
+    "uuid": "row-1"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Usage limit reached · set to continue automatically at 10:26pm",
+    "timestamp": "2026-12-30T11:26:14.445Z",
+    "uuid": "row-2"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Automatic continue cancelled · /rate-limit-options to wait again",
+    "timestamp": "2026-12-30T11:26:17.113Z",
+    "uuid": "row-3"
+   },
+   {
+    "type": "user",
+    "isMeta": true,
+    "rowSource": "harness",
+    "timestamp": "2026-12-30T11:26:20.810Z",
+    "message": {
+     "role": "user",
+     "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>"
+    },
+    "uuid": "row-4"
+   },
+   {
+    "type": "user",
+    "rowSource": "local",
+    "timestamp": "2026-12-30T11:26:20.809Z",
+    "message": {
+     "role": "user",
+     "content": "<command-name>/rate-limit-options</command-name>\n            <command-message>rate-limit-options</command-message>\n            <command-args></command-args>"
+    },
+    "uuid": "row-5"
+   },
+   {
+    "type": "user",
+    "rowSource": "local",
+    "timestamp": "2026-12-30T11:26:20.809Z",
+    "message": {
+     "role": "user",
+     "content": "<local-command-stdout>Claude Code will continue automatically at 10:26pm. Keep this session open; it may still pause for permission prompts.</local-command-stdout>"
+    },
+    "uuid": "row-6"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Automatic continue cancelled · /rate-limit-options to wait again",
+    "timestamp": "2026-12-30T11:26:23.021Z",
+    "uuid": "row-7"
+   }
+  ],
+  "three times": [
+   {
+    "type": "user",
+    "origin": {
+     "kind": "human"
+    },
+    "promptSource": "typed",
+    "timestamp": "2026-12-30T11:28:51.907Z",
+    "message": {
+     "role": "user",
+     "content": "say hello"
+    },
+    "uuid": "row-0"
+   },
+   {
+    "type": "assistant",
+    "isApiErrorMessage": true,
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "quotaLimits": {
+     "status": "rejected",
+     "resetsAt": 1798630133,
+     "unifiedRateLimitFallbackAvailable": false,
+     "rateLimitType": "five_hour",
+     "overageStatus": "rejected",
+     "overageDisabledReason": "org_level_disabled",
+     "isUsingOverage": false
+    },
+    "timestamp": "2026-12-30T11:28:51.976Z",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "You've hit your 5-hour limit · resets 7:28pm (UTC)"
+      }
+     ],
+     "stop_reason": "stop_sequence"
+    },
+    "uuid": "row-1"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Usage limit reached · set to continue automatically at 7:28pm",
+    "timestamp": "2026-12-30T11:28:51.977Z",
+    "uuid": "row-2"
+   },
+   {
+    "type": "queue-operation",
+    "content": "Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete.",
+    "operation": "enqueue",
+    "timestamp": "2026-12-30T11:29:51.992Z",
+    "uuid": "row-3"
+   },
+   {
+    "type": "queue-operation",
+    "operation": "dequeue",
+    "timestamp": "2026-12-30T11:29:52.005Z",
+    "uuid": "row-4"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Usage limit reset · Continuing automatically",
+    "timestamp": "2026-12-30T11:29:51.992Z",
+    "uuid": "row-5"
+   },
+   {
+    "type": "user",
+    "isMeta": true,
+    "origin": {
+     "kind": "auto-continuation"
+    },
+    "promptSource": "system",
+    "timestamp": "2026-12-30T11:29:52.021Z",
+    "message": {
+     "role": "user",
+     "content": "Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete."
+    },
+    "uuid": "row-6"
+   },
+   {
+    "type": "assistant",
+    "isApiErrorMessage": true,
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "quotaLimits": {
+     "status": "rejected",
+     "resetsAt": 1798630194,
+     "unifiedRateLimitFallbackAvailable": false,
+     "rateLimitType": "five_hour",
+     "overageStatus": "rejected",
+     "overageDisabledReason": "org_level_disabled",
+     "isUsingOverage": false
+    },
+    "timestamp": "2026-12-30T11:29:52.037Z",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "You've hit your 5-hour limit · resets 7:29pm (UTC)"
+      }
+     ],
+     "stop_reason": "stop_sequence"
+    },
+    "uuid": "row-7"
+   },
+   {
+    "type": "queue-operation",
+    "content": "Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete.",
+    "operation": "enqueue",
+    "timestamp": "2026-12-30T11:30:52.045Z",
+    "uuid": "row-8"
+   },
+   {
+    "type": "queue-operation",
+    "operation": "dequeue",
+    "timestamp": "2026-12-30T11:30:52.048Z",
+    "uuid": "row-9"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Usage limit reset · Continuing automatically",
+    "timestamp": "2026-12-30T11:30:52.045Z",
+    "uuid": "row-10"
+   },
+   {
+    "type": "user",
+    "isMeta": true,
+    "origin": {
+     "kind": "auto-continuation"
+    },
+    "promptSource": "system",
+    "timestamp": "2026-12-30T11:30:52.056Z",
+    "message": {
+     "role": "user",
+     "content": "Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete."
+    },
+    "uuid": "row-11"
+   },
+   {
+    "type": "assistant",
+    "isApiErrorMessage": true,
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "quotaLimits": {
+     "status": "rejected",
+     "resetsAt": 1798630254,
+     "unifiedRateLimitFallbackAvailable": false,
+     "rateLimitType": "five_hour",
+     "overageStatus": "rejected",
+     "overageDisabledReason": "org_level_disabled",
+     "isUsingOverage": false
+    },
+    "timestamp": "2026-12-30T11:30:52.066Z",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "You've hit your 5-hour limit · resets 7:30pm (UTC)"
+      }
+     ],
+     "stop_reason": "stop_sequence"
+    },
+    "uuid": "row-12"
+   },
+   {
+    "type": "queue-operation",
+    "content": "Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete.",
+    "operation": "enqueue",
+    "timestamp": "2026-12-30T11:35:52.099Z",
+    "uuid": "row-13"
+   },
+   {
+    "type": "queue-operation",
+    "operation": "dequeue",
+    "timestamp": "2026-12-30T11:35:52.112Z",
+    "uuid": "row-14"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "notice",
+    "isMeta": false,
+    "content": "Usage limit reset · Continuing automatically",
+    "timestamp": "2026-12-30T11:35:52.099Z",
+    "uuid": "row-15"
+   },
+   {
+    "type": "user",
+    "isMeta": true,
+    "origin": {
+     "kind": "auto-continuation"
+    },
+    "promptSource": "system",
+    "timestamp": "2026-12-30T11:35:52.125Z",
+    "message": {
+     "role": "user",
+     "content": "Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete."
+    },
+    "uuid": "row-16"
+   },
+   {
+    "type": "system",
+    "subtype": "informational",
+    "level": "warning",
+    "isMeta": false,
+    "content": "Automatic continue stopped after repeated usage limit hits · This task will not resume on its own (/rate-limit-options to try again)",
+    "timestamp": "2026-12-30T11:35:52.174Z",
+    "uuid": "row-17"
+   },
+   {
+    "type": "assistant",
+    "isApiErrorMessage": true,
+    "error": "rate_limit",
+    "apiErrorStatus": 429,
+    "quotaLimits": {
+     "status": "rejected",
+     "resetsAt": 1798630554,
+     "unifiedRateLimitFallbackAvailable": false,
+     "rateLimitType": "five_hour",
+     "overageStatus": "rejected",
+     "overageDisabledReason": "org_level_disabled",
+     "isUsingOverage": false
+    },
+    "timestamp": "2026-12-30T11:35:52.182Z",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "You've hit your 5-hour limit · resets 7:35pm (UTC)"
+      }
+     ],
+     "stop_reason": "stop_sequence"
+    },
+    "uuid": "row-18"
+   }
+  ]
+ }
+}

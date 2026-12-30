@@ -6,7 +6,6 @@ mtime without appending a byte, which would otherwise look like live activity.
 
 from __future__ import annotations
 
-import json
 import re
 import time
 from collections.abc import Iterator, Sequence
@@ -17,11 +16,12 @@ from typing import Any
 from ...attachments import split_prompt
 from ...channel.versions import version_numbers
 from ...diffs import from_tool_input
+from ...jsontext import as_object
 from ...models import now_ms
 from ...sessions.limits import LimitStop, claude_row_limit
 from ...tailing import FileTail
 from ..base import COMPACTION_NOTICE, Emit
-from . import markers
+from . import markers, own_continue
 from .injected import classify, envelope, from_agent, strip_reminders
 from .questions import QUESTION_TOOL
 from .runtime import PROJECTS_DIR
@@ -79,6 +79,8 @@ _CHANNEL_TAG_ID = re.compile(r'<channel source="rc"[^>]{0,200}?message_id="([^"]
 # record that a command the device typed actually did anything, so it is
 # reported as a signal of its own rather than dropped where it is read.
 COMMAND_OUTPUT = "command_output"
+# What the CLI says, in a row of its own, of going on by itself after a usage limit (A63).
+OWN_CONTINUE = "own_continue"
 
 # Amendment A20: the result row of an `AskUserQuestion` is how the device hears
 # that the person answered the CLI's own dialog. `toolUseResult` carries what
@@ -146,14 +148,8 @@ def _first_row(path: Path) -> dict[str, Any] | None:
     try:
         with path.open("r", encoding="utf-8", errors="replace") as handle:
             for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(row, dict) and row.get("cwd"):
+                row = as_object(line)
+                if row is not None and row.get("cwd"):
                     return row
     except OSError:
         return None
@@ -394,15 +390,10 @@ def latest_settings(path: str | Path, limit: int = SETTINGS_SCAN_BYTES) -> dict[
                 read += len(line)
                 if read > limit:
                     break
-                if not line.strip():
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    # Not JSON, or not even UTF-8: a row cut short or written
-                    # over says nothing about the settings the others record.
-                    continue
-                if isinstance(row, dict):
+                # None for what is not JSON, or not even UTF-8: a row cut short or written
+                # over says nothing about the settings the others record.
+                row = as_object(line)
+                if row is not None:
                     found.update(read_settings(row))
     except OSError:
         return found
@@ -576,6 +567,9 @@ class TranscriptTailer:
         """
         if markers.is_compact_boundary(row):
             return [Emit("notice", {"level": "info", "text": COMPACTION_NOTICE})]
+        line = markers.informational(row)
+        if line is not None:
+            return self._own_line(line)
         said = markers.local_command(row)
         if said is None:
             return []
@@ -585,6 +579,19 @@ class TranscriptTailer:
             return [Emit(COMMAND_OUTPUT, {"text": said})]
         command = markers.typed_command(said)
         return self._command(row, command) if command is not None else []
+
+    @staticmethod
+    def _own_line(line: str) -> list[Emit]:
+        """Of the lines the CLI says in its own name, whether it goes on after a usage limit.
+
+        An app shows it in the CLI's words, since it is the CLI and not the device that will. The
+        others are about its terminal.
+        """
+        word = own_continue.told(line)
+        if word is None:
+            return []
+        shown = Emit("notice", {"level": "info", "text": line.strip()[:MAX_ERROR_CHARS]})
+        return [Emit(OWN_CONTINUE, {"word": word}), shown]
 
     def _channel_echo(self, row: dict[str, Any]) -> list[Emit]:
         """Injected messages reappearing as a user row: a turn just started.
@@ -687,7 +694,7 @@ class TranscriptTailer:
             self.stop_reason = "interrupted"
             self.limit = None
             return []
-        if markers.is_command_output(said):
+        if markers.is_command_output(said) and not markers.is_from_someone(row):
             # The CLI answered the command, which is the end of what it did —
             # and the end of the keystroke the next tag could be a repeat of,
             # so the same command typed again is a message of its own. The

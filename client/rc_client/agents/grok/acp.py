@@ -15,6 +15,7 @@ from typing import Any, Protocol
 
 from ...errors import RcError
 from ...helper_process import end_child
+from ...jsontext import loads
 from ...logging_setup import logger
 
 log = logger("rc_client.grok.acp")
@@ -207,8 +208,8 @@ class GrokAgent:
                 if not line:
                     break
                 try:
-                    message = json.loads(line)
-                except json.JSONDecodeError:
+                    message = loads(line)
+                except ValueError:
                     log.warning("dropping malformed grok line", bytes=len(line))
                     continue
                 if isinstance(message, dict):

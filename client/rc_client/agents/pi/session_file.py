@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from ...errors import RcError
+from ...jsontext import as_object
 from . import runtime
 
 VERSION = 3
@@ -210,14 +211,7 @@ def _leaf(path: Path) -> Leaf:
 
 def parse_entry(raw: bytes) -> dict[str, Any] | None:
     """One line as an object, or `None` for a blank or unreadable one."""
-    line = raw.strip()
-    if not line:
-        return None
-    try:
-        entry = json.loads(line)
-    except ValueError:
-        return None
-    return entry if isinstance(entry, dict) else None
+    return as_object(raw)
 
 
 def _entry_id(taken: set[str]) -> str:

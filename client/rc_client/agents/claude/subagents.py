@@ -23,13 +23,13 @@ is what stops one from holding a session green for good.
 
 from __future__ import annotations
 
-import json
 import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ...jsontext import as_object
 from .calls import Call, read_calls
 from .markers import is_interruption
 
@@ -119,16 +119,8 @@ def read_last_row(path: str | Path, tail_bytes: int = TAIL_BYTES) -> dict[str, A
             data = handle.read()
     except OSError:
         return None
-    for line in reversed(data.splitlines()):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            return row
-    return None
+    rows = map(as_object, reversed(data.splitlines()))
+    return next((row for row in rows if row is not None), None)
 
 
 @dataclass(slots=True)

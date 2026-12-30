@@ -9,7 +9,6 @@ counter, so a reader that remembers the last `n` it applied can resume exactly.
 
 from __future__ import annotations
 
-import json
 import os
 import time
 import urllib.parse
@@ -17,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ...jsontext import as_object, loads
 from ...tailing import FileTail
 from ..base import Emit
 from ..past import moment
@@ -78,10 +78,9 @@ def event_index(row: dict[str, Any]) -> int:
 
 def _summary(directory: Path) -> dict[str, Any]:
     try:
-        data = json.loads((directory / SUMMARY).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        return as_object((directory / SUMMARY).read_bytes()) or {}
+    except OSError:
         return {}
-    return data if isinstance(data, dict) else {}
 
 
 def _cwd_of(directory: Path, summary: dict[str, Any]) -> str:
@@ -194,8 +193,8 @@ def _registry_rows() -> tuple[list[Any], bool]:
     same entries, so one reader serves both.
     """
     try:
-        data = json.loads(runtime.active_sessions_file().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        data = loads(runtime.active_sessions_file().read_bytes())
+    except (OSError, ValueError):
         return [], False
     if isinstance(data, list):
         return data, True

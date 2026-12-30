@@ -9,11 +9,11 @@ has and lets pi decide what a level means for the model in front of it.
 
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from ...jsontext import as_object
 from ...logging_setup import logger
 from ...models import Choice
 from . import runtime
@@ -111,10 +111,9 @@ def parse_models(printed: str) -> list[Choice]:
 
 def _read_settings() -> dict[str, Any]:
     try:
-        data = json.loads(runtime.settings_file().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        return as_object(runtime.settings_file().read_bytes()) or {}
+    except OSError:
         return {}
-    return data if isinstance(data, dict) else {}
 
 
 def _efforts(extra: str | None) -> list[Choice]:

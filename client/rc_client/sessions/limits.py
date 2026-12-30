@@ -15,13 +15,13 @@ joins by adding a reader here, with no change to the wire.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from ..agents.codex.account import parse_limits
+from ..jsontext import as_object
 
 # `AgentLimit.window_minutes` for the two windows the vendors run (PROTOCOL 4.2).
 FIVE_HOURS = 300
@@ -157,13 +157,8 @@ def claude_transcript_limit(
         # The first line of a mid-file read is half a row.
         lines = lines[1:]
     for line in reversed(lines):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            continue
-        if not isinstance(row, dict):
+        row = as_object(line)
+        if row is None:
             continue
         limit = claude_row_limit(row)
         if limit is not None:
