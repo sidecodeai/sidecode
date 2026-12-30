@@ -1,4 +1,13 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 import { cx } from '../lib/cx';
@@ -9,9 +18,17 @@ import { isOutOfWindow, placementFor, visibleWindow, type Align, type Side } fro
 import { usePagePress } from './usePagePress';
 import './popover.css';
 
+/** For what opens a panel without pressing its trigger, a command typed into the composer (A82). */
+export interface PopoverHandle {
+  /** Opens it from there, where the focus goes back to. */
+  openFrom: (opener: HTMLElement | null) => void;
+}
+
 interface PopoverProps {
+  ref?: Ref<PopoverHandle>;
   label: ReactNode;
-  children: (close: () => void) => ReactNode;
+  /** What the panel holds. `fromElsewhere`: its trigger was not pressed, so it takes the focus itself. */
+  children: (close: () => void, fromElsewhere: boolean) => ReactNode;
   align?: Align;
   side?: Side;
   className?: string;
@@ -33,6 +50,7 @@ interface PopoverProps {
 }
 
 export function Popover({
+  ref,
   label,
   children,
   align = 'start',
@@ -46,17 +64,30 @@ export function Popover({
   awaited = false,
   chevron = true,
 }: PopoverProps) {
-  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState<'by-trigger' | 'from-elsewhere' | null>(null);
+  const open = opened !== null;
   const drawn = open && !awaited;
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const panelId = useId();
-  // What had the focus goes with the panel, so the trigger takes it, and a dialog that an item opens
+  useImperativeHandle(
+    ref,
+    () => ({
+      openFrom: (from) => {
+        opener.current = from;
+        setOpened('from-elsewhere');
+      },
+    }),
+    [],
+  );
+  // What had the focus goes with the panel, so what opened it takes it, and a dialog that an item opens
   // gives it back there. The page stays where it was scrolled to.
   const leave = useCallback((): void => {
-    if (panel.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
-    setOpen(false);
+    const back = opener.current ?? trigger.current;
+    if (panel.current?.contains(document.activeElement)) back?.focus({ preventScroll: true });
+    setOpened(null);
   }, []);
   // The panel is a portal on the body, so it is placed against the viewport,
   // before the browser paints and again whenever what it hangs on may have moved:
@@ -109,14 +140,14 @@ export function Popover({
     // The panel is a portal, so it is outside the trigger's subtree.
     if (root.current?.contains(target) || panel.current?.contains(target)) return;
     if (pressedInDialogOver(root.current, press)) return;
-    setOpen(false);
+    setOpened(null);
   });
 
   // Escape closes the panel alone, not a dialog it is open in, and gives focus
-  // back to the trigger that opened it.
+  // back to what opened it.
   useEscapeLayer(open, () => {
-    setOpen(false);
-    trigger.current?.focus();
+    setOpened(null);
+    (opener.current ?? trigger.current)?.focus();
   });
 
   return (
@@ -130,15 +161,28 @@ export function Popover({
         aria-controls={drawn ? panelId : undefined}
         aria-label={ariaLabel && valueText ? strings.a11y.choice(ariaLabel, valueText) : ariaLabel}
         disabled={disabled}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          opener.current = null;
+          setOpened(open ? null : 'by-trigger');
+        }}
       >
         {label}
         {chevron ? <ChevronDown size={13} aria-hidden className="popover-chevron" /> : null}
       </button>
       {drawn
         ? createPortal(
-            <div className="popover-panel" id={panelId} ref={panel}>
-              <Contents onClose={leave}>{children}</Contents>
+            <div
+              className="popover-panel"
+              id={panelId}
+              ref={panel}
+              // A key that is still held opened the panel, and chooses nothing in it.
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.repeat) e.preventDefault();
+              }}
+            >
+              <Contents onClose={leave} fromElsewhere={opened === 'from-elsewhere'}>
+                {children}
+              </Contents>
             </div>,
             document.body,
           )
@@ -148,8 +192,16 @@ export function Popover({
 }
 
 /** What the panel holds, given what closes it. */
-function Contents({ onClose, children }: { onClose: () => void; children: PopoverProps['children'] }) {
-  return <>{children(onClose)}</>;
+function Contents({
+  onClose,
+  fromElsewhere,
+  children,
+}: {
+  onClose: () => void;
+  fromElsewhere: boolean;
+  children: PopoverProps['children'];
+}) {
+  return <>{children(onClose, fromElsewhere)}</>;
 }
 
 export interface MenuOption {

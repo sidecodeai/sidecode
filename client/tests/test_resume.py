@@ -533,6 +533,15 @@ async def test_a_command_the_person_runs_cancels_the_resume(harness: Harness) ->
     assert harness.events("resume")[-1]["status"] == "cancelled"
 
 
+async def test_a_command_that_only_looks_leaves_the_resume_standing(harness: Harness) -> None:
+    """A82: `/status` starts no turn, so nobody has taken the session further."""
+    await enable(harness)
+    await harness.hit_limit(LimitStop(FIVE_HOURS, NOW + HOUR))
+    await harness.hub.command({"id": "req-1", "session_id": "sess-1", "name": "status"})
+    assert harness.events("resume")[-1]["status"] == "scheduled"
+    assert harness.entry.session.resume is not None
+
+
 async def test_turning_the_switch_off_cancels_every_pending_resume(harness: Harness) -> None:
     await enable(harness)
     await harness.hit_limit(LimitStop(FIVE_HOURS, NOW + HOUR))

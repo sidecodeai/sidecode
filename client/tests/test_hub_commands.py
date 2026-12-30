@@ -8,12 +8,15 @@ from typing import Any
 import pytest
 
 from rc_client.agents import registry
+from rc_client.agents.registry import CommandsSpec
 from rc_client.errors import RcError
-from rc_client.models import AgentInfo, Choice, Command, Session
+from rc_client.models import AgentInfo, Choice, Command
 from rc_client.sessions.hub import SessionHub
 
 from .test_hub import FakeRunner, add_session, build_hub
 
+# What the device answers itself, whatever the agent (A82).
+DEVICE_S = ["status", "skills"]
 REQUEST = "5c1d7e2a-9b3f-4a8c-8d6e-0f1a2b3c4d5e"
 
 
@@ -47,17 +50,19 @@ def test_command_serialises_without_its_optional_fields() -> None:
         "argument": "instructions",
         "group": "Built-in",
     }
+    assert Command("review", "Review", aliases=["check"]).to_dict()["aliases"] == ["check"]
 
 
 async def test_commands_come_from_the_live_runner(tmp_path: Path) -> None:
     hub, _frames = commanding_hub(tmp_path)
     add_session(hub)
     result = await hub.commands({"session_id": "sess-1"})
-    assert result == {
-        "commands": [
-            {"name": "compact", "description": "Summarise the conversation", "group": "Built-in"}
-        ]
+    assert result["commands"][0] == {
+        "name": "compact",
+        "description": "Summarise the conversation",
+        "group": "Built-in",
     }
+    assert [command["name"] for command in result["commands"][1:]] == DEVICE_S
 
 
 async def test_commands_are_unsupported_without_the_capability(tmp_path: Path) -> None:
@@ -78,25 +83,29 @@ async def test_a_session_without_a_process_answers_from_the_plugin(
     entry = add_session(hub)
     entry.runner = None
 
-    async def offline(session: Session) -> list[Command]:
-        assert session.session_id == "sess-1"
+    async def offline(spec: CommandsSpec) -> list[Command]:
+        assert (spec.session.session_id, spec.path) == ("sess-1", "/bin/claude")
         return [Command("review", "Review the changes", argument="instructions")]
 
     monkeypatch.setattr(registry.plugin("claude"), "commands", offline, raising=False)
     result = await hub.commands({"session_id": "sess-1"})
-    assert result["commands"] == [
-        {"name": "review", "description": "Review the changes", "argument": "instructions"}
-    ]
+    assert result["commands"][0] == {
+        "name": "review",
+        "description": "Review the changes",
+        "argument": "instructions",
+    }
+    assert [command["name"] for command in result["commands"][1:]] == DEVICE_S
 
 
-async def test_a_session_without_a_process_or_a_plugin_list_offers_nothing(
+async def test_a_session_without_a_process_or_a_plugin_list_offers_the_devices_two(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     hub, _frames = commanding_hub(tmp_path)
     entry = add_session(hub)
     entry.runner = None
     monkeypatch.delattr(registry.plugin("claude"), "commands", raising=False)
-    assert await hub.commands({"session_id": "sess-1"}) == {"commands": []}
+    listed = (await hub.commands({"session_id": "sess-1"}))["commands"]
+    assert [command["name"] for command in listed] == DEVICE_S
 
 
 async def test_command_runs_under_the_request_id_and_is_idempotent(tmp_path: Path) -> None:

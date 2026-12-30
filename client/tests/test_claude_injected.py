@@ -397,9 +397,10 @@ def command_row(name: str) -> dict[str, Any]:
 
 
 def test_what_a_command_expands_to_starts_its_turn() -> None:
-    """A skill or a command of the person's is a turn, hidden behind its own row (A51)."""
+    """A skill or a command of the person's is a turn, and its row holds what they typed (A32)."""
     reader = tailer()
-    assert reader.translate(command_row("e2e-skill")) == []
+    typed = reader.translate(command_row("e2e-skill"))
+    assert [(emit.kind, emit.fields["text"]) for emit in typed] == [("user_message", "/e2e-skill")]
     assert reader.awaiting_reply is False
     expansion = {
         "type": "user",

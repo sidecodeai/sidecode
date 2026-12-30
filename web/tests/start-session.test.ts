@@ -96,6 +96,33 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('another session where one is (A82)', () => {
+  const { device_id: deviceId, agent, cwd: folder } = MADE;
+
+  it('is chosen on its computer, in its folder and with its agent, and nothing else is', () => {
+    const { pickDevice, setOptions, setWorktree, chooseLike } = useStart.getState();
+    pickDevice('dev-ci');
+    setOptions('pi', { model: 'pi-large' });
+    setWorktree(true);
+    chooseLike(MADE);
+    expect(useStart.getState().choices).toEqual({
+      deviceId,
+      agent,
+      folder,
+      options: {},
+      typed: false,
+      worktree: false,
+    });
+  });
+
+  it('leaves alone what a start that is out was given', () => {
+    useStart.getState().typeFolder('/srv/api');
+    useStart.getState().begin();
+    useStart.getState().chooseLike(MADE);
+    expect(useStart.getState().choices).toMatchObject({ deviceId: null, folder: '/srv/api' });
+  });
+});
+
 describe('a start the computer answers', () => {
   it('sends the words and the files into the new session, and leaves the page empty', async () => {
     gateway({

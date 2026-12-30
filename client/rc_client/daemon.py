@@ -51,6 +51,7 @@ from .sessions.attach import AttachServer
 from .sessions.busy import busy_sessions
 from .sessions.hub import SessionHub
 from .sessions.mirror import MirrorService
+from .sessions.own_commands import command_name, may_only_look
 from .terminal import TerminalManager
 from .update import log_tail, spawn_self_update
 
@@ -93,6 +94,7 @@ class Daemon:
         self.registry = Registry(config_module.database_path())
         self.agents: list[AgentInfo] = []
         self.hub = SessionHub(self.registry, self._publish, config.device_id, lambda: self.agents)
+        self.hub.claude_sources = config.claude.setting_sources
         self.codex = CodexDaemonService(self.hub, __version__, self._codex_mode_changed)
         self.hub.codex_daemon = self.codex
         self.grok = GrokLeaderService(self.hub)
@@ -468,13 +470,15 @@ class Daemon:
 
         The session is the person's from now on, so withdrawing what is not the device's leaves it
         alone (A59); and their message or command cancels a resume that falls due while it waits,
-        as it would have before there was anything to wait for (A35).
+        as it would have before there was anything to wait for (A35). A command that may only look
+        is left to the hub, which knows whether it does (A82).
         """
         session_id = frame.get("session_id")
         if not isinstance(session_id, str) or session_id not in self.hub.entries:
             return
         self.hub.note_app_request(session_id)
-        if kind in {"session.send", "session.command"}:
+        looks = kind == "session.command" and may_only_look(command_name(frame))
+        if kind in {"session.send", "session.command"} and not looks:
             await self.hub.resumes.cancelled_by_person(session_id)
 
     def _acting_agent(self, kind: str, frame: dict[str, Any]) -> str | None:
@@ -584,6 +588,7 @@ class Daemon:
             codex_rate_limits=self.codex.rate_limits if limits and ready else None,
             grok_billing=self.grok.billing if limits else None,
             proxy=self.config.proxy,
+            claude_sources=self.config.claude.setting_sources,
         )
 
     # ----------------------------------------------------------------- update

@@ -4,9 +4,10 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Menu, Popover, type MenuOption } from '../src/components/Popover';
+import { Menu, Popover, type MenuOption, type PopoverHandle } from '../src/components/Popover';
 import { resized, stubResizeObserver } from './resizes';
 
 const sheet = (...path: string[]): string =>
@@ -86,6 +87,58 @@ describe('the panel of a popover', () => {
       resized(screen.getByTestId('dock'));
       expect(gap()).toBe(6);
     });
+  });
+});
+
+describe('a panel that something else opens (A82)', () => {
+  const handle = createRef<PopoverHandle>();
+  const trigger = () => screen.getByRole('button', { name: 'Plan' });
+  const row = () => screen.getByRole('button', { name: /^row/ });
+  const opener = () => screen.getByRole('textbox');
+
+  beforeEach(() => {
+    render(
+      <>
+        <input />
+        <Popover ref={handle} label="Plan">
+          {(close, fromElsewhere) => (
+            <button type="button" onClick={close}>
+              {fromElsewhere ? 'row, takes the keys' : 'row'}
+            </button>
+          )}
+        </Popover>
+      </>,
+    );
+    act(() => handle.current?.openFrom(opener()));
+  });
+
+  it('is told so, and gives the focus back to what opened it', () => {
+    expect(row()).toHaveTextContent('row, takes the keys');
+    row().focus();
+    fireEvent.click(row());
+    expect(document.querySelector('.popover-panel')).toBeNull();
+    expect(opener()).toHaveFocus();
+  });
+
+  it('gives it back there on Escape too', () => {
+    row().focus();
+    fireEvent.keyDown(row(), { key: 'Escape' });
+    expect(opener()).toHaveFocus();
+  });
+
+  it('is the trigger’s again when that is pressed', () => {
+    fireEvent.click(trigger());
+    expect(document.querySelector('.popover-panel')).toBeNull();
+    fireEvent.click(trigger());
+    expect(row()).toHaveTextContent(/^row$/);
+    row().focus();
+    fireEvent.click(row());
+    expect(trigger()).toHaveFocus();
+  });
+
+  it('chooses nothing for an Enter that is still held from before', () => {
+    expect(fireEvent.keyDown(row(), { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(row(), { key: 'Enter' })).toBe(true);
   });
 });
 

@@ -6,12 +6,12 @@ import asyncio
 
 from ...channel import shim
 from ...channel.versions import runs_tool_batch_hooks
-from ...models import AgentInfo, Choice, Command, Session
+from ...models import AgentInfo, Choice, Command
 from ..base import SessionRunner
-from ..registry import CloseSpec, DetectContext, RenameSpec, RunnerSpec
-from . import account, ending, model_names, renaming, runtime
+from ..registry import CloseSpec, CommandsSpec, DetectContext, RenameSpec, RunnerSpec
+from . import account, command_lists, ending, model_names, personal, renaming, runtime
 from .adapter import ClaudeRunner
-from .commands import COMMANDS
+from .commands import offered
 
 AGENT = "claude"
 
@@ -44,8 +44,8 @@ CAPABILITIES = [
     "effort",
     "history",
     "worktree",
-    # A40: `/compact` runs on a remote session as a prompt and on a shared one
-    # by being typed into the terminal.
+    # A command is the text of a turn on a session the device runs, and typed into the
+    # terminal of a shared one (A40, A80).
     "commands",
     # A55: the SDK's `rename_session` request, `/rename` typed into a terminal, or
     # the transcript's own rows.
@@ -73,7 +73,8 @@ async def detect(context: DetectContext) -> AgentInfo:
     models = list(MODELS)
     if path:
         accounts, models = await asyncio.gather(
-            account.detect(context.limits, proxy=context.proxy), model_names.named(path, MODELS)
+            account.detect(context.limits, proxy=context.proxy),
+            model_names.named(path, MODELS, context.claude_sources),
         )
     # Typing into the terminal is the shim's doing, so what it can do depends
     # on the shim being installed and first on PATH. Stopping a turn is the
@@ -106,13 +107,19 @@ async def detect(context: DetectContext) -> AgentInfo:
     )
 
 
-async def commands(session: Session) -> list[Command]:
-    """What a Claude session offers with no process running (A27, A40).
+async def commands(spec: CommandsSpec) -> list[Command]:
+    """What a Claude session offers with no process of the device's to ask (A80).
 
-    The list does not depend on the session, and typing `/compact` into an
-    attached terminal needs no process of the device's either.
+    A `claude` in a terminal reads the person's own settings, so it has their plugins, which the
+    sessions the device starts do without; their skills and commands both have.
     """
-    return list(COMMANDS)
+    in_terminal = spec.session.control in ("shared", "terminal")
+    sources = command_lists.TERMINAL_SOURCES if in_terminal else spec.claude_sources
+    cwd = spec.session.cwd
+    if not spec.path:
+        return offered([], in_terminal)
+    plugin = await personal.plugin_for(sources)
+    return offered(await command_lists.reported(spec.path, cwd, sources, plugin), in_terminal)
 
 
 async def rename(spec: RenameSpec) -> str:
@@ -136,6 +143,7 @@ async def build_runner(spec: RunnerSpec) -> SessionRunner:
         effort=session.effort,
         resume=spec.resume,
         session_id=session.session_id,
+        setting_sources=list(spec.claude_sources),
         on_turn_end=spec.on_turn_end,
         on_session_id=spec.on_session_id,
     )

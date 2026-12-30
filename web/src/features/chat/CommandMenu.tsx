@@ -1,36 +1,39 @@
 import { useEffect, type ReactNode } from 'react';
 import { cx } from '../../lib/cx';
 import { strings } from '../../strings';
-import type { Command } from '../../protocol/types';
-import { commandSections } from './commands';
+import { commandSections, type CommandRow } from './commands';
 import './commandMenu.css';
 
 interface Props {
-  /** The rows, already filtered by what has been typed, in the device's order. */
-  rows: Command[];
+  /** The rows, already filtered by what has been typed, in their order. */
+  rows: readonly CommandRow[];
+  /** What the agent is called, over its commands where it does not say where they are from. */
+  agent: string;
   /** Index into `rows` of the row the keyboard is on. */
   highlight: number;
   /** Id of the list, for the field's `aria-controls`. */
   listId: string;
   /** Id of one row, shared with the field's `aria-activedescendant`. */
   optionId: (index: number) => string;
-  /** A27: a command waits for the turn, so the rows dim and the footer says so. */
+  /** A27: the rows that wait for the turn dim, and the footer says so. */
   running: boolean;
   onHighlight: (index: number) => void;
-  onTake: (command: Command) => void;
+  onTake: (row: CommandRow) => void;
 }
 
 /**
  * A27 — the terminal's `/` menu, above the composer. One row per command:
  * `/name` in the monospace face, the description after it, and the argument
- * placeholder at the trailing edge when the command takes one. Group headers
- * appear only when the agent distinguishes more than one group.
+ * placeholder at the trailing edge when the command takes one. The app's own
+ * come first and under the product's name (A82); the agent's have headers when
+ * there is more than one group to tell apart.
  *
  * The panel never takes focus: the field keeps it, so typing goes on filtering
  * the list, and the keyboard reaches the rows through `aria-activedescendant`.
  */
 export function CommandMenu({
   rows,
+  agent,
   highlight,
   listId,
   optionId,
@@ -45,9 +48,9 @@ export function CommandMenu({
     if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
   }, [highlight, optionId]);
 
-  const sections = commandSections(rows);
+  const waits = (command: CommandRow): boolean => running && command.waitsForTurn;
 
-  const row = (command: Command): ReactNode => {
+  const row = (command: CommandRow): ReactNode => {
     const index = rows.indexOf(command);
     return (
       <li
@@ -56,7 +59,7 @@ export function CommandMenu({
         role="option"
         aria-selected={index === highlight}
         aria-label={strings.commands.rowLabel(command.name, command.description)}
-        className={cx('command-row', index === highlight && 'active', running && 'dim')}
+        className={cx('command-row', index === highlight && 'active', waits(command) && 'dim')}
         // The field must not lose focus to the click that takes a row.
         onMouseDown={(e) => e.preventDefault()}
         onMouseEnter={() => onHighlight(index)}
@@ -72,22 +75,22 @@ export function CommandMenu({
   return (
     <div className="command-menu popover-panel">
       <ul className="command-list" role="listbox" id={listId} aria-label={strings.commands.menu}>
-        {sections.map((section) =>
-          section.group === null ? (
-            section.items.map(row)
+        {commandSections(rows, agent).map(({ heading, items }) =>
+          heading === null ? (
+            items.map(row)
           ) : (
-            <li key={section.group} role="group" aria-label={section.group} className="command-group">
+            <li key={heading} role="group" aria-label={heading} className="command-group">
               <span className="command-group-name" aria-hidden>
-                {section.group}
+                {heading}
               </span>
               <ul className="command-group-rows" role="none">
-                {section.items.map(row)}
+                {items.map(row)}
               </ul>
             </li>
           ),
         )}
       </ul>
-      {running ? <p className="command-foot">{strings.commands.whileRunning}</p> : null}
+      {rows.some(waits) ? <p className="command-foot">{strings.commands.whileRunning}</p> : null}
     </div>
   );
 }
@@ -97,7 +100,7 @@ export function CommandMenu({
  * and where its argument goes. It stands where the panel stood, so the field
  * does not jump when the panel closes on the space that follows the name.
  */
-export function CommandHint({ command }: { command: Command }) {
+export function CommandHint({ command }: { command: CommandRow }) {
   return (
     <div className="command-hint popover-panel" role="note">
       <span className="mono command-name">/{command.name}</span>

@@ -6,26 +6,37 @@ import asyncio
 import contextlib
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
 from .. import attachments, exits, procscan
 from ..agents.base import AttachmentSteering, SessionRunner
+from ..agents.claude import commands as slash
 from ..agents.claude import live, transcripts
 from ..agents.claude.background import QuietBridges
 from ..agents.claude.holders import Holder, HolderScan, hang_up, wake
 from ..agents.codex.daemon.service import CodexDaemonService
 from ..agents.codex.daemon.session import CodexDaemonSession
 from ..agents.codex.models import catalog_cache
+from ..agents.command_report import report
 from ..agents.grok.adapter import GrokRunner
 from ..agents.grok.service import GrokLeaderService
 from ..agents.pi.adapter import PiRunner
 from ..agents.pi.service import PiExtensionService
-from ..agents.registry import RunnerSpec, offline_commands, runner_for, terminal_conflict
+from ..agents.registry import (
+    CommandsSpec,
+    RunnerSpec,
+    offline_commands,
+    offline_skills,
+    runner_for,
+    terminal_conflict,
+)
 from ..attachments import check as check_files
 from ..attachments import upload_ids
+from ..config import DEFAULT_CLAUDE_SETTING_SOURCES
 from ..errors import RcError, TerminalNotReady
 from ..events import brief_event
 from ..git import create_worktree, remove_worktree, session_git, slugify
@@ -34,6 +45,7 @@ from ..models import (
     UNSET,
     AgentInfo,
     Choice,
+    Command,
     Control,
     Session,
     SpeedSetting,
@@ -41,7 +53,7 @@ from ..models import (
     title_from_text,
 )
 from ..registry import Registry
-from . import offsets, rename, titles
+from . import offsets, own_commands, rename, titles
 from .attach import Attachment, HookQuestion, SessionStart, TurnHook
 from .bindings import Binding, TerminalBindings
 from .channel import SessionChannel
@@ -170,6 +182,8 @@ class SessionHub:
         # Set by the daemon so Grok sessions can run on the machine's shared
         # leader when the person's configuration asks for it (A28).
         self.grok_leader: GrokLeaderService | None = None
+        # `[claude] setting_sources`, which a Claude session of the device's reads; from the daemon.
+        self.claude_sources: Sequence[str] = DEFAULT_CLAUDE_SETTING_SOURCES
         # The session each terminal CLI's hook last put it in, by its own pid. It outlives the
         # daemon, so a restart does not send an attachment back to the session its CLI started in.
         self.bindings = TerminalBindings(registry)
@@ -648,6 +662,7 @@ class SessionHub:
                 on_session_id=on_session_id,
                 codex_daemon=self.codex_daemon,
                 grok_leader=self.grok_leader,
+                claude_sources=self.claude_sources,
             ),
         )
         if isinstance(runner, PiRunner) and self.pi_extensions is not None:
@@ -711,6 +726,20 @@ class SessionHub:
         together, not one after another.
         """
         arrived = asyncio.get_running_loop().time()
+
+        async def in_turn() -> dict[str, Any]:
+            async with entry.gate:
+                return await run(arrived)
+
+        return await self._once(entry, request_id, in_turn)
+
+    async def _once(
+        self,
+        entry: SessionEntry,
+        request_id: str,
+        run: Callable[[], Awaitable[dict[str, Any]]],
+    ) -> dict[str, Any]:
+        """Serve one request, or give a repeat of it that comes meanwhile the same outcome."""
         entry.active_at = time.monotonic()
         key = (entry.session.session_id, request_id)
         flying = self._flying.get(key) if request_id else None
@@ -720,8 +749,7 @@ class SessionHub:
         if request_id:
             self._flying[key] = outcome
         try:
-            async with entry.gate:
-                result = await run(arrived)
+            result = await run()
         except asyncio.CancelledError:
             outcome.cancel()
             raise
@@ -1283,17 +1311,32 @@ class SessionHub:
 
     async def commands(self, params: dict[str, Any]) -> dict[str, Any]:
         """What the session offers now (A27): the live process's list, or what is
-        known without starting one."""
+        known without starting one, and the device's own two (A82)."""
         entry = self.entry(str(params.get("session_id") or ""))
         self._check_commands_capability(entry)
-        if entry.runner is not None:
-            listed = await entry.runner.commands()
-        else:
-            listed = await offline_commands(entry.session.agent, entry.session)
+        listed = own_commands.offered(await self._agents_commands(entry))
         return {"commands": [command.to_dict() for command in listed]}
 
+    async def _agents_commands(self, entry: SessionEntry) -> list[Command]:
+        if entry.runner is not None:
+            return await entry.runner.commands()
+        return await offline_commands(entry.session.agent, self._commands_spec(entry))
+
+    def _commands_spec(self, entry: SessionEntry) -> CommandsSpec:
+        return CommandsSpec(
+            entry.session,
+            path=self.agent_info(entry.session.agent).path,
+            claude_sources=self.claude_sources,
+            codex_daemon=self.codex_daemon,
+        )
+
     async def command(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Run one slash command (A27). Same gates as `send`, plus "idle only"."""
+        """Run one slash command (A27). Same gates as `send`, plus "idle only".
+
+        One that needs no turn has neither: it runs beside a turn and a terminal, and
+        whatever else the session is being asked. It only looks, so it leaves a scheduled
+        resume standing, which every other command cancels (A82).
+        """
         session_id = str(params.get("session_id") or "")
         request_id = str(params.get("id") or "")
         entry = self.entry(session_id)
@@ -1301,27 +1344,67 @@ class SessionHub:
         if cached is not None:
             return cached
         self._check_commands_capability(entry)
-        await self.resumes.cancelled_by_person(session_id)
-        return await self._in_order(
-            entry, request_id, lambda arrived: self._command(entry, params, arrived)
-        )
-
-    async def _command(
-        self, entry: SessionEntry, params: dict[str, Any], arrived: float
-    ) -> dict[str, Any]:
-        session_id = str(params.get("session_id") or "")
-        request_id = str(params.get("id") or "")
-        name = str(params.get("name") or "").strip().lstrip("/")
+        name = own_commands.command_name(params)
         if not name:
             raise RcError("bad_request", "name is required")
         argument = str(params.get("argument") or "").strip() or None
+        listed = await self._agents_commands(entry)
+        found = next((c for c in own_commands.offered(listed) if c.name == name), None)
+        if found is not None and found.anytime:
+            if argument:
+                raise RcError("bad_request", f"/{name} takes no argument")
+            return await self._once(
+                entry, request_id, lambda: self._report(entry, name, request_id, listed)
+            )
+        await self.resumes.cancelled_by_person(session_id)
+        return await self._in_order(
+            entry,
+            request_id,
+            lambda arrived: self._command(entry, name, argument, request_id, arrived),
+        )
+
+    async def _report(
+        self, entry: SessionEntry, name: str, request_id: str, listed: list[Command]
+    ) -> dict[str, Any]:
+        """Answer a command that needs no turn (A82): the agent's own of that name, or the
+        device's."""
+        block_id = request_id or str(uuid.uuid4())
+        if any(command.name == name for command in listed) and entry.runner is not None:
+            await entry.runner.command(name, None, block_id)
+        else:
+            await report(entry.channel, name, block_id, partial(self._own, entry, name, listed))
+        result: dict[str, Any] = {}
+        if request_id:
+            self.registry.remember_request(entry.session.session_id, request_id, result)
+        return result
+
+    async def _own(
+        self, entry: SessionEntry, name: str, listed: list[Command]
+    ) -> tuple[str, str | None]:
+        agent = entry.session.agent
+        if name == "status":
+            attached = entry.shared.attachment.claude_version if entry.shared is not None else None
+            return own_commands.status_text(entry.session, self.agent_info(agent), attached), None
+        told = None
+        if entry.runner is None:
+            told = await offline_skills(agent, self._commands_spec(entry))
+        return told or own_commands.skills_text(listed), None
+
+    async def _command(
+        self,
+        entry: SessionEntry,
+        name: str,
+        argument: str | None,
+        request_id: str,
+        arrived: float,
+    ) -> dict[str, Any]:
+        session_id = entry.session.session_id
         await self._await_terminal(entry, arrived)
         if entry.shared is not None:
             # A40: a Claude channel carries no commands, so the device types
             # this one into the terminal instead, under the same lock.
-            if argument:
-                raise RcError("bad_request", f"/{name} takes no argument")
-            await self.shared.run_command(entry, name, request_id or str(uuid.uuid4()))
+            line = slash.line(await self._agents_commands(entry), name, argument)
+            await self.shared.run_command(entry, line, request_id or str(uuid.uuid4()))
             typed: dict[str, Any] = {}
             if request_id:
                 self.registry.remember_request(session_id, request_id, typed)

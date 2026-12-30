@@ -38,11 +38,7 @@ import type {
 import { resumeRowText } from '../src/features/chat/resume';
 import { en } from '../src/strings';
 import { toolCategory } from '../src/features/chat/blocks/toolCategory';
-import {
-  commandSections,
-  filterCommands,
-  matchCommand,
-} from '../src/features/chat/commands';
+import { commandRows, commandSections, destinationOf } from '../src/features/chat/commands';
 import { CONTEXT_LIMIT, CONTEXT_TEXT_LIMIT } from '../src/features/voice/polish';
 import { base64Size } from '../src/lib/base64';
 import { canRename, checkName, codePointCount } from '../src/features/sessions/rename';
@@ -487,8 +483,9 @@ describe.runIf(fixturesAvailable())('protocol fixtures', () => {
       expect(command.group === undefined || command.group.length > 0).toBe(true);
     }
     // The worked list carries more than one group, which is what sections it.
-    expect(commandSections(reply.result.commands).length).toBeGreaterThan(1);
-    expect(filterCommands(reply.result.commands, 'comp').map((c) => c.name)).toEqual(['compact']);
+    const offer = { can: [], commands: reply.result.commands };
+    expect(commandSections(commandRows('/', offer), 'pi').length).toBeGreaterThan(1);
+    expect(commandRows('/comp', offer).map((c) => c.name)).toEqual(['compact']);
 
     const run = readFixture<{ type: string; session_id: string; name: string; argument?: string }>(
       'app/session.command.json',
@@ -497,7 +494,8 @@ describe.runIf(fixturesAvailable())('protocol fixtures', () => {
     expect(run.name).toMatch(COMMAND_NAME);
     // The name goes back exactly as it was listed.
     expect(reply.result.commands.some((command) => command.name === run.name)).toBe(true);
-    expect(matchCommand(reply.result.commands, `/${run.name} ${run.argument ?? ''}`)).toMatchObject({
+    expect(destinationOf(`/${run.name} ${run.argument ?? ''}`, offer)).toMatchObject({
+      goes: 'device',
       command: { name: run.name },
       ...(run.argument ? { argument: run.argument } : {}),
     });

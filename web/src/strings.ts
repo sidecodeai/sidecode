@@ -634,6 +634,9 @@ export const en = {
     /** A83: a reply suggested in the empty field, as a screen reader says it, and the button that puts it there. */
     suggested: (text: string) => `Suggested reply: ${text}`,
     useSuggestion: 'Use suggestion',
+    /** A82: over the commands that are the app's own, in the list a slash opens. */
+    appCommands: 'SideCode',
+    onlyInTerminal: (name: string) => `/${name} works only in the terminal.`,
   },
 
   /** The approval card. */
@@ -774,6 +777,18 @@ export const en = {
     /** The one footer line while a turn is running, and the refusal inline. */
     whileRunning: 'Available when the turn finishes',
     failed: 'Could not run the command.',
+  },
+
+  /** A82: the commands that are the app's own, by their names (`features/chat/appCommands.ts`). */
+  appCommands: {
+    resume: { argument: 'words', description: 'Open a past session' },
+    new: { description: 'Start a new session in this folder' },
+    clear: { description: 'Start over in a new session' },
+    model: { description: 'Choose the model' },
+    effort: { description: 'Choose the reasoning effort' },
+    fast: { description: 'Choose the speed' },
+    permissions: { description: 'Choose the permission mode' },
+    rename: { argument: 'name', description: 'Rename this session' },
   },
 
   voice: {

@@ -1,0 +1,14 @@
+{
+  "seq": 46,
+  "ts": 1788944500046,
+  "kind": "tool_call",
+  "block_id": "0b7f3d52-8e14-4c9a-b6d1-5a2e9c70f384",
+  "tool": "/status",
+  "tool_kind": "other",
+  "title": "/status",
+  "status": "succeeded",
+  "output": "Model: Opus 5.6\nEffort: high\nPermission mode: Accept edits\nDirectory: /Users/me/dev/gateway\nBranch: main\nContext: 18,100 of 400,000 tokens (5%)\nAgent: Claude Code 2.1.358\nPlan: Max\nSession: ad2c9abb-4a1e-470a-835c-228778fc17f0",
+  "started_at": 1788944500026,
+  "ended_at": 1788944500046,
+  "duration_ms": 20
+}

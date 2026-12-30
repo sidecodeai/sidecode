@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from ...events import truncate_text
+from .home import config_dir
 
 PLAN_TOOL = "ExitPlanMode"
 APPROVAL_KIND = "plan"
@@ -109,9 +110,8 @@ def plan_text(tool_input: dict[str, Any]) -> str | None:
 
 
 def plans_dir() -> Path:
-    """Where Claude Code keeps its plan files, following `CLAUDE_CONFIG_DIR`."""
-    configured = os.environ.get("CLAUDE_CONFIG_DIR")
-    return (Path(configured) if configured else Path.home() / ".claude") / "plans"
+    """Where Claude Code keeps its plan files."""
+    return config_dir() / "plans"
 
 
 def plan_from_file(tool_input: dict[str, Any]) -> str | None:

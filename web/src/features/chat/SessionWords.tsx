@@ -1,10 +1,12 @@
+import type { Ref } from 'react';
 import type { AgentInfo, QueuedMessage, Session } from '../../protocol/types';
 import { canSetOption } from './composerState';
-import { OptionPickers } from './OptionPickers';
+import { OptionPickers, type PickersHandle } from './OptionPickers';
 import type { SessionOptions } from './sessionOptions';
 import { UpNext } from './UpNext';
 
 interface Props {
+  pickersRef: Ref<PickersHandle>;
   session: Session;
   agent: AgentInfo | null;
   queue: QueuedMessage[];
@@ -22,6 +24,7 @@ interface Props {
  * language, so there is no dictation language to offer among them.
  */
 export function SessionWords({
+  pickersRef,
   session,
   agent,
   queue,
@@ -39,6 +42,7 @@ export function SessionWords({
         onEdit={onEditQueued}
       />
       <OptionPickers
+        ref={pickersRef}
         agentId={session.agent}
         agent={agent}
         value={{

@@ -34,7 +34,11 @@ _INTERRUPTIONS = frozenset(
     }
 )
 
-_COMMAND_TAG = "<command-name>"
+# What a command's record opens with: its name, or for one the model answers, a
+# skill's or a custom command's, the message the CLI shows for it.
+_COMMAND_TAGS = ("<command-name>", "<command-message>")
+# The `system` row of a command whose answer is for the person alone.
+LOCAL_COMMAND = "local_command"
 _NAME = re.compile(r"<command-name>(.*?)</command-name>", re.DOTALL)
 _ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.DOTALL)
 
@@ -87,6 +91,19 @@ def is_command_output(text: str) -> bool:
     return body.startswith(_OUTPUT) and not body.startswith(_CAVEAT)
 
 
+def local_command(row: Mapping[str, Any]) -> str | None:
+    """What a `system` row records of a command only the person hears of, or `None`.
+
+    Claude Code files a command and its answer as two `user` rows when the model
+    is to know of them, and as two of these when it is not: `/context`,
+    `/rename`, a `/model` that kept what was set. Their text is the same.
+    """
+    if row.get("type") != "system" or row.get("subtype") != LOCAL_COMMAND or row.get("isMeta"):
+        return None
+    content = row.get("content")
+    return content if isinstance(content, str) else None
+
+
 def typed_command(text: str) -> str | None:
     """The slash command the person typed, as they typed it, or `None`.
 
@@ -96,7 +113,7 @@ def typed_command(text: str) -> str | None:
     the command took no argument.
     """
     body = text.lstrip()
-    if not body.startswith(_COMMAND_TAG):
+    if not body.startswith(_COMMAND_TAGS):
         return None
     match = _NAME.search(body)
     name = match.group(1).strip() if match else ""

@@ -123,6 +123,36 @@ for letter: a test that has only the text of its own can fill in the parts and c
 | `steps[].used?` | Bool | The key was the history's. Missing: it goes on to the caret. |
 | `steps[].field` | String | What the field holds then. |
 
+## `app-commands.json`
+
+`web/src/features/chat/appCommands.ts`: the slash commands the app has itself, beside the device's
+(`docs/DESIGN.md` § "The composer").
+
+`commands`: the app's own, in the order they are listed.
+
+| Field | Type | |
+| --- | --- | --- |
+| `name` | String | What is typed behind the slash. |
+| `does` | String | The control it opens: `resume`, `new`, `model`, `effort`, `speed`, `permissions` or `rename`. |
+| `argument?` | Words | The placeholder for what may stand behind it. Missing: words behind it change nothing. |
+| `description` | Words | What the row says. |
+
+`terminalOnly` is a list of String: names that mean something only in a terminal.
+
+`lists` says which rows a draft offers, `sends` where it goes when it is sent.
+
+| Field | Type | |
+| --- | --- | --- |
+| `can` | list of String | What this conversation has a control for, by the names of `does`. |
+| `device` | list of String | The names of the device's commands, in its order. |
+| `aliases?` | object | Other names of those, by the name. |
+| `draft` | String | What the field holds. |
+| `rows` | list of String | `lists`: the names that are offered, in their order. |
+| `goes` | String | `sends`: `app` (a control opens, nothing is sent), `device` (`session.command`), `terminal` (nothing is sent, and the app says that it works only in the terminal) or `message` (`session.send`). |
+| `does?` | String | With `app`: which control. |
+| `runs?` | String | With `device`: the `name` that is sent. |
+| `argument?` | String | With `app` and `device`: the words behind it, trimmed. |
+
 ## `words.json`
 
 `web/src/strings.ts` and `web/src/strings.zh-Hans.ts`: every key of the groups `list`, `quota`, `steps`,

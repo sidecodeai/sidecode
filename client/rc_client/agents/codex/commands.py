@@ -16,11 +16,13 @@ terminal the apps cannot see.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any, Protocol
 
 from ...errors import RcError
-from ...models import Command, now_ms
+from ...models import Command
 from ...sessions.channel import SessionChannel
+from ..command_report import echo, report
 from . import reports
 from .init_prompt import INIT_PROMPT
 from .reports import ThreadFacts
@@ -28,17 +30,18 @@ from .reports import ThreadFacts
 # Codex's own words from the TUI's `/` popup, trimmed only where the terminal
 # promises something an app does not get: `/usage` cannot spend a limit reset
 # from here, `/hooks` and `/skills` are read-only, and `/mcp verbose` is a
-# terminal flag. One source, so no entry carries a group.
+# terminal flag. One source, so no entry carries a group. A report asks the app-server
+# and starts no turn, so it can be had at any time (A82).
 COMMANDS: tuple[Command, ...] = (
     Command("compact", "summarize the current conversation now"),
     Command("review", "review my current changes and find issues", argument="instructions"),
     Command("init", "create an AGENTS.md file with instructions for Codex"),
-    Command("diff", "show git diff (including untracked files)"),
-    Command("status", "show current session configuration and token usage"),
-    Command("usage", "view account usage"),
-    Command("skills", "list the skills Codex can use here"),
-    Command("hooks", "view lifecycle hooks"),
-    Command("mcp", "list configured MCP tools"),
+    Command("diff", "show git diff (including untracked files)", anytime=True),
+    Command("status", "show current session configuration and token usage", anytime=True),
+    Command("usage", "view account usage", anytime=True),
+    Command("skills", "list the skills Codex can use here", anytime=True),
+    Command("hooks", "view lifecycle hooks", anytime=True),
+    Command("mcp", "list configured MCP tools", anytime=True),
 )
 
 # Longer than a turn's own requests: `skills/list` walks every skill directory.
@@ -71,8 +74,20 @@ class CommandHost(Protocol):
 
 
 def listing() -> list[Command]:
-    """The table, which every Codex session offers whatever it is attached to."""
+    """The table, which every Codex session with a process offers whatever it is attached to."""
     return list(COMMANDS)
+
+
+def offline() -> list[Command]:
+    """The table of a session with none, which has to be opened for any of them (A82).
+
+    `/status` and `/skills` are not among them: the device answers those itself meanwhile.
+    """
+    return [
+        replace(command, anytime=False)
+        for command in COMMANDS
+        if command.name not in ("status", "skills")
+    ]
 
 
 def typed(name: str, argument: str | None) -> str:
@@ -91,60 +106,18 @@ async def run(host: CommandHost, name: str, argument: str | None, block_id: str)
     await handler(host, thread_id, argument, block_id)
 
 
-# --------------------------------------------------------------- publication
-
-
-async def _echo(host: CommandHost, text: str, block_id: str) -> None:
-    """The `user_message` for the command, under the app's own request id (A12)."""
-    fields: dict[str, Any] = {"block_id": block_id, "text": text, "source": "remote"}
-    if host.channel.session.control == "shared":
-        fields["delivery"] = "delivered"
-    await host.channel.emit("user_message", **fields)
-
-
-async def _report(
-    host: CommandHost,
-    name: str,
-    block_id: str,
-    produce: Callable[[], Awaitable[tuple[str, str | None]]],
-) -> None:
-    """Run an information command as the one block a terminal would have printed."""
-    await _echo(host, f"/{name}", block_id)
-    started = now_ms()
-    base: dict[str, Any] = {
-        "block_id": f"command:{block_id}",
-        "tool": f"/{name}",
-        "tool_kind": "other",
-        "title": f"/{name}",
-        "started_at": started,
-    }
-    await host.channel.emit("tool_call", status="running", **base)
-    text, summary = await produce()
-    ended = now_ms()
-    fields = dict(
-        base,
-        status="succeeded",
-        output=text,
-        ended_at=ended,
-        duration_ms=max(0, ended - started),
-    )
-    if summary:
-        fields["summary"] = summary
-    await host.channel.emit("tool_call", **fields)
-
-
 # ------------------------------------------------------------------ handlers
 
 
 async def _compact(host: CommandHost, thread_id: str, argument: str | None, block: str) -> None:
     """Codex compacts inside a turn of its own, which reports itself."""
-    await _echo(host, "/compact", block)
+    await echo(host.channel, "/compact", block)
     await host.call("thread/compact/start", {"threadId": thread_id})
 
 
 async def _review(host: CommandHost, thread_id: str, argument: str | None, block: str) -> None:
     """No argument reviews the working tree; an argument is the brief for it."""
-    await _echo(host, typed("review", argument), block)
+    await echo(host.channel, typed("review", argument), block)
     target = (
         {"type": "custom", "instructions": argument} if argument else {"type": "uncommittedChanges"}
     )
@@ -170,7 +143,7 @@ async def _status(host: CommandHost, thread_id: str, argument: str | None, block
                 facts.sandbox = {"type": _camel(str(config["sandbox_mode"]))}
         return reports.status_text(facts, name), facts.model
 
-    await _report(host, "status", block, produce)
+    await report(host.channel, "status", block, produce)
 
 
 async def _usage(host: CommandHost, thread_id: str, argument: str | None, block: str) -> None:
@@ -180,7 +153,7 @@ async def _usage(host: CommandHost, thread_id: str, argument: str | None, block:
         text = reports.usage_text(usage, limits)
         return text, text.splitlines()[0] if text else None
 
-    await _report(host, "usage", block, produce)
+    await report(host.channel, "usage", block, produce)
 
 
 async def _skills(host: CommandHost, thread_id: str, argument: str | None, block: str) -> None:
@@ -189,7 +162,7 @@ async def _skills(host: CommandHost, thread_id: str, argument: str | None, block
         text = reports.skills_text(result.get("data"))
         return text, text.splitlines()[0]
 
-    await _report(host, "skills", block, produce)
+    await report(host.channel, "skills", block, produce)
 
 
 async def _hooks(host: CommandHost, thread_id: str, argument: str | None, block: str) -> None:
@@ -198,7 +171,7 @@ async def _hooks(host: CommandHost, thread_id: str, argument: str | None, block:
         text = reports.hooks_text(result.get("data"))
         return text, text.splitlines()[0]
 
-    await _report(host, "hooks", block, produce)
+    await report(host.channel, "hooks", block, produce)
 
 
 async def _mcp(host: CommandHost, thread_id: str, argument: str | None, block: str) -> None:
@@ -209,7 +182,7 @@ async def _mcp(host: CommandHost, thread_id: str, argument: str | None, block: s
         text = reports.mcp_text(result.get("data"))
         return text, text.splitlines()[0]
 
-    await _report(host, "mcp", block, produce)
+    await report(host.channel, "mcp", block, produce)
 
 
 async def _diff(host: CommandHost, thread_id: str, argument: str | None, block: str) -> None:
@@ -224,7 +197,7 @@ async def _diff(host: CommandHost, thread_id: str, argument: str | None, block: 
         untracked = [line for line in listed.splitlines() if line.strip()]
         return reports.diff_text(stat, patch, untracked), reports.diff_summary(stat, untracked)
 
-    await _report(host, "diff", block, produce)
+    await report(host.channel, "diff", block, produce)
 
 
 # -------------------------------------------------------------------- shared

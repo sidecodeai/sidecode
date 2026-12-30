@@ -63,6 +63,8 @@ export type Capability =
  */
 export interface Command {
   name: string;
+  /** A80: other names of the same command. It is found by them as well, and `name` is what is sent. */
+  aliases?: string[];
   description: string;
   /**
    * Placeholder for whatever may follow the name — `instructions`, `path`.
@@ -71,11 +73,13 @@ export interface Command {
    */
   argument?: string;
   /**
-   * Where the command comes from: `Built-in`, `Skills`, `Prompts`,
-   * `Extensions`. The list is sectioned by it only when more than one is
-   * present, because a single header says nothing.
+   * Where the command comes from: `Built-in`, `Skills`, `Personal`, `Prompts`,
+   * `Extensions`, `Plugins`, `Workflows`. The list is sectioned by it only when
+   * more than one is present, because a single header says nothing.
    */
   group?: string;
+  /** A82: the device answers it itself, so it can be run while a turn runs. */
+  anytime?: boolean;
 }
 
 /**

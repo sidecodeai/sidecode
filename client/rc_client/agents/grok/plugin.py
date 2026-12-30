@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from ...errors import RcError
-from ...models import AgentInfo, Choice, Command, Session
+from ...models import AgentInfo, Choice, Command
 from ..base import SessionRunner
-from ..registry import CloseSpec, DetectContext, RenameSpec, RunnerSpec
+from ..registry import CloseSpec, CommandsSpec, DetectContext, RenameSpec, RunnerSpec
 from . import account, ending, leader, naming, runtime
 from . import catalog as catalogue
 from .adapter import GrokRunner
@@ -75,7 +75,7 @@ async def detect(context: DetectContext) -> AgentInfo:
     )
 
 
-async def commands(session: Session) -> list[Command]:
+async def commands(spec: CommandsSpec) -> list[Command]:
     """What a session with no live process offers (A27).
 
     Grok only advertises to a session it has open, so the answer is the list it

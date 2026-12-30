@@ -259,6 +259,7 @@ PATH_SCHEMAS = {
     "app/reply.session.file.image.json": ("app_frames.json", "ReplySessionFile"),
     "app/reply.session.file.other.json": ("app_frames.json", "ReplySessionFile"),
     "app/reply.session.commands.json": ("app_frames.json", "ReplySessionCommands"),
+    "app/reply.session.commands.claude.json": ("app_frames.json", "ReplySessionCommands"),
     "app/reply.session.takeover.json": ("app_frames.json", "ReplySessionTakeover"),
     "app/reply.session.archive.json": ("app_frames.json", "ReplySessionArchive"),
     "app/reply.session.resume_set.json": ("app_frames.json", "ReplySessionResumeSet"),

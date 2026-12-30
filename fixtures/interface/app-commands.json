@@ -1,0 +1,347 @@
+{
+  "about": "What a draft that begins with a slash offers and does, where the app has commands of its own beside the device's.",
+  "commands": [
+    {
+      "name": "resume",
+      "does": "resume",
+      "argument": { "en": "words", "zh-Hans": "关键词" },
+      "description": { "en": "Open a past session", "zh-Hans": "打开过去的会话" }
+    },
+    { "name": "new", "does": "new", "description": { "en": "Start a new session in this folder", "zh-Hans": "在此文件夹新建会话" } },
+    { "name": "clear", "does": "new", "description": { "en": "Start over in a new session", "zh-Hans": "新建会话，从头开始" } },
+    { "name": "model", "does": "model", "description": { "en": "Choose the model", "zh-Hans": "选择模型" } },
+    { "name": "effort", "does": "effort", "description": { "en": "Choose the reasoning effort", "zh-Hans": "选择思考强度" } },
+    { "name": "fast", "does": "speed", "description": { "en": "Choose the speed", "zh-Hans": "选择速度" } },
+    { "name": "permissions", "does": "permissions", "description": { "en": "Choose the permission mode", "zh-Hans": "选择权限模式" } },
+    { "name": "rename", "does": "rename", "argument": { "en": "name", "zh-Hans": "名称" }, "description": { "en": "Rename this session", "zh-Hans": "重命名会话" } }
+  ],
+  "terminalOnly": [
+    "add-dir",
+    "advisor",
+    "agents",
+    "bug",
+    "color",
+    "config",
+    "context",
+    "copy",
+    "cost",
+    "exit",
+    "export",
+    "feedback",
+    "help",
+    "hooks",
+    "hotkeys",
+    "ide",
+    "keybindings",
+    "keymap",
+    "login",
+    "logout",
+    "mcp",
+    "memory",
+    "mouse",
+    "output-style",
+    "plugin",
+    "quit",
+    "reload-plugins",
+    "rewind",
+    "sandbox",
+    "settings",
+    "stats",
+    "statusline",
+    "tasks",
+    "terminal-setup",
+    "theme",
+    "upgrade",
+    "usage",
+    "vim"
+  ],
+  "lists": [
+    {
+      "name": "the whole list",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/",
+      "rows": ["resume", "new", "clear", "model", "effort", "fast", "permissions", "rename", "compact", "status", "skills", "skill:pdf-tables"]
+    },
+    {
+      "name": "both names that begin so",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/re",
+      "rows": ["resume", "rename"]
+    },
+    {
+      "name": "the device's alone",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/s",
+      "rows": ["status", "skills", "skill:pdf-tables"]
+    },
+    {
+      "name": "a device without commands",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": [],
+      "draft": "/",
+      "rows": ["resume", "new", "clear", "model", "effort", "fast", "permissions", "rename"]
+    },
+    {
+      "name": "an app that can do nothing here",
+      "can": [],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/",
+      "rows": ["compact", "status", "skills", "skill:pdf-tables"]
+    },
+    { "name": "neither has any", "can": [], "device": [], "draft": "/", "rows": [] },
+    {
+      "name": "one of each",
+      "can": ["resume", "new"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/c",
+      "rows": ["clear", "compact"]
+    },
+    {
+      "name": "the app's stands for the device's of the same name",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "clear", "model"],
+      "draft": "/",
+      "rows": ["resume", "new", "clear", "model", "effort", "fast", "permissions", "rename", "compact"]
+    },
+    {
+      "name": "the device's stands where the app cannot",
+      "can": ["resume"],
+      "device": ["compact", "clear", "model"],
+      "draft": "/",
+      "rows": ["resume", "compact", "clear", "model"]
+    },
+    {
+      "name": "capitals are read as small letters",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/MOD",
+      "rows": ["model"]
+    },
+    {
+      "name": "a complete name closes the list",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/model ",
+      "rows": []
+    },
+    {
+      "name": "a name of the terminal's is not offered",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/theme",
+      "rows": []
+    },
+    {
+      "name": "a slash inside a message",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "look at /model",
+      "rows": []
+    },
+    {
+      "name": "an empty field",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "",
+      "rows": []
+    },
+    {
+      "name": "by another name of the device's",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "code-review", "usage"],
+      "aliases": { "code-review": ["review"], "usage": ["cost", "stats"] },
+      "draft": "/rev",
+      "rows": ["code-review"]
+    },
+    {
+      "name": "the name it is found by is not shown",
+      "can": [],
+      "device": ["compact", "code-review", "usage"],
+      "aliases": { "code-review": ["review"], "usage": ["cost", "stats"] },
+      "draft": "/co",
+      "rows": ["compact", "code-review", "usage"]
+    }
+  ],
+  "sends": [
+    {
+      "name": "opens a control",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/model",
+      "goes": "app",
+      "does": "model"
+    },
+    {
+      "name": "in capitals",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/Model",
+      "goes": "app",
+      "does": "model"
+    },
+    {
+      "name": "words behind a command that takes none",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/model opus",
+      "goes": "app",
+      "does": "model"
+    },
+    { "name": "not possible here", "can": ["resume"], "device": ["compact", "status", "skills", "skill:pdf-tables"], "draft": "/model", "goes": "terminal" },
+    {
+      "name": "another name for the same",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/clear",
+      "goes": "app",
+      "does": "new"
+    },
+    {
+      "name": "before the device's own",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["clear"],
+      "draft": "/clear",
+      "goes": "app",
+      "does": "new"
+    },
+    { "name": "the device's where the app cannot", "can": [], "device": ["clear"], "draft": "/clear", "goes": "device", "runs": "clear" },
+    {
+      "name": "the list of past sessions",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/resume",
+      "goes": "app",
+      "does": "resume"
+    },
+    {
+      "name": "with words to look for",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/resume  release notes ",
+      "goes": "app",
+      "does": "resume",
+      "argument": "release notes"
+    },
+    {
+      "name": "with the new name",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/rename Fix the tests",
+      "goes": "app",
+      "does": "rename",
+      "argument": "Fix the tests"
+    },
+    {
+      "name": "the device's",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/compact",
+      "goes": "device",
+      "runs": "compact"
+    },
+    {
+      "name": "with its argument",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/compact keep the plan",
+      "goes": "device",
+      "runs": "compact",
+      "argument": "keep the plan"
+    },
+    {
+      "name": "a name with a colon",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/skill:pdf-tables report.pdf",
+      "goes": "device",
+      "runs": "skill:pdf-tables",
+      "argument": "report.pdf"
+    },
+    {
+      "name": "only the terminal's",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/theme",
+      "goes": "terminal"
+    },
+    {
+      "name": "words behind it make it a message",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/theme dark",
+      "goes": "message"
+    },
+    {
+      "name": "the device offers it after all",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["theme"],
+      "draft": "/theme",
+      "goes": "device",
+      "runs": "theme"
+    },
+    {
+      "name": "a name nobody offers",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/deploy",
+      "goes": "message"
+    },
+    {
+      "name": "a path",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/usr/bin/env is missing",
+      "goes": "message"
+    },
+    {
+      "name": "a slash inside a message",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "run /compact",
+      "goes": "message"
+    },
+    {
+      "name": "a slash alone",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/",
+      "goes": "message"
+    },
+    {
+      "name": "not possible here, with words behind it",
+      "can": [],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/rename Fix the tests",
+      "goes": "message"
+    },
+    {
+      "name": "another name of the device's",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "code-review", "usage"],
+      "aliases": { "code-review": ["review"], "usage": ["cost", "stats"] },
+      "draft": "/review high",
+      "goes": "device",
+      "runs": "code-review",
+      "argument": "high"
+    },
+    {
+      "name": "the app's before another name of the device's",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["reset"],
+      "aliases": { "reset": ["clear"] },
+      "draft": "/clear",
+      "goes": "app",
+      "does": "new"
+    },
+    {
+      "name": "a panel of the terminal's",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/context",
+      "goes": "terminal"
+    }
+  ]
+}

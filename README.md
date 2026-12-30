@@ -206,7 +206,9 @@ The checks every change has to pass, and a smoke flow for a release, are in
   without terminal takeover ([docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md)). Every agent is normalised
   to one block timeline, so the UI has no agent-specific code paths.
 - **Slash commands** — typing `/` in the composer lists what the session's agent offers, the way its
-  terminal does.
+  terminal does, behind the app's own: `/model`, `/effort`, `/fast`, `/permissions`, `/rename`,
+  `/new` and `/clear` open the app's control for it and send nothing. `/status` and `/skills` are
+  answered by the device, during a turn too.
 - **Timeline** — streamed assistant Markdown, collapsible thinking, one-line tool rows that expand
   to input and output, diffs with per-file counts, todo snapshots, approval cards, question cards,
   turn markers and usage.
@@ -243,9 +245,9 @@ The checks every change has to pass, and a smoke flow for a release, are in
 
 **One consequence worth knowing.** A remote session must never be approved by the machine on behalf
 of someone who is not looking at it, so remote Claude sessions do **not** load your user-level
-`~/.claude/settings.json`. User-scoped MCP servers, skills, hooks and `permissions.defaultMode` do
-not apply to them; project and local settings do. Change it with `[claude] setting_sources` in
-`~/.rc-client/config.toml` — see [`docs/CLIENT.md`](docs/CLIENT.md).
+`~/.claude/settings.json`. User-scoped MCP servers, hooks and `permissions.defaultMode` do not apply
+to them; project and local settings do, and so do your own skills and commands. Change it with
+`[claude] setting_sources` in `~/.rc-client/config.toml` — see [`docs/CLIENT.md`](docs/CLIENT.md).
 
 ## Security model
 

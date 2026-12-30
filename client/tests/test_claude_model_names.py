@@ -8,11 +8,12 @@ from typing import Any
 
 import pytest
 
-from rc_client.agents.claude import model_names, plugin
+from rc_client.agents.claude import initialize, model_names, plugin
 from rc_client.agents.claude.model_names import named, read_names
 from rc_client.helper_process import Finished
 from rc_client.models import Choice
 
+SOURCES = ("project", "local")
 OLDER: list[dict[str, Any]] = [
     {"value": "default", "displayName": "Default (recommended)", "description": "Opus 5.6 · For"},
     {"value": "opus", "displayName": "Opus", "description": "Opus 5.6 · For complex work"},
@@ -68,7 +69,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 
 def claude(monkeypatch: pytest.MonkeyPatch, answer: Finished | Exception) -> Claude:
     stand_in = Claude(answer)
-    monkeypatch.setattr(model_names, "run_helper", stand_in)
+    monkeypatch.setattr(initialize, "run_helper", stand_in)
     return stand_in
 
 
@@ -102,7 +103,7 @@ async def test_the_offered_models_keep_their_ids_and_order(
 ) -> None:
     asked = claude(monkeypatch, answered(NEWER)).asked
 
-    models = await named(str(tmp_path / "claude"), plugin.MODELS)
+    models = await named(str(tmp_path / "claude"), plugin.MODELS, SOURCES)
 
     assert [model.id for model in models] == [model.id for model in plugin.MODELS]
     assert labels(models) == {
@@ -115,6 +116,7 @@ async def test_the_offered_models_keep_their_ids_and_order(
     [(argv, how)] = asked
     assert json.loads(argv[argv.index("--settings") + 1]) == {"disableAllHooks": True}
     assert {"--strict-mcp-config", "--no-session-persistence"} <= set(argv)
+    assert argv[argv.index("--setting-sources") + 1] == "project,local"
     assert json.loads(how["given"])["request"] == {"subtype": "initialize"}
 
 
@@ -125,18 +127,18 @@ async def test_the_cli_is_asked_again_after_an_hour_and_after_an_update(
     binary = tmp_path / "claude"
     binary.symlink_to(tmp_path / "2.1.358")
 
-    await named(str(binary), plugin.MODELS)
+    await named(str(binary), plugin.MODELS, SOURCES)
     clock.now += model_names.KEPT_S - 1
-    await named(str(binary), plugin.MODELS)
+    await named(str(binary), plugin.MODELS, SOURCES)
     assert len(stand_in.asked) == 1
 
     clock.now += 2
-    await named(str(binary), plugin.MODELS)
+    await named(str(binary), plugin.MODELS, SOURCES)
     assert len(stand_in.asked) == 2
 
     binary.unlink()
     binary.symlink_to(tmp_path / "2.1.359")
-    await named(str(binary), plugin.MODELS)
+    await named(str(binary), plugin.MODELS, SOURCES)
     assert len(stand_in.asked) == 3
 
 
@@ -151,14 +153,14 @@ async def test_a_cli_that_does_not_say_leaves_the_names_as_they_were(
     stand_in = claude(monkeypatch, failure)
     binary = str(tmp_path / "claude")
 
-    assert await named(binary, plugin.MODELS) == plugin.MODELS
-    await named(binary, plugin.MODELS)
+    assert await named(binary, plugin.MODELS, SOURCES) == plugin.MODELS
+    await named(binary, plugin.MODELS, SOURCES)
     assert len(stand_in.asked) == 1
 
     clock.now += model_names.FAILED_KEPT_S + 1
     stand_in.answer = answered(NEWER)
-    assert labels(await named(binary, plugin.MODELS))["opus"] == "Opus 5.6"
+    assert labels(await named(binary, plugin.MODELS, SOURCES))["opus"] == "Opus 5.6"
 
     clock.now += model_names.KEPT_S + 1
     stand_in.answer = failure
-    assert labels(await named(binary, plugin.MODELS))["opus"] == "Opus 5.6"
+    assert labels(await named(binary, plugin.MODELS, SOURCES))["opus"] == "Opus 5.6"

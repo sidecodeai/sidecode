@@ -26,10 +26,12 @@ from rc_client.config import (
     DEFAULT_CLAUDE_SETTING_SOURCES,
     DEFAULT_MIRROR_MAX_AGE_DAYS,
     DEFAULT_MIRROR_MAX_SESSIONS,
+    ClaudeConfig,
     Config,
     load_config,
     save_config,
 )
+from rc_client.daemon import Daemon
 from rc_client.models import Session
 from rc_client.registry import Registry
 from rc_client.sessions.channel import SessionChannel
@@ -80,6 +82,25 @@ def test_setting_sources_can_be_widened_by_configuration(tmp_path: Path) -> None
     )
     assert runner._options().setting_sources == ["user", "project", "local"]
     registry.close()
+
+
+async def test_the_configured_layers_reach_every_claude_the_device_starts(tmp_path: Path) -> None:
+    config = Config(
+        gateway_origin="http://127.0.0.1:8787",
+        device_id="dev-1",
+        device_token="tok-1",
+        name="test-device",
+        claude=ClaudeConfig(setting_sources=["project"]),
+    )
+    daemon = Daemon(config)
+    try:
+        entry = add_session(daemon.hub)
+        runner = await daemon.hub._build_runner(entry, agent_info()[0], resume=None)
+        assert isinstance(runner, ClaudeRunner)
+        assert runner._options().setting_sources == ["project"]
+        assert daemon._detect_context().claude_sources == ["project"]
+    finally:
+        daemon.registry.close()
 
 
 def test_the_explicit_permission_mode_is_always_passed_through(tmp_path: Path) -> None:
@@ -361,7 +382,7 @@ def test_the_mirror_passes_its_configured_limits_through(tmp_path: Path) -> None
 
 
 def test_the_new_sections_round_trip_through_config_toml() -> None:
-    from rc_client.config import ClaudeConfig, MirrorConfig
+    from rc_client.config import MirrorConfig
 
     save_config(
         Config(

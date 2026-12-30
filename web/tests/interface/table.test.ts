@@ -4,9 +4,10 @@ import { fileKept, HOW } from './kept';
 import { printed } from './print';
 import { type Group, keysIn } from './stringKeys';
 
-/** What `words.json` asks for key by key, and what only the web app says. */
+/** What `words.json` and `app-commands.json` ask for key by key, and what only the web app says. */
 const LEFT_OUT = [
   ...['list', 'quota', 'steps', 'bar', 'subagents', 'compose', 'approvals', 'start', 'labels.option'],
+  'appCommands',
   ...['connect', 'connectedApps'],
 ];
 

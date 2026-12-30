@@ -23,6 +23,7 @@ from rc_client.agents.codex.daemon.session import CodexDaemonSession
 from rc_client.agents.codex.init_prompt import INIT_PROMPT
 from rc_client.agents.codex.models import ModelCatalog
 from rc_client.agents.codex.translate import CodexTranslator
+from rc_client.agents.registry import CommandsSpec
 from rc_client.errors import RcError
 from rc_client.ids import block_uuid
 from rc_client.models import Choice, Session
@@ -164,10 +165,24 @@ def test_codex_carries_the_capability_and_answers_without_a_process() -> None:
     assert "commands" in codex_plugin.CAPABILITIES
 
 
-async def test_a_session_with_no_process_offers_the_same_table() -> None:
+async def test_a_session_with_no_process_offers_the_table_but_what_the_device_answers() -> None:
+    """A82: `/status` and `/skills` need no thread there, and the reports need one opened."""
     session = Session(session_id=THREAD, device_id="dev-1", agent="codex", cwd="/repo")
-    offline = await codex_plugin.commands(session)
-    assert [command.name for command in offline] == [command.name for command in slash.listing()]
+    offline = await codex_plugin.commands(CommandsSpec(session))
+    left_out = [command.name for command in slash.listing() if command not in offline]
+    assert [command.name for command in offline] == [
+        command.name for command in slash.listing() if command.name not in ("status", "skills")
+    ]
+    assert not any(command.anytime for command in offline)
+    assert set(left_out) == {"diff", "status", "usage", "skills", "hooks", "mcp"}
+
+
+def test_what_only_reports_can_be_asked_for_during_a_turn() -> None:
+    assert {command.name for command in slash.listing() if not command.anytime} == {
+        "compact",
+        "review",
+        "init",
+    }
 
 
 def test_the_init_prompt_is_the_one_the_terminal_sends() -> None:
@@ -262,11 +277,11 @@ async def test_status_reports_the_thread_without_asking_for_it_again(bench: Benc
     assert bench.daemon.sent("config/read") == []
 
 
-async def test_a_report_opens_as_running_before_it_answers(bench: Bench) -> None:
+async def test_a_report_is_said_once_and_finished(bench: Bench) -> None:
     bench.daemon.replies["thread/read"] = {"thread": {"id": THREAD}}
     await bench.session.command("status", None, REQUEST)
     statuses = [event["status"] for event in bench.events("tool_call")]
-    assert statuses == ["running", "succeeded"]
+    assert statuses == ["succeeded"]
 
 
 async def test_status_falls_back_to_the_configuration_for_an_unknown_sandbox(

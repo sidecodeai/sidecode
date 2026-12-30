@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 
 from ...errors import RcError
-from ...models import AgentAccount, AgentInfo, Command, Session
+from ...models import AgentAccount, AgentInfo, Command
 from ..base import SessionRunner
-from ..registry import DetectContext, RunnerSpec
+from ..registry import CommandsSpec, DetectContext, RunnerSpec
 from . import catalog, errors, opening, runtime
 from .commands import recall
 from .options import EFFORTS, offered_modes
@@ -79,7 +79,7 @@ async def _accounts(path: str) -> list[AgentAccount]:
     return [await SERVICE.account(path)]
 
 
-async def commands(session: Session) -> list[Command]:
+async def commands(spec: CommandsSpec) -> list[Command]:
     """What a session with no live process offers: the list `agy` last advertised here (A27)."""
     return recall()
 

@@ -1,14 +1,14 @@
 /**
  * A27 — the terminal's `/` menu in the composer: what opens it, what it draws,
  * what the keyboard does with it, and which of Send's two destinations a draft
- * reaches.
+ * reaches. What the app's own commands do is in `app-commands.test.tsx`.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Composer } from '../src/features/chat/Composer';
 import { strings } from '../src/strings';
-import { claudeNoShim, codexAgent, commandsFor, piAgent } from '../mock/fixtures';
+import { claudeAgent, claudeNoShim, codexAgent, commandsFor, piAgent } from '../mock/fixtures';
 import type { AgentInfo, Command, Session, SessionState } from '../src/protocol/types';
 import { composerField as field } from './composerField';
 
@@ -77,8 +77,11 @@ function setup(
 }
 
 const panel = () => screen.queryByRole('listbox', { name: strings.commands.menu });
-const rowNames = () =>
-  screen.getAllByRole('option').map((row) => row.querySelector('.command-name')?.textContent);
+const namesIn = (rows: HTMLElement[]) => rows.map((row) => row.querySelector('.command-name')?.textContent);
+const rowNames = () => namesIn(screen.getAllByRole('option'));
+
+/** What an agent that has them all is offered for a slash, before its own. */
+const OWN = ['/model', '/effort', '/fast', '/permissions', '/rename'];
 
 describe('opening the panel', () => {
   it('draws the whole list when `/` is typed, and asks the device again', async () => {
@@ -86,27 +89,28 @@ describe('opening the panel', () => {
     await user.click(field());
     await user.keyboard('/');
     expect(panel()).toBeInTheDocument();
-    expect(rowNames()).toEqual(commandsFor('codex').map((c) => `/${c.name}`));
+    expect(rowNames()).toEqual([...OWN, ...commandsFor('codex').map((c) => `/${c.name}`)]);
     expect(onCommandsNeeded).toHaveBeenCalledTimes(1);
   });
 
-  it('draws nothing for an agent without the capability', async () => {
-    // A40: a Claude the shim never attached has no terminal to type into, so
-    // it is the agent with no command surface at all.
+  it('has the app’s own alone for an agent without the capability', async () => {
     const { user, onCommandsNeeded } = setup({ agent: claudeNoShim, commands: [] });
     expect(claudeNoShim.capabilities).not.toContain('commands');
     await user.click(field());
-    await user.keyboard('/compact');
+    await user.keyboard('/');
+    // A Claude Code without tiers has no speed to choose.
+    expect(rowNames()).toEqual(OWN.filter((name) => name !== '/fast'));
+    await user.keyboard('compact');
     expect(panel()).not.toBeInTheDocument();
     // The keystroke still reports itself; the page is what gates on capability.
     expect(onCommandsNeeded).toHaveBeenCalled();
   });
 
-  it('draws nothing while the answer is empty', async () => {
+  it('has them too while the answer is empty', async () => {
     const { user } = setup({ commands: [] });
     await user.click(field());
     await user.keyboard('/');
-    expect(panel()).not.toBeInTheDocument();
+    expect(rowNames()).toEqual(OWN);
   });
 
   it('stays shut for ordinary text that happens to hold a slash', async () => {
@@ -152,11 +156,36 @@ describe('filtering', () => {
     }
   });
 
-  it('draws no group header for an agent with one source', async () => {
+  it('has the app’s own under the product’s name, before those of an agent with one source', async () => {
     const { user } = setup();
     await user.click(field());
     await user.keyboard('/');
+    expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual([
+      strings.compose.appCommands,
+      'Codex',
+    ]);
+    const own = screen.getByRole('group', { name: strings.compose.appCommands });
+    expect(namesIn(within(own).getAllByRole('option'))).toEqual(OWN);
+
+    // Alone, the agent's need no header.
+    await user.keyboard('com');
+    expect(rowNames()).toEqual(['/compact']);
     expect(screen.queryAllByRole('group')).toHaveLength(0);
+  });
+
+  it('finds a command by another of its names, and writes and sends its own', async () => {
+    const { user, onRunCommand } = setup({ agent: claudeAgent, commands: commandsFor('claude') });
+    await user.click(field());
+    await user.keyboard('/rev');
+    expect(rowNames()).toEqual(['/code-review']);
+    await user.keyboard('{Tab}');
+    expect(field()).toHaveValue('/code-review ');
+
+    await user.clear(field());
+    await user.keyboard('/review high');
+    expect(screen.getByRole('note')).toHaveTextContent('/code-review');
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
+    expect(onRunCommand).toHaveBeenCalledExactlyOnceWith('code-review', 'high');
   });
 });
 
@@ -168,11 +197,11 @@ describe('the keyboard', () => {
     const { user } = setup();
     await user.click(field());
     await user.keyboard('/');
-    expect(selected()).toHaveTextContent('/compact');
+    expect(selected()).toHaveTextContent('/model');
     await user.keyboard('{ArrowDown}');
-    expect(selected()).toHaveTextContent('/review');
+    expect(selected()).toHaveTextContent('/effort');
     await user.keyboard('{ArrowUp}');
-    expect(selected()).toHaveTextContent('/compact');
+    expect(selected()).toHaveTextContent('/model');
     // The highlight wraps, so the last row is one press away from the first.
     await user.keyboard('{ArrowUp}');
     expect(selected()).toHaveTextContent('/mcp');
@@ -258,12 +287,28 @@ describe('sending', () => {
 });
 
 describe('while a turn is running', () => {
-  it('dims the rows and says when the commands come back', async () => {
+  it('dims the rows that wait for the turn, and says when they come back', async () => {
     const { user } = setup({ state: 'running' });
     await user.click(field());
     await user.keyboard('/');
     expect(screen.getByText(strings.commands.whileRunning)).toBeInTheDocument();
-    expect(screen.getAllByRole('option')[0]).toHaveClass('dim');
+    const dimmed = screen.getAllByRole('option').filter((row) => row.classList.contains('dim'));
+    expect(namesIn(dimmed)).toEqual(['/compact', '/review', '/init']);
+
+    // Nothing waits among those.
+    await user.keyboard('s');
+    expect(rowNames()).toEqual(['/status', '/skills']);
+    expect(screen.queryByText(strings.commands.whileRunning)).toBeNull();
+  });
+
+  it('runs one that the device answers itself', async () => {
+    const { user, onRunCommand } = setup({ state: 'running' });
+    await user.click(field());
+    await user.keyboard('/status');
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
+    expect(onRunCommand).toHaveBeenCalledExactlyOnceWith('status', undefined);
+    expect(field()).toHaveValue('');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('refuses to send one, in the footer’s own words', async () => {

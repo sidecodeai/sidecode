@@ -125,6 +125,11 @@ table beside it is `src/strings.zh-Hans.ts`.
   was, with why it came back if it had. Older pages are read as the walk needs them, ten at the most
   for one press, and what they bring into the field holds Send for a moment. A touch screen has the
   same as a list behind the plus.
+- **Slash commands** — a draft that begins with a slash lists the app's own commands first and the
+  agent's behind them (`src/features/chat/commands.ts`), as `fixtures/interface/app-commands.json`
+  has it. The app's (`appCommands.ts`) open its own controls and send nothing, so they run during a
+  turn too; the agent's wait for its end unless they are `anytime` (A82). A command that only a
+  terminal knows stays in the field with a line that says so.
 - **Suggested replies** — with `suggestions` on, a conversation that has waited for a message for
   600 ms in a page in front is asked for with `suggestion.get` (`src/features/chat/useSuggestion.ts`),
   once for each `lastSeq` that was answered. The reply stands in the empty field in the

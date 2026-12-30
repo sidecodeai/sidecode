@@ -101,7 +101,6 @@ from .prompt_calls import (
 from .ptys import PtyLink
 from .queue import hold, release
 from .typist import (
-    COMPACT_COMMAND,
     NOT_TYPEABLE,
     RENAME_COMMAND,
     RENAME_GRACE,
@@ -251,6 +250,10 @@ class SharedState:
     question: SharedQuestion | None = None
     # The command the device is typing into the terminal right now (A40).
     typed: TypedCommand | None = None
+    # The last command it typed for an app, whose row the CLI may write only when the
+    # command is done, and until when a turn that begins is that command's (A80).
+    echo: TypedCommand | None = None
+    asked_until: float = 0.0
     # While a rename the device typed is under way, and for a moment after it, the
     # rows it leaves in the transcript are the rename's and move nothing (A55).
     renaming_until: float = 0.0
@@ -347,6 +350,11 @@ class SharedState:
         own = self.running or self.prompted_at is not None or self.stopping
         waiting = self.waiting and not self.inflight_at_stop
         return own or waiting or self.working or self.backgrounded or self.agents.running
+
+    @property
+    def asked(self) -> bool:
+        """Whether a turn that begins now is of a command an app sent (A80)."""
+        return time.monotonic() < self.asked_until
 
     @property
     def busy_typing(self) -> bool:
@@ -771,7 +779,8 @@ class SharedControl:
             # A turn started, so whatever was in the prompt box went in.
             state.unconfirmed = None
         if running and not state.running and not state.waiting:
-            state.trigger = trigger
+            state.trigger = "remote" if state.asked else trigger
+            state.asked_until = 0.0
         began = running and not state.running
         if not running:
             # How the turn ended is judged by its own state, before that is let go.
@@ -1296,8 +1305,11 @@ class SharedControl:
         if not state.busy:
             state.trigger = PROMPT_TRIGGERS.get(hook.prompt_kind, state.trigger)
         if hook.prompt_kind == "command":
+            if state.asked:
+                state.trigger = "remote"
             state.command_at = now
             return
+        state.asked_until = 0.0
         state.prompted_at = now
         state.background = 0
         await self._settle(entry)
@@ -1757,6 +1769,15 @@ class SharedControl:
         if pending is not None:
             pending.resolve(None)
 
+    def expect_echo(self, entry: SessionEntry, command: str) -> TypedCommand:
+        """Claim the row of a command typed for an app, and the turn it may begin (A80)."""
+        pending = self.expect(entry, command)
+        state = entry.shared
+        assert state is not None
+        state.echo = pending
+        state.asked_until = pending.expires_at
+        return pending
+
     def expect(
         self, entry: SessionEntry, command: str, confirms: str = "", *, by_title: bool = False
     ) -> TypedCommand:
@@ -1782,6 +1803,8 @@ class SharedControl:
         state = entry.shared
         if state is not None and state.typed is pending:
             state.typed = None
+        if state is not None and state.echo is pending:
+            state.echo, state.asked_until = None, 0.0
         pending.resolve(None)
 
     def read_soon(self) -> None:
@@ -1861,12 +1884,10 @@ class SharedControl:
         state.agents.clear()
         await self._settle(entry, TurnEnd("interrupted"))
 
-    async def run_command(self, entry: SessionEntry, name: str, block_id: str) -> None:
-        """Run one slash command by typing it (A27 through A40)."""
-        if name != COMPACT_COMMAND.lstrip("/"):
-            raise RcError("not_found", f"/{name} is not a command this session offers")
+    async def run_command(self, entry: SessionEntry, line: str, block_id: str) -> None:
+        """Run one slash command the session offers by typing its line (A40, A80)."""
         async with entry.lock:
-            await Typist(entry, self.terminal(entry), self).compact(block_id)
+            await Typist(entry, self.terminal(entry), self).command(line, block_id)
 
     async def typed_command(self, entry: SessionEntry, text: str) -> bool:
         """A `<command-name>` row: ours, or the person's own keystrokes (A32).
@@ -1876,18 +1897,22 @@ class SharedControl:
         is not a message at all.
         """
         state = entry.shared
-        if state is not None and self.limits.claims(state, text.split(" ", 1)[0]):
+        command = text.split(" ", 1)[0]
+        if state is not None and self.limits.claims(state, command):
             # A63: what the usage-limit menu records for a row the device pressed.
+            return True
+        if state is not None and state.echo is not None and state.echo.echoed_by(command):
+            if state.typed is state.echo:
+                state.typed = None
+            state.echo = None
             return True
         pending = state.typed if state is not None else None
         if pending is None or pending.expired:
             # A rename's `custom-title` row may be read before the command's own.
-            return self.renaming(entry) and text.split(" ", 1)[0] == RENAME_COMMAND
-        if text.split(" ", 1)[0] != pending.command:
+            return self.renaming(entry) and command == RENAME_COMMAND
+        if command != pending.command:
             return False
         pending.seen = True
-        if not pending.confirms and not pending.by_title and state is not None:
-            state.typed = None
         return True
 
     async def command_output(self, entry: SessionEntry, text: str) -> None:

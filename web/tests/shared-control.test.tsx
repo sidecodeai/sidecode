@@ -966,14 +966,8 @@ describe.runIf(fixturesAvailable())('A40 the device types into a Claude terminal
     expect(document.querySelectorAll('.composer-word.readonly')).toHaveLength(2);
   });
 
-  it('offers the one command the terminal can be typed', () => {
-    expect(commandsFor('claude')).toEqual([
-      {
-        name: 'compact',
-        description: 'Summarise the conversation so far to free context',
-        group: 'Built-in',
-      },
-    ]);
+  it('offers commands only where the terminal can be typed', () => {
+    expect(commandsFor('claude').map(({ name }) => name)).toContain('compact');
     // A40: the shim is what provides the terminal, so a device without it
     // offers neither the commands nor the settings.
     expect(claudeAgent.capabilities).toContain('commands');

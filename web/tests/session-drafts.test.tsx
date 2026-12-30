@@ -20,6 +20,7 @@ import { useDrafts } from '../src/stores/drafts';
 import { useOutbox } from '../src/stores/outbox';
 import { keyOf, useSessions } from '../src/stores/sessions';
 import { signOut } from '../src/stores/signOut';
+import { useStart } from '../src/stores/start';
 import { emptyTimeline } from '../src/stores/timeline';
 import { strings } from '../src/strings';
 import { codexAgent, commandsFor, devices as deviceFixtures } from '../mock/fixtures';
@@ -96,6 +97,7 @@ function renderChat() {
     <MemoryRouter initialEntries={[`/sessions/dev-mac/${sessionA.session_id}`]}>
       <Routes>
         <Route path="/sessions/:deviceId/:sessionId" element={<ChatPage />} />
+        <Route path="/sessions/new" element={<h1>new session</h1>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -118,6 +120,7 @@ beforeEach(() => {
   useChat.setState({ sessions: {} });
   useOutbox.setState({ pending: {} });
   useDrafts.getState().reset();
+  useStart.getState().reset();
   // Never 'open', so the page does not subscribe over the mocked socket.
   useConnection.setState({ status: 'closed' });
 });
@@ -208,6 +211,17 @@ describe('a draft belongs to its session', () => {
 
     await openFromSidebar('Session A');
     expect(screen.getByText('trace.log')).toBeInTheDocument();
+  });
+
+  it('goes to a new session on its computer, in its folder and with its agent for /new (A82)', async () => {
+    renderChat();
+    const user = userEvent.setup();
+    await user.click(field());
+    await user.keyboard('/new{Enter}{Enter}');
+    expect(await screen.findByRole('heading', { name: 'new session' })).toBeInTheDocument();
+    const { device_id: deviceId, agent, cwd: folder } = sessionA;
+    expect(useStart.getState().choices).toMatchObject({ deviceId, agent, folder, typed: false });
+    expect(useDrafts.getState().drafts[keyA]?.text ?? '').toBe('');
   });
 });
 

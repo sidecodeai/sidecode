@@ -7,13 +7,14 @@ import { useCallback } from 'react';
 import { answerRefusal, refusalText, sendRefusal } from '../../lib/errors';
 import { strings } from '../../strings';
 import type { SendMode } from '../../protocol/frames';
-import type { Command, QuestionAnswers, QuestionEvent } from '../../protocol/types';
+import type { QuestionAnswers, QuestionEvent } from '../../protocol/types';
 import { useAnswers } from '../../stores/answers';
 import { useDrafts, type Draft } from '../../stores/drafts';
 import { waitingDraft } from '../../stores/inputHistory';
 import type { RefusedSend } from '../../stores/returned';
 import { isRead, textTooLong, type AttachmentDraft } from './attachments';
-import { matchCommand } from './commands';
+import { destinationOf, type Destination, type Offer } from './commands';
+import type { AppCommands } from './useAppCommands';
 import type { Send } from './useQueuedEdit';
 
 interface Options {
@@ -23,8 +24,10 @@ interface Options {
   disabled: boolean;
   /** A turn is under way. */
   running: boolean;
-  /** The commands a first word may name now; empty while the field is not a command's. */
-  commands: readonly Command[];
+  /** What a first word may name now; null while the field is not a command's. */
+  offer: Offer | null;
+  /** Does what one of the app's own commands says (`useAppCommands`). */
+  runOwn: AppCommands['run'];
   /** A20: the question the session waits on, and what the draft makes of it. */
   question: QuestionEvent | null;
   answer: QuestionAnswers | null;
@@ -47,7 +50,8 @@ export function useComposerSend({
   draft,
   disabled,
   running,
-  commands,
+  offer,
+  runOwn,
   question,
   answer,
   forget,
@@ -109,26 +113,6 @@ export function useComposerSend({
         putBack(value, files, mode === 'interrupt' ? 'interrupt' : 'queue');
         return;
       }
-      // A27: a first word the session offers is a command, not a message. The
-      // device refuses one mid-turn with `conflict`, so the composer says so
-      // itself rather than spending a round trip on a refusal it can predict.
-      const command = matchCommand(commands, value);
-      if (command && onRunCommand) {
-        if (running) {
-          say([strings.commands.whileRunning]);
-          return;
-        }
-        say([]);
-        useDrafts.getState().clearText(key);
-        onLeft();
-        onRunCommand(command.command.name, command.argument).catch((err: unknown) => {
-          // A40: a command the device has to type reaches a busy terminal
-          // sometimes, and only the device can say so.
-          const reason = refusalText(err, strings.commands.failed);
-          onRefused({ text: value, attachments: [], reason, command: true });
-        });
-        return;
-      }
       say([]);
       useDrafts.getState().clear(key);
       onLeft();
@@ -136,7 +120,49 @@ export function useComposerSend({
         onRefused({ text: value, attachments: files, reason: sendRefusal(err) });
       });
     },
-    [editing, commands, running, onSend, onRunCommand, forget, putBack, onLeft, say, onRefused, key],
+    [editing, onSend, forget, putBack, onLeft, say, onRefused, key],
+  );
+
+  /**
+   * A27: a first word the session offers is a command, not a message. The
+   * device refuses one mid-turn with `conflict`, so the composer says so
+   * itself rather than spending a round trip on a refusal it can predict. One
+   * the device answers itself runs at any time (A82).
+   */
+  const runDevice = useCallback(
+    ({ command, argument }: Extract<Destination, { goes: 'device' }>, value: string) => {
+      if (!onRunCommand) return;
+      forget();
+      if (running && command.waitsForTurn) {
+        say([strings.commands.whileRunning]);
+        return;
+      }
+      say([]);
+      useDrafts.getState().clearText(key);
+      onLeft();
+      onRunCommand(command.name, argument).catch((err: unknown) => {
+        // A40: a command the device has to type reaches a busy terminal
+        // sometimes, and only the device can say so.
+        const reason = refusalText(err, strings.commands.failed);
+        onRefused({ text: value, attachments: [], reason, command: true });
+      });
+    },
+    [running, onRunCommand, forget, onLeft, say, onRefused, key],
+  );
+
+  /** A82: one of the app's own opens its control. Words it cannot use stay in the field, with why. */
+  const runApp = useCallback(
+    ({ does, argument }: Extract<Destination, { goes: 'app' }>, value: string) => {
+      forget();
+      const why = runOwn(does, argument, (reason) =>
+        onRefused({ text: value, attachments: [], reason, command: true }),
+      );
+      say(why === null ? [] : [why]);
+      if (why !== null) return;
+      useDrafts.getState().clearText(key);
+      onLeft();
+    },
+    [runOwn, forget, onLeft, say, onRefused, key],
   );
 
   /** A draft that can go goes. Never without a file that is still being read. */
@@ -150,9 +176,15 @@ export function useComposerSend({
         say([strings.composer.textTooLong]);
         return;
       }
-      sendNow(mode, value, attachments);
+      const to = destinationOf(value, offer);
+      if (to.goes === 'app') runApp(to, value);
+      else if (to.goes === 'terminal') {
+        forget();
+        say([strings.compose.onlyInTerminal(to.name)]);
+      } else if (to.goes === 'device') runDevice(to, value);
+      else sendNow(mode, value, attachments);
     },
-    [text, attachments, disabled, forget, say, sendNow],
+    [text, attachments, disabled, offer, forget, say, runApp, runDevice, sendNow],
   );
 
   return { send, sendAnswer };

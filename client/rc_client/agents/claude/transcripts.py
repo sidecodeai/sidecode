@@ -286,12 +286,14 @@ def _row_kind(row: dict[str, Any]) -> str:
     """`name`, `command` (a typed rename), `hidden`, `output` (a command's answer) or `other`."""
     if is_name_row(row):
         return "name"
-    if row.get("type") != "user":
-        return "other"
-    if row.get("isMeta"):
-        return "hidden"
-    message = row.get("message")
-    text = _text_of(message.get("content")) if isinstance(message, dict) else ""
+    text = markers.local_command(row)
+    if text is None:
+        if row.get("type") != "user":
+            return "other"
+        if row.get("isMeta"):
+            return "hidden"
+        message = row.get("message")
+        text = _text_of(message.get("content")) if isinstance(message, dict) else ""
     if markers.is_rename(text):
         return "command"
     return "output" if markers.is_command_output(text) else "other"
@@ -444,6 +446,8 @@ def _is_meta(row: dict[str, Any], text: str) -> bool:
     stripped = text.strip()
     if stripped in _SKIP_TEXTS:
         return True
+    if markers.typed_command(stripped) is not None:
+        return False
     return any(stripped.startswith(prefix) for prefix in _SKIP_PREFIXES)
 
 
@@ -560,14 +564,22 @@ class TranscriptTailer:
         return [*(Emit(kind, {"message_id": message_id}) for message_id in named), *moved]
 
     def _system(self, row: dict[str, Any]) -> list[Emit]:
-        """The one system row worth publishing: where the context was compacted.
+        """Where the context was compacted, or a command only the person hears of.
 
-        Amendment A32: the summary that follows is not a block, so this line is
-        all an app hears about a compaction, exactly as it does for Codex.
+        Amendment A32: the summary that follows a compaction is not a block, so
+        this line is all an app hears about it, exactly as it does for Codex.
         """
-        if not markers.is_compact_boundary(row):
+        if markers.is_compact_boundary(row):
+            return [Emit("notice", {"level": "info", "text": COMPACTION_NOTICE})]
+        said = markers.local_command(row)
+        if said is None:
             return []
-        return [Emit("notice", {"level": "info", "text": COMPACTION_NOTICE})]
+        if markers.is_command_output(said):
+            # No turn is over with it: a command of this kind may be answered in the middle of one.
+            self.last_message = ""
+            return [Emit(COMMAND_OUTPUT, {"text": said})]
+        command = markers.typed_command(said)
+        return self._command(row, command) if command is not None else []
 
     def _channel_echo(self, row: dict[str, Any]) -> list[Emit]:
         """Injected messages reappearing as a user row: a turn just started.
@@ -692,7 +704,8 @@ class TranscriptTailer:
         it injected into the running turn. A teammate's or a task's envelope is
         published as A30 says; anything else starts the turn without a block.
         So does what a slash command expands to — a skill, a command of the
-        person's — right after the command's row, and the feedback of
+        person's — right after the command's row, which is then done with: the
+        same command typed next is a message of its own. The feedback of
         somebody's `Stop` hook sends the turn that was ending on.
         """
         if not row.get("isMeta"):
@@ -701,6 +714,7 @@ class TranscriptTailer:
         if expanding and said and not said.startswith(_SKIP_PREFIXES):
             if not markers.is_compaction_summary(row):
                 self._begin_turn("terminal")
+                self.last_message = ""
             return []
         if said.startswith(STOP_FEEDBACK):
             self._begin_turn(self.turn_trigger)

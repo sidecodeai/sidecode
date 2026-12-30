@@ -10,6 +10,7 @@ import { useConnection } from '../../stores/connection';
 import { useDevices } from '../../stores/devices';
 import { useOutbox } from '../../stores/outbox';
 import { sessionKey, useSessions } from '../../stores/sessions';
+import { useStart } from '../../stores/start';
 import { emptyTimeline, selectPendingQuestion } from '../../stores/timeline';
 import type { SendMode } from '../../protocol/frames';
 import type { Command, QuestionAnswers } from '../../protocol/types';
@@ -322,6 +323,11 @@ export function ChatPage() {
     () => navigate(device ? `/sessions/new?device=${encodeURIComponent(deviceId)}` : '/sessions/new'),
     [navigate, device, deviceId],
   );
+  /** A82: `/new` and `/clear` go on in the same folder and with the same agent as well. */
+  const onStartLike = useCallback(() => {
+    if (session) useStart.getState().chooseLike(session);
+    onNewSession();
+  }, [session, onNewSession]);
 
   // An address opened directly is ahead of the list of sessions, so that this one
   // is gone is said only once the list is there without it.
@@ -396,6 +402,7 @@ export function ChatPage() {
             commands={hasCommands ? commands : EMPTY_COMMANDS}
             onCommandsNeeded={onCommandsNeeded}
             onRunCommand={onRunCommand}
+            onStartLike={onStartLike}
             onSend={onSend}
             onAnswer={onAnswer}
             onSetOption={onSetOption}

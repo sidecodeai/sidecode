@@ -63,22 +63,33 @@ class Choice:
 class Command:
     """A slash command a session offers (amendment A27).
 
-    `name` is what the user types after the slash. `argument` is a placeholder
-    for what may follow it, absent when the command takes nothing; `group` says
-    where it comes from, absent when the agent draws no distinction.
+    `name` is what the user types after the slash, and `aliases` are other names
+    of the same command, which an app finds it by (A80). `argument` is a
+    placeholder for what may follow the name, absent when the command takes
+    nothing; `group` says where it comes from, absent when the agent draws no
+    distinction. `anytime` is true for one that needs no turn, so that it runs
+    during one and beside a terminal (A82). `source` says whose a skill is, the
+    person's, a project's or a plugin's, for `/skills` alone: never on the wire.
     """
 
     name: str
     description: str
     argument: str | None = None
     group: str | None = None
+    aliases: list[str] = field(default_factory=list)
+    anytime: bool = False
+    source: str | None = None
 
-    def to_dict(self) -> dict[str, str]:
-        result = {"name": self.name, "description": self.description}
+    def to_dict(self) -> dict[str, Any]:
+        result: dict[str, Any] = {"name": self.name, "description": self.description}
+        if self.aliases:
+            result["aliases"] = list(self.aliases)
         if self.argument:
             result["argument"] = self.argument
         if self.group:
             result["group"] = self.group
+        if self.anytime:
+            result["anytime"] = True
         return result
 
 

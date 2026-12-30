@@ -522,8 +522,9 @@ async def test_only_the_settings_the_agent_lists_are_the_devices_to_change(
 
 async def test_a_shared_session_lists_compact_and_types_it(harness: Harness) -> None:
     entry = await harness.attach()
-    listed = await harness.hub.commands({"session_id": "sess-1"})
-    assert listed == {"commands": [COMPACT.to_dict()]}
+    listed = (await harness.hub.commands({"session_id": "sess-1"}))["commands"]
+    assert listed[0] == COMPACT.to_dict()
+    assert [command["name"] for command in listed[1:]] == ["status", "skills"]
 
     run = {"session_id": "sess-1", "name": "compact", "id": REQUEST}
     assert await harness.hub.command(run) == {}
@@ -856,8 +857,10 @@ async def test_claude_reports_what_it_can_type_only_when_the_shim_is_there(
     assert "shared_steer" not in info.to_dict(), "sent only when true"
 
 
-async def test_the_sdk_session_runs_compact_as_a_prompt(tmp_path: Path) -> None:
-    """A27 on a `remote` session: the CLI interprets its own command."""
+async def test_the_sdk_session_runs_a_command_as_a_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A27 on a `remote` session: the CLI interprets its own command, and lists them (A80)."""
     from rc_client.agents.claude.adapter import ClaudeRunner
     from rc_client.models import Session
     from rc_client.sessions.channel import SessionChannel
@@ -884,8 +887,17 @@ async def test_the_sdk_session_runs_compact_as_a_prompt(tmp_path: Path) -> None:
     runner.send = send  # type: ignore[method-assign]
     try:
         assert await runner.commands() == [COMPACT]
-        await runner.command("compact", None, REQUEST)
-        assert sent == [("/compact", REQUEST)]
+        await runner.command("compact", "keep the names", REQUEST)
+        assert sent == [("/compact keep the names", REQUEST)]
+
+        class Started:
+            async def get_server_info(self) -> dict[str, Any]:
+                return {"commands": [{"name": "tidy", "description": "Tidy", "source": "project"}]}
+
+        monkeypatch.setattr(runner, "_client", Started())
+        assert [command.name for command in await runner.commands()] == ["tidy"]
+        await runner.command("tidy", "notes.md", REQUEST)
+        assert sent[1:] == [("/tidy notes.md", REQUEST)]
         with pytest.raises(RcError) as caught:
             await runner.command("review", None, REQUEST)
         assert caught.value.code == "not_found"

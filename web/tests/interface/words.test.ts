@@ -63,6 +63,7 @@ const ARGUMENTS: Readonly<Record<string, readonly (readonly Argument[])[]>> = {
   'compose.uploading': [[37, '1.2 GiB', '3.1 GiB']],
   'compose.uploadWaiting': [[37]],
   'compose.suggested': [['Yes, commit it']],
+  'compose.onlyInTerminal': [['theme']],
   'approvals.wants.shell': WHO,
   'approvals.wants.edit': WHO,
   'approvals.wants.write': WHO,

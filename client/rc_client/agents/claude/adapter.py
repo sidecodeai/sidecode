@@ -34,8 +34,8 @@ from ...sessions.channel import SessionChannel
 from ...sessions.limits import LimitStop, claude_transcript_limit
 from ..base import Emit
 from ..questions import answers_by_prompt, normalise_questions
-from . import subagents, transcripts
-from .commands import COMMANDS, COMPACT
+from . import commands as slash
+from . import personal, subagents, transcripts
 from .plans import KEEP, PLAN_TOOL, fit_plan, plan_fields, plan_from_file, plan_text, verdict
 from .questions import QUESTION_TOOL
 from .tools import described, reads_session_file, tool_kind, tool_title
@@ -122,7 +122,7 @@ class ClaudeRunner:
 
     # ------------------------------------------------------------- lifecycle
 
-    def _options(self) -> ClaudeAgentOptions:
+    def _options(self, plugin: str | None = None) -> ClaudeAgentOptions:
         model = None if self._model in (None, DEFAULT_MODEL_ID) else self._model
         options: dict[str, Any] = {
             "cwd": self._cwd,
@@ -136,6 +136,8 @@ class ClaudeRunner:
             # cancels our `can_use_tool` call, so a remote user never decides.
             "setting_sources": self._setting_sources,
         }
+        if plugin:
+            options["plugins"] = [{"type": "local", "path": plugin}]
         if model:
             options["model"] = model
         if self._permission_mode:
@@ -157,10 +159,22 @@ class ClaudeRunner:
         log.debug("claude stderr", chars=len(line))
 
     async def start(self) -> None:
-        self._client = ClaudeSDKClient(options=self._options())
-        await self._client.connect()
+        plugin = await personal.plugin_for(self._setting_sources)
+        try:
+            await self._connect(plugin)
+        except Exception as exc:
+            if plugin is None or isinstance(exc.__cause__, TimeoutError):
+                raise
+            # An organisation can forbid plugins from a folder (`disableSideloadFlags`), and Claude
+            # Code then ends as it starts. The session matters more than they do.
+            log.warning("claude ended with the person's skills; starting it without them")
+            await self._connect(None)
         self._applied_effort = self._effort
         self._pump = asyncio.create_task(self._pump_loop())
+
+    async def _connect(self, plugin: str | None) -> None:
+        self._client = ClaudeSDKClient(options=self._options(plugin))
+        await self._client.connect()
 
     async def close(self) -> None:
         self._closed = True
@@ -480,13 +494,14 @@ class ClaudeRunner:
         return True
 
     async def commands(self) -> list[Command]:
-        return list(COMMANDS)
+        """A80: what this session's own CLI reported as it started."""
+        info = await self._client.get_server_info() if self._client is not None else None
+        rows = (info or {}).get("commands")
+        return slash.offered(rows if isinstance(rows, list) else [], in_terminal=False)
 
     async def command(self, name: str, argument: str | None, block_id: str) -> None:
         """A27: the CLI interprets its own commands, so the text is the turn."""
-        if name != COMPACT.name:
-            raise RcError("not_found", f"/{name} is not a command this session offers")
-        await self.send(f"/{name}", block_id=block_id)
+        await self.send(slash.line(await self.commands(), name, argument), block_id=block_id)
 
     async def rename_session(self, name: str) -> bool:
         """Ask the CLI to rename the session it runs; whether it took the request (A55).

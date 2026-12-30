@@ -1,12 +1,37 @@
 /**
- * A27 — reading the composer's draft as a slash command.
+ * A27, A82 — reading the composer's draft as a slash command: which rows the
+ * list has for it, and where it goes when it is sent.
  *
  * Everything here is pure, so the panel, the send routing and the tests all
- * read the draft the same way. The names come from the device and obey
- * `Command.name` of PROTOCOL.md §4.11: lower case, `[a-z0-9_:.-]`, never with
- * the slash.
+ * read the draft the same way. A device's names obey `Command.name` of
+ * PROTOCOL.md §4.11: lower case, `[a-z0-9_:.-]`, never with the slash. The cases
+ * are in `fixtures/interface/app-commands.json`.
  */
 import type { Command } from '../../protocol/types';
+import { strings } from '../../strings';
+import { appCommands, TERMINAL_ONLY, type AppControl } from './appCommands';
+
+/** What a slash may name now. */
+export interface Offer {
+  /** What the conversation has a control for, which the app's own commands open. */
+  readonly can: readonly AppControl[];
+  /** What the session's agent offers, in the device's order. */
+  readonly commands: readonly Command[];
+}
+
+/** One of them as the list has it. */
+export interface CommandRow {
+  readonly name: string;
+  readonly description: string;
+  /** Stands for what may follow the name; absent when the command takes nothing. */
+  readonly argument?: string;
+  /** What it stands under: the product's name for the app's own, else where the device says it is from. */
+  readonly group?: string;
+  /** The control it opens, if it is the app's own. */
+  readonly does?: AppControl;
+  /** The agent runs it, and only between turns. */
+  readonly waitsForTurn: boolean;
+}
 
 /** The draft while the name is still being typed: a slash and nothing after it. */
 const QUERY = /^\/([a-z0-9_:.-]*)$/i;
@@ -41,61 +66,104 @@ export function typedCommand(draft: string): TypedCommand | null {
   };
 }
 
-export interface CommandMatch {
-  command: Command;
-  argument?: string;
+/* ------------------------------------------------------------ the rows */
+
+/** A row, and every name it is found by, its own first. */
+interface Listed {
+  readonly row: CommandRow;
+  readonly names: readonly string[];
 }
 
-/**
- * The listed command a draft names, or null. Anything the session does not
- * offer is ordinary text, which is how a terminal treats an unknown slash.
- */
-export function matchCommand(
-  commands: readonly Command[],
-  draft: string,
-): CommandMatch | null {
+const ownRows = (can: Offer['can']): Listed[] =>
+  appCommands()
+    .filter(({ does }) => can.includes(does))
+    .map((command) => ({
+      row: { ...command, group: strings.compose.appCommands, waitsForTurn: false },
+      names: [command.name],
+    }));
+
+const deviceRow = ({ aliases = [], anytime = false, ...command }: Command): Listed => ({
+  row: { ...command, waitsForTurn: !anytime },
+  names: [command.name, ...aliases].map((name) => name.toLowerCase()),
+});
+
+/** The app's own, then the device's but for those that one of the app's stands for. */
+function listed({ can, commands }: Offer): Listed[] {
+  const own = ownRows(can);
+  const taken = new Set(own.map(({ row }) => row.name));
+  return [...own, ...commands.map(deviceRow).filter(({ names: [name] }) => !taken.has(name ?? ''))];
+}
+
+/** The rows for a partial name, by the names and the aliases it begins. Null offers nothing. */
+export function commandRows(draft: string, offer: Offer | null): CommandRow[] {
+  const query = commandQuery(draft);
+  if (query === null || offer === null) return [];
+  return listed(offer)
+    .filter(({ names }) => names.some((name) => name.startsWith(query)))
+    .map(({ row }) => row);
+}
+
+/** What a complete first word names: a command by that name, before one that is only also called so. */
+export function commandNamed(draft: string, offer: Offer | null): CommandRow | null {
   const typed = typedCommand(draft);
-  if (!typed) return null;
-  const command = commands.find((c) => c.name.toLowerCase() === typed.name);
-  if (!command) return null;
-  return {
-    command,
-    ...(typed.argument !== undefined ? { argument: typed.argument } : {}),
-  };
+  if (typed === null || offer === null) return null;
+  const all = listed(offer);
+  const found =
+    all.find(({ names: [name] }) => name === typed.name) ?? all.find(({ names }) => names.includes(typed.name));
+  return found?.row ?? null;
 }
 
-/** Prefix of the name, in the order the device listed them. §4.11. */
-export function filterCommands(commands: readonly Command[], query: string): Command[] {
-  const prefix = query.toLowerCase();
-  if (prefix.length === 0) return [...commands];
-  return commands.filter((command) => command.name.toLowerCase().startsWith(prefix));
+/* ------------------------------------------------------ where it goes */
+
+export type Destination =
+  /** A control of the app's opens, and nothing is sent. */
+  | { readonly goes: 'app'; readonly does: AppControl; readonly argument?: string }
+  /** The device runs it. */
+  | { readonly goes: 'device'; readonly command: CommandRow; readonly argument?: string }
+  /** It means something only in a terminal, so nothing is sent. */
+  | { readonly goes: 'terminal'; readonly name: string }
+  /** Ordinary words, which is how a terminal treats an unknown slash as well. */
+  | { readonly goes: 'message' };
+
+const MESSAGE: Destination = { goes: 'message' };
+
+const isTerminalOnly = (name: string): boolean =>
+  TERMINAL_ONLY.includes(name) || appCommands().some((command) => command.name === name);
+
+/** Where a draft goes when it is sent. One of the app's that has no control here is as good as the terminal's. */
+export function destinationOf(draft: string, offer: Offer | null): Destination {
+  const typed = typedCommand(draft);
+  if (typed === null || offer === null) return MESSAGE;
+  const { name, argument } = typed;
+  const command = commandNamed(draft, offer);
+  const behind = argument === undefined ? {} : { argument };
+  if (command?.does !== undefined) {
+    return { goes: 'app', does: command.does, ...(command.argument === undefined ? {} : behind) };
+  }
+  if (command !== null) return { goes: 'device', command, ...behind };
+  return argument === undefined && isTerminalOnly(name) ? { goes: 'terminal', name } : MESSAGE;
 }
+
+/* ------------------------------------------------------- how it is drawn */
 
 export interface CommandSection {
-  /** Null when the list is not sectioned, or for commands with no group. */
-  group: string | null;
-  items: Command[];
+  /** Null where nothing has to be said of where they are from. */
+  heading: string | null;
+  items: CommandRow[];
 }
 
 /**
- * The rows in the order they are drawn, sectioned by group only when the agent
- * distinguishes more than one — a single header says nothing about anything.
- * Sections keep the order the groups first appear in, so the device's own
- * ordering survives.
+ * The rows in the order they are drawn, by where they are from, in the order the
+ * groups first appear. The app's own always have their heading, and an agent's
+ * without a group stand under its name behind them. Without them those have none,
+ * nor has the only group of an agent's, as it would say nothing.
  */
-export function commandSections(commands: readonly Command[]): CommandSection[] {
-  const order: (string | null)[] = [];
-  const byGroup = new Map<string | null, Command[]>();
-  for (const command of commands) {
-    const group = command.group ?? null;
-    if (!byGroup.has(group)) {
-      byGroup.set(group, []);
-      order.push(group);
-    }
-    byGroup.get(group)?.push(command);
-  }
-  if (order.length <= 1) return [{ group: null, items: [...commands] }];
-  return order.map((group) => ({ group, items: byGroup.get(group) ?? [] }));
+export function commandSections(rows: readonly CommandRow[], agent: string): CommandSection[] {
+  const groups = new Map<string | undefined, CommandRow[]>();
+  for (const row of rows) groups.set(row.group, [...(groups.get(row.group) ?? []), row]);
+  const hasOwn = rows[0]?.does !== undefined;
+  const isPlain = groups.size === 1 && !hasOwn;
+  return [...groups].map(([group = hasOwn ? agent : null, items]) => ({ heading: isPlain ? null : group, items }));
 }
 
 /**
@@ -103,6 +171,6 @@ export function commandSections(commands: readonly Command[]): CommandSection[] 
  * argument, so the hint shows where it goes, and `/name` when it does not, so
  * a second Enter runs it.
  */
-export function completionFor(command: Command): string {
-  return command.argument ? `/${command.name} ` : `/${command.name}`;
+export function completionFor({ name, argument }: Pick<CommandRow, 'name' | 'argument'>): string {
+  return argument ? `/${name} ` : `/${name}`;
 }

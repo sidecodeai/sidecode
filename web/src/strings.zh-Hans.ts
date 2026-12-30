@@ -528,6 +528,8 @@ export const zhHans: StringTable = {
     cancelUpload: '取消上传',
     suggested: (text: string) => `智能提示：${text}`,
     useSuggestion: '填入提示',
+    appCommands: '随码',
+    onlyInTerminal: (name: string) => `“/${name}” 只能在终端里用。`,
   },
 
   approvals: {
@@ -641,6 +643,17 @@ export const zhHans: StringTable = {
     rowLabel: (name: string, description: string) => `命令，/${name}，${description}`,
     whileRunning: '当前回合结束后可用',
     failed: '无法执行该命令。',
+  },
+
+  appCommands: {
+    resume: { argument: '关键词', description: '打开过去的会话' },
+    new: { description: '在此文件夹新建会话' },
+    clear: { description: '新建会话，从头开始' },
+    model: { description: '选择模型' },
+    effort: { description: '选择思考强度' },
+    fast: { description: '选择速度' },
+    permissions: { description: '选择权限模式' },
+    rename: { argument: '名称', description: '重命名会话' },
   },
 
   voice: {

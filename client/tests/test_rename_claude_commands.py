@@ -8,7 +8,8 @@ import pytest
 
 from rc_client.agents.claude import plugin as claude_plugin
 from rc_client.agents.claude.adapter import ClaudeRunner
-from rc_client.agents.claude.commands import COMMANDS
+from rc_client.agents.claude.commands import offered
+from rc_client.agents.registry import CommandsSpec
 from rc_client.errors import RcError
 from rc_client.models import Session
 from rc_client.registry import Registry
@@ -19,13 +20,15 @@ RENAME_COMMANDS = {"rename", "name"}
 REQUEST = "7d2e9c41-5b8a-4f36-9a1d-3c4e5f6a7b8c"
 
 
-def test_the_commands_claude_lists_are_exactly_compact() -> None:
-    assert [command.name for command in COMMANDS] == ["compact"]
+def test_a_rename_claude_reports_is_not_offered() -> None:
+    rows = [{"name": name, "description": "Rename", "builtin": True} for name in RENAME_COMMANDS]
+    listed = offered([*rows, {"name": "name", "source": "project"}], in_terminal=False)
+    assert RENAME_COMMANDS.isdisjoint(command.name for command in listed)
 
 
 async def test_a_session_with_no_process_lists_no_rename() -> None:
     session = Session(session_id="s1", device_id="d1", agent="claude", cwd="/repo")
-    listed = await claude_plugin.commands(session)
+    listed = await claude_plugin.commands(CommandsSpec(session))
     assert RENAME_COMMANDS.isdisjoint(command.name for command in listed)
 
 

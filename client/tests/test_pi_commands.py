@@ -20,6 +20,7 @@ from rc_client.agents.pi import frames as pi_frames
 from rc_client.agents.pi import paths as pi_paths
 from rc_client.agents.pi import plugin, slash
 from rc_client.agents.pi import runtime as pi_runtime
+from rc_client.agents.registry import CommandsSpec
 from rc_client.errors import RcError
 from rc_client.models import Session
 from rc_client.registry import Registry
@@ -192,7 +193,7 @@ async def test_the_plugin_answers_for_a_session_with_no_process(tmp_path: Path) 
     prompts = pi_runtime.home() / "agent" / "prompts"
     write_prompt(prompts, "release-notes", "---\ndescription: Notes\n---\nGo.\n")
     session = Session(session_id=SESSION, device_id="d1", agent="pi", cwd=str(tmp_path))
-    listed = await plugin.commands(session)
+    listed = await plugin.commands(CommandsSpec(session))
     assert [command.name for command in listed] == ["compact", "release-notes"]
 
 

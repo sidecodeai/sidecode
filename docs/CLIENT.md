@@ -106,6 +106,7 @@ directory to your `PATH` to call it by name.
   state/claude-settings.json  the hooks the shim passes to Claude Code (A51)
   state/claude-settings-no-batch.json  the same without `PostToolBatch`, the subagent hooks and `StopFailure`, for an older Claude Code
   state/claude-versions.json  the version of each `claude` executable the proxy has started
+  state/claude-personal/    links to the person's own Claude Code skills and commands, for its sessions (A80)
   state/channel.sock        where channel bridges register (see below)
   state/pi-extension.sock   where pi extensions register (see "pi")
   state/link.json           what the gateway link last said about itself
@@ -1264,11 +1265,61 @@ the agent's runner. The hub gates on the agent's `commands` capability, refuses 
 first, refuses one while a turn is running with `conflict` ("wait for the turn to finish"), and
 remembers the request id so a retry is not run twice. The runner echoes the command as a
 `user_message` under the request's id and reports what happened as ordinary events. A session with
-no live process answers `session.commands` from the plugin's `commands(session)` — what the agent's
-files say without starting anything — or with an empty list when the plugin has none. The commands
-each agent offers, and how its runner carries them out, are in that agent's section below. A command
-that only sets something — `/model`, `/permissions`, `/fast`, `/thinking`, and `/rename` or `/name`
-(A55) — is `session.set` and is never listed.
+no live process answers `session.commands` from the plugin's `commands(spec)` — what the agent's
+files say, or what Claude Code says of the session's directory — or with an empty list when the plugin
+has none. The commands each agent offers, and how its runner carries them out, are in that agent's
+section below. A command that only sets something — `/model`, `/permissions`, `/fast`, `/thinking`,
+and `/rename` or `/name` (A55) — is `session.set` and is never listed.
+
+### `/status` and `/skills` (A82)
+
+Every session offers the two, and the device answers them itself (`sessions/own_commands.py`) unless
+the agent has one of the name: a Codex session with a process has both, and a skill a person called
+`status` stays theirs in pi, Grok and Antigravity. The answer is one finished `tool_call` block, never
+announced by a running one, which would make the session read as working (`agents/command_report.py`;
+Codex's reports go the same way). It is made of what the device knows already, so nothing is started,
+resumed or asked of a model. That is why the two pass the gates above: they carry `anytime: true`, run beside a turn and beside a terminal in control, do not wait for another request
+to the session, and leave the session with whoever held it. They only look, so a resume that is scheduled
+after a usage limit (A35) stands, which every other command a person sends cancels.
+
+`/status` reads the session's record and the agent's entry in `device.agents`; a line whose fact is not
+known is left out. The context is that of the session's last `usage`, which a Claude Code in a terminal
+never reports. The version is that of the CLI in the terminal where one is attached, since that may be
+older than the one installed. The plan is named only where the agent has one account here, and its email
+never, because the answer is part of the conversation.
+
+`/skills` is the session's command list without the agent's own commands: the groups `Skills`,
+`Personal` (the person's own, which only Claude Code tells apart) and `Plugins`. Antigravity does not
+tell its skills from its commands, so it has one list of both. A Codex session with no process asks the shared daemon for `skills/list`, which needs no thread, and says so when the daemon is
+not connected. Codex's other reports, `/diff`, `/usage`, `/hooks` and `/mcp`, need no turn either and carry
+`anytime` while the session has a process; without one they open the session first, so there they do not.
+
+### Claude Code's commands (A80)
+
+**Where the list comes from.** Claude Code names its commands in its answer to `initialize`, the first
+thing the SDK asks of it. A session the device runs is asked itself. For a session in a terminal, or
+one with no process, the device starts a Claude Code in the session's directory for that question
+alone (`agents/claude/initialize.py`): no prompt, no turn, no transcript, none of the person's hooks
+and MCP servers. It takes a third of a second. The answer is kept for two minutes for each directory,
+settings layer and build of the CLI (`command_lists.py`); one that fails leaves the last answer
+standing, and `/compact` alone where there was none, and is tried again after ten seconds. A `claude` in a
+terminal reads the person's own settings, so it is asked with `user,project,local` and has their
+skills, commands and plugins. A session the device runs is asked, and run, with `[claude]
+setting_sources`, by default the project's, and with the person's own skills and commands beside them
+(see "The person's own skills and commands").
+
+**What of it is offered.** Everything a person, a project or a plugin added, and of Claude Code's own
+the ones named in `commands.py`. The table there leaves out settings, the lifecycle, what opens a
+panel in the terminal, upkeep of the CLI, and what is billed apart from the plan. So a command a new
+Claude Code brings is not offered until it is added there. `/context` and `/usage` are offered in a
+session the device runs, where they answer in words, and not in a terminal's, where the device cannot
+see the answer. A name the protocol cannot carry, one with a capital letter for instance, is left out.
+
+**How one is run.** The device looks the name up in that list first, since Claude Code hands an
+unknown `/name` to the model as a message; an unlisted name is `not_found`. In a session of the
+device's the line is the text of a turn. In a shared one it is typed into the terminal, see "The
+device types into the terminal (A40)". `/code-review ultra`, alone or behind `/loop`, is `bad_request`:
+it starts a review in the cloud that is billed apart.
 
 ## Usage limits, and resuming after one
 
@@ -1305,7 +1356,7 @@ time fires on waking.
 | The time passes, scheduled as `shared`, and the session reads as held by nobody (`control: "none"`) | `rescheduled` a minute on, and again, up to three times; after the third, `dropped` ("The terminal that owned this session was closed.") |
 | The resumed turn hits the limit again | `rescheduled` with `attempts + 1`; after the third such turn, `dropped` |
 | The time passes, and the send is refused as the terminal's (`conflict`), or because a live terminal CLI holds the session and its bridge has not reconnected, or because the process table could not be read (`timeout`) | `fired`, then `rescheduled` a minute on, and again, up to three times; the next refusal is `dropped`, with that refusal's own message |
-| The person sends a message or runs a command | `cancelled` ("you sent a message") |
+| The person sends a message or runs a command, one that only looks aside (A82) | `cancelled` ("you sent a message") |
 | A `shared` session's transcript says "Claude Code will continue automatically" (after "Wait here" in the usage-limit menu), on Claude Code 2.1.234 or later | `cancelled` at once ("Claude Code continues by itself once the limit resets"): the CLI goes on by itself after the reset, and a prompt would be a second continue (A63). Without those words, or for a version the device cannot read, the resume stays |
 | The switch goes off | every pending resume `cancelled`, on every session |
 
@@ -1415,8 +1466,8 @@ thread; after that it is taken to be gone. A daemon whose socket is there but th
 is left alone by the tick for 25 seconds, then one, two and at most five minutes in a row of
 failures, so that an attempt does not hold Codex requests up most of the time; one that answers
 resets the wait. A history read, a queue edit, a terminal and everything else
-never wait. The person's message or command still cancels a resume (A35) as it arrives, before
-it waits, and a resume that falls due while its agent is starting waits for a later pass rather
+never wait. The person's message or command, unless it only looks (A82), still cancels a resume (A35)
+as it arrives, before it waits, and a resume that falls due while its agent is starting waits for a later pass rather
 than fail on an agent nobody has asked about yet; one that meets an attempt to reach the Codex
 daemon is put off a minute, as for a terminal that has not dialled back. A quota read
 (`device.agents`) keeps this run's answer for an agent that has started: its detection may have
@@ -1533,7 +1584,10 @@ them: whose words a row holds is a different question from whether it holds any.
   `SharedControl.tick` in `sessions/shared.py`, and the next turn to start puts it back to
   `completed`. A tool result in the same row is published as usual.
 - **A slash command typed at the terminal.** The CLI records it as `<command-name>` with the argument
-  in `<command-args>`, and those are the person's keystrokes: `user_message {source: "terminal"}`
+  in `<command-args>`, a skill or a custom command with `<command-message>` in front, and one whose
+  answer only the person hears of, such as `/context` or `/rename`, in `system` rows of subtype
+  `local_command` instead of `user` ones. In every form those are the person's keystrokes:
+  `user_message {source: "terminal"}`
   whose text is the command as typed (`/model haiku`). It starts no turn, and it names no session:
   `models.py` `title_from_message` refuses a text that starts with a slash, because a command says
   what the person did to the CLI rather than what the conversation is about, and the CLI never
@@ -1543,6 +1597,7 @@ them: whose words a row holds is a different question from whether it holds any.
 - **The CLI's reply to a command.** `<local-command-stdout>` carries terminal escapes and is no
   block, but it is the end of what the command did, so it ends a turn that was running as `completed`
   and clears the memory above, which is what lets the same command typed twice be published twice.
+  In a `system` row it ends no turn, as such a command may be answered in the middle of one.
   `<local-command-caveat>`, `<command-message>` and `<command-args>` on their own stay hidden.
 
 ### What the terminal chose
@@ -1908,7 +1963,7 @@ does not have: see "Sessions Claude Code keeps in the background (A72)".
 | Answer the usage-limit menu | Yes since A63: a card with the menu's free options, Close and room for words; a row is pressed by its number only when the person picks it, Close and words are Escape; see "The usage-limit menu (A63)" |
 | Change model or effort | Yes since A40, typed into the terminal through its pickers, this session only; `conflict` while the terminal is busy, and the reply waits for the transcript to confirm; a model whose effort is capped takes the nearest level it has, which the reply reports |
 | Change permission mode | No, `unsupported`: change it in the terminal. The value is shown, read from the transcript (A17) |
-| `/compact` | Yes since A40, typed into the terminal; other commands are `unsupported` |
+| Slash commands | Yes, `/compact` since A40 and the others since A80, typed into the terminal with what follows them; a CLI older than 2.1.339 takes `/compact` only |
 | Rename | Yes since A55, typed into the terminal as `/rename <name>` and confirmed by the CLI's `custom-title` row; `conflict` while the terminal is busy or may still hold the text of an earlier rename nobody confirmed, `timeout` when no row comes or the proxy goes quiet; a name with an `@` or a trailing backslash is written as that row instead and never typed; `unsupported` when the session is not attached through the shim's terminal proxy or the terminal is gone |
 | Take over | No, `conflict`: the session is already attached |
 | Attachments | Yes since A49: the device writes the files and the words it injects end with their paths, which the CLI opens with `Read`; the bubble names the files and shows no path |
@@ -2137,7 +2192,7 @@ the ordinary Allow and Deny block, without `approval_kind`.
 A channel carries user text and nothing else, so a `shared` Claude session used to refuse every
 settings change. The shim now starts the CLI inside a pseudo-terminal the device owns, and the
 device types into it what you would type yourself: `/model` and `/effort` through their pickers,
-`/compact`, and `/rename <name>` (A55).
+`/rename <name>` (A55), and the slash commands an app sends (A80).
 
 ```
 your terminal → rc-client pty proxy → claude → rc-client channel bridge
@@ -2251,8 +2306,8 @@ else's terminal:
   `conflict` as well, until the person has used it (see "Renaming a session (A55)"). The model and
   the effort need no idle terminal from Claude Code 2.1.339 on: a running turn is no hindrance,
   everything else is (A79, below).
-- **Enter only on a prompt that holds the command alone (A79).** From the same version on, `/model`
-  and `/effort` are typed without Enter first. Then the device presses Ctrl+L, which makes the CLI
+- **Enter only on a prompt that holds the command alone (A79).** From the same version on, `/model`,
+  `/effort` and an app's command are typed without Enter first. Then the device presses Ctrl+L, which makes the CLI
   draw its whole screen again and changes nothing (2.1.126 and later), and reads the prompt box out
   of it: the lines between the last two rules, which open with `❯` and a no-break space. Only when
   they are the command and nothing else does Enter follow. Otherwise the letters are taken back with
@@ -2261,7 +2316,7 @@ else's terminal:
   behind. Neither can the list of commands the CLI offers, since a redraw brings the conversation
   with it, and that may show the same line. A question on screen has no prompt box, so it gets no
   Enter; one that comes up while the box holds text waits until the box is empty (2.1.339).
-- **Never the argument form**, except for `/rename`. `/model opus` and `/effort low` apply at once and
+- **Never the argument form of a setting**, except for `/rename`. `/model opus` and `/effort low` apply at once and
   save the choice as the person's default; `/rename <name>` saves nothing but the session's own name,
   so it is typed with its argument (see "Renaming a session (A55)"). The scripts walk the pickers — `/model` by row, `/effort` all the way left
   and then right to the level — and press `s`, which is this session only and writes no settings
@@ -2301,8 +2356,22 @@ else's terminal:
   confirmed like any other. A picker that does not open, or an answer that does not come within eight
   seconds, presses Escape and answers `conflict`; during a turn Escape would stop it, so there it is
   pressed only on a dialog that was seen open. The rows the device typed are claimed, so A32
-  draws no terminal bubble for them; `/compact` is echoed as the app's own `user_message` (A27) and
-  the compaction notice is A32's as before.
+  draws no terminal bubble for them.
+
+**A command an app sends is typed as one line (A80).** `/tidy notes.md` goes in as it stands, under
+the rules above, and Enter follows when the prompt box holds that line, white space aside: the box
+breaks a long one where it likes. The echo is the app's own `user_message` (A27), so the row the CLI
+writes is claimed, for ten minutes, because it writes `/compact`'s only when the conversation has been
+summarised. What the command does shows in the conversation, so the reply does not wait for it, and a
+turn it begins is the app's (`trigger: "remote"`). Some lines cannot be sent by Enter as they stand,
+and are `bad_request` before a key is pressed: one with a line break or a control character, one over
+900 characters, one that ends in a backslash, and one whose last word is `@…` or `:` with letters
+behind it, where Enter takes a row of the menu that opened. A long line can also fill more rows than
+the prompt box has in a small window. Only its end is then on screen, nothing says what else is in the
+box, and it is taken back with `bad_request`: 890 Chinese characters were too many for a window of 40
+rows, 600 were not. Taking a line back counts what is drawn as one character once, an emoji of several
+parts for instance, so no letter of the person's goes with it. Bracketed paste is never used, since a
+long one is folded and sent as an ordinary message.
 
 **During a turn the CLI writes no row (A79).** It takes `/model` and `/effort` at once and says so on
 its screen only: `Set effort level to max (this session only): …`, `Set model to Opus 5.6 for this
@@ -2327,8 +2396,7 @@ types nothing and answers `{}`. Claude reports `shared_interrupt: true` on the s
 `AgentInfo` gains `shared_settings_keys`. Claude reports `shared_settings: true` with
 `["model", "effort"]` and the `commands` capability **only while the shim is installed and first on
 `PATH`**; the permission mode has no command to type, so it stays what the terminal set and an app
-draws it as a value (A17). On a `remote` (SDK) Claude session the one command, `/compact`, is sent
-as prompt text with the same echo. A `shared` session started by an older shim has no proxy: the
+draws it as a value (A17). A `shared` session started by an older shim has no proxy: the
 device answers `conflict` until the CLI is started again.
 
 ### The usage-limit menu (A63)
@@ -2488,8 +2556,9 @@ Codex's app-server interprets nothing that begins with a slash: a `turn/start` w
 whose command list is a **fixed table written here** rather than something the agent is asked for,
 and every entry is a named method call. The table is the same whichever connection carries the
 session — the shared daemon or the device's own app-server — because `agents/codex/commands.py` is
-written against a `call(method, params)` coroutine that both provide, and it is the same for a
-session with no process at all, which is why `session.commands` can answer without waking anything.
+written against a `call(method, params)` coroutine that both provide, and a session with no process
+at all has it too, which is why `session.commands` can answer without waking anything; the device
+answers `/status` and `/skills` itself there (see "`/status` and `/skills` (A82)").
 
 Descriptions are Codex's own words, read out of the TUI's `/` popup in the 0.154.0 binary, trimmed
 only where the terminal promises something an app does not get: `/usage` cannot spend a usage-limit
@@ -3891,8 +3960,8 @@ it. The Claude CLI loads user-level settings by default, and those settings can 
 answer for you). So the daemon starts remote sessions with `setting_sources` set to `project` and
 `local` only.
 
-The practical effect: **anything scoped to your user does not apply to a remote session** — user-level
-MCP servers, skills, hooks, and `permissions.defaultMode`. Project settings (`.claude/settings.json`
+The practical effect: **what your user settings hold does not apply to a remote session** — MCP servers,
+plugins, hooks and `permissions.defaultMode`. Your own skills and commands do, see below. Project settings (`.claude/settings.json`
 in the working directory) and local settings (`.claude/settings.local.json`) do apply, so per-project
 MCP servers and hooks keep working.
 
@@ -3903,9 +3972,47 @@ To change it, add to `~/.rc-client/config.toml`:
 setting_sources = ["user", "project", "local"]
 ```
 
-Accepted values are `user`, `project` and `local`; anything else is ignored. Adding `user` back
+Accepted values are `user`, `project` and `local`; anything else is ignored. The names of the models
+and the list of commands are read with the same layers. Adding `user` back
 restores your full local configuration and, with it, the possibility that the machine approves a
 tool call before you see the card. When that happens the session shows a warning notice saying so.
+
+### The person's own skills and commands
+
+Without the user settings Claude Code leaves out `~/.claude/skills` and `~/.claude/commands` as well,
+so the device gives it these two in another way (`agents/claude/personal.py`): as a plugin, a folder in
+`~/.rc-client/state/claude-personal/` with a manifest and a link to each. `CLAUDE_CONFIG_DIR` is
+followed. Nothing under `~/.claude` is written. Everything else there stays out: the settings, the
+plugins and what claude.ai has synced.
+
+- **Names.** The plugin is called `user`, so a skill `mine` is `/user:mine` and a command `go` in the
+  folder `ccg` is `/user:ccg:go`. An app finds each by the name it has in a terminal as well, `ccg:go`,
+  which is among its `aliases`: Claude Code gives most skills that name itself, and the device gives it
+  to the others (`commands.py`), unless another command of the session has it, or Claude Code means one
+  of its own by it, offered or not (`terminal_names.py`), or the apps do. In the list they have a group of their own,
+  `Personal`, and the project's are under `Skills`; `/skills` marks them `[user]` and those
+  `[project]`. A `claude` in a terminal has the same ones as `/mine`, in the same group.
+- **The folder.** One plugin folder is made for each set of links and never changed, so a session that
+  runs keeps its own when `skills` or `commands` comes or goes, and the next one gets another. A folder
+  that is not exactly as the device made it, a file added for instance, is made anew before a session
+  starts with it. With neither of the two there is no plugin.
+- **What is broken.** The device only links; Claude Code reads. It leaves out a file or folder it cannot
+  read and a link to nowhere, lists one with a broken header by its text, and starts all the same.
+- **Links.** `skills` and `commands` may be links themselves, and so may the folder of a skill. Inside
+  `commands` Claude Code follows none in a plugin, a file's or a folder's, while in a terminal it does:
+  a command that lies behind such a link is missing here.
+- **Where an organisation forbids it.** With `disableSideloadFlags` in its managed settings Claude Code
+  ends at once when it is given a plugin folder. The device then starts it again without, and the
+  session has the project's skills only. A start that fails for another reason is tried twice for this.
+- **What they may approve.** What a skill allows holds here as in the terminal. `allowed-tools` in its
+  header approves those tools with no card, for the turn it is used in. A `PreToolUse` hook in its
+  header can approve too, and Claude Code keeps such a hook for the rest of the session, for whatever
+  runs after. When the model takes up a skill that has either, a card asks first; when the person names
+  it, nothing does. A project's skills do the same and did before.
+
+With `user` among the `setting_sources` they come with the settings, and no plugin is made.
+
+`disableSideloadFlags` itself was not tried: a script that refuses the flag stood in for it.
 
 ## Configuration
 

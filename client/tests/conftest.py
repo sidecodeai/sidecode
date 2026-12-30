@@ -18,6 +18,7 @@ from rc_client.agents.antigravity import runtime as antigravity_runtime
 from rc_client.agents.antigravity.presence import Holders
 from rc_client.agents.antigravity.service import AntigravityService
 from rc_client.agents.claude import account as claude_account
+from rc_client.agents.claude import command_lists, personal
 from rc_client.agents.claude import holders as claude_holders
 from rc_client.agents.claude import keychain as claude_keychain
 from rc_client.agents.claude import runtime as claude_runtime
@@ -47,6 +48,20 @@ def grok_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     home = tmp_path / "grok-home"
     monkeypatch.setattr(grok_runtime, "home", lambda: home)
+
+
+@pytest.fixture(autouse=True)
+def no_command_lists(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What a stand-in for Claude Code listed in one test is not what another test is told."""
+    monkeypatch.setattr(command_lists, "_kept", {})
+
+
+@pytest.fixture(autouse=True)
+def claude_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Where a session looks for the person's own skills and commands: a place without any."""
+    config = tmp_path / "claude-config"
+    monkeypatch.setattr(personal, "config_dir", lambda: config)
+    return config
 
 
 @pytest.fixture(autouse=True)

@@ -25,7 +25,7 @@ from rc_client.agents.grok.commands import (
     remember,
     store_path,
 )
-from rc_client.agents.registry import offline_commands
+from rc_client.agents.registry import CommandsSpec, offline_commands
 from rc_client.errors import RcError
 from rc_client.models import Command, Session
 
@@ -264,5 +264,5 @@ async def test_the_plugin_answers_for_a_session_with_no_process() -> None:
     listed = advertised(advertisement())
     remember(listed)
     session = Session(session_id="sess-1", device_id="d1", agent="grok", cwd="/tmp")
-    assert await grok_plugin.commands(session) == listed
-    assert await offline_commands("grok", session) == listed
+    assert await grok_plugin.commands(CommandsSpec(session)) == listed
+    assert await offline_commands("grok", CommandsSpec(session)) == listed

@@ -95,7 +95,15 @@ def _command(entry: Any) -> Command | None:
         description=description or name,
         argument=_argument(entry.get("input")),
         group=_group(entry.get("_meta")),
+        source=_source(entry.get("_meta")),
     )
+
+
+def _source(meta: Any) -> str | None:
+    """Whose a skill is, in Grok's own word: `user`, `project`, `bundled`, or a plugin's."""
+    if not isinstance(meta, Mapping):
+        return None
+    return "plugin" if meta.get("pluginName") else str(meta.get("scope") or "") or None
 
 
 def _one_line(text: str, limit: int) -> str:
@@ -161,7 +169,7 @@ def recall() -> list[Command]:
 
 def remember(commands: Sequence[Command]) -> None:
     """Keep the list for a session with no process. Never fails a live session."""
-    rows = [command.to_dict() for command in commands]
+    rows = [{**command.to_dict(), "source": command.source} for command in commands]
     if _from_dicts(rows) == recall():
         return
     payload = {"version": STORE_VERSION, "updated_ms": now_ms(), "commands": rows}
@@ -189,6 +197,7 @@ def _from_dicts(rows: Any) -> list[Command]:
                 description=description,
                 argument=str(row.get("argument") or "") or None,
                 group=str(row.get("group") or "") or None,
+                source=str(row.get("source") or "") or None,
             )
         )
     return listed

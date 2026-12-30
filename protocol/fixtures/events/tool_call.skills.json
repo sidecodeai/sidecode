@@ -1,0 +1,14 @@
+{
+  "seq": 48,
+  "ts": 1788944500048,
+  "kind": "tool_call",
+  "block_id": "a41c6e09-27d5-4fb8-93e2-d8b01f5c6a77",
+  "tool": "/skills",
+  "tool_kind": "other",
+  "title": "/skills",
+  "status": "succeeded",
+  "output": "3 skills\n  release-notes [project]: Draft release notes from the commits since the last tag\n  pdf-tables [project]: Extract tables from a PDF into CSV\n  codex:review [plugin]: Run a Codex review",
+  "started_at": 1788944500028,
+  "ended_at": 1788944500048,
+  "duration_ms": 20
+}

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { cx } from '../../lib/cx';
 import type { Choice } from '../../protocol/types';
 
@@ -6,15 +7,25 @@ export function ChoiceList({
   label,
   options,
   chosen,
+  takesFocus = false,
   onChoose,
 }: {
   label: string;
   options: Choice[];
   chosen: string | null;
+  /** The keys go on in it, with what is chosen. */
+  takesFocus?: boolean;
   onChoose: (id: string) => void;
 }) {
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (!takesFocus) return;
+    const choices = list.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [];
+    ([...choices].find((choice) => choice.ariaSelected === 'true') ?? choices[0])?.focus();
+  }, [takesFocus]);
+
   return (
-    <ul className="menu" role="listbox" aria-label={label}>
+    <ul className="menu" role="listbox" aria-label={label} ref={list}>
       {options.map((option) => (
         <li key={option.id} role="none">
           <button

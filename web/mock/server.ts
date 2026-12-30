@@ -1602,8 +1602,7 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
     }
 
     // A27: what the session's agent offers now. An agent without the
-    // capability answers `unsupported` and the apps draw nothing; A40 gives
-    // an attached Claude the one command its terminal can be typed.
+    // capability answers `unsupported`, and the apps draw none of its own.
     case 'session.commands': {
       const session = findSession(sessionId);
       if (!session) return replyError(conn, id, 'not_found', 'no such session');
@@ -1622,27 +1621,30 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       if (!agentFor(session)?.capabilities.includes('commands')) {
         return replyError(conn, id, 'unsupported', 'this agent has no slash commands');
       }
-      if (session.control === 'terminal') {
+      const name = String(frame.name ?? '');
+      const command = commandsFor(session.agent).find((one) => one.name === name);
+      // A82: what the device answers itself waits for nobody, a terminal in control included.
+      if (session.control === 'terminal' && command?.anytime !== true) {
         return replyError(conn, id, 'conflict', 'controlled by terminal; take over first');
       }
-      const name = String(frame.name ?? '');
-      if (!commandsFor(session.agent).some((command) => command.name === name)) {
-        return replyError(conn, id, 'not_found', `no command named /${name}`);
-      }
-      // A40: on a session the device types into, a running turn is a busy
-      // terminal rather than a busy agent, and the words say so.
-      if (typedSession(session, agentFor(session))) {
-        if (terminalBusy(session)) return replyError(conn, id, 'conflict', TERMINAL_BUSY);
-      } else if (inTurn(session)) {
-        return replyError(conn, id, 'conflict', 'wait for the turn to finish');
+      if (!command) return replyError(conn, id, 'not_found', `no command named /${name}`);
+      if (command.anytime !== true) {
+        // A40: on a session the device types into, a running turn is a busy
+        // terminal rather than a busy agent, and the words say so.
+        if (typedSession(session, agentFor(session))) {
+          if (terminalBusy(session)) return replyError(conn, id, 'conflict', TERMINAL_BUSY);
+        } else if (inTurn(session)) {
+          return replyError(conn, id, 'conflict', 'wait for the turn to finish');
+        }
+        cancelResumeOnSend(sessionId);
       }
       const argument = typeof frame.argument === 'string' ? frame.argument : undefined;
-      cancelResumeOnSend(sessionId);
       reply(conn, id, {});
       play(
         sessionId,
         commandScript(session.agent, name, argument, String(id)),
-        () => drainQueue(sessionId),
+        // A turn that goes on beside it takes the next queued message at its own end.
+        command.anytime === true ? undefined : () => drainQueue(sessionId),
       );
       return;
     }

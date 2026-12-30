@@ -249,6 +249,14 @@
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9_:.-]*$"
         },
+        "aliases": {
+          "description": "Other names of the same command (A80). An app finds it by them and sends `name`.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_:.-]*$"
+          }
+        },
         "description": {
           "type": "string"
         },
@@ -260,7 +268,11 @@
         "group": {
           "type": "string",
           "minLength": 1,
-          "description": "Where the command comes from, for sectioning a long list: `Skills`, `Prompts`, `Extensions`, `Built-in`. Absent when the agent draws no distinction."
+          "description": "Where the command comes from, for sectioning a long list: `Skills`, `Prompts`, `Extensions`, `Plugins`, `Workflows`, `Built-in`. Absent when the agent draws no distinction."
+        },
+        "anytime": {
+          "description": "True where the device answers the command itself, so that it runs also during a turn and while a terminal controls the session (A82).",
+          "type": "boolean"
         }
       },
       "required": [

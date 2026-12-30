@@ -14,7 +14,7 @@ Three rules make that safe to do to somebody else's terminal.
   nothing is queued. A person mid-sentence must never have characters appear.
   A turn does not keep the model and the effort from being changed where the CLI
   takes the two commands in one (A79).
-- **Never the argument form.** `/model opus` and `/effort low` apply at once
+- **Never the argument form of a setting.** `/model opus` and `/effort low` apply at once
   but save the choice as the person's default. The pickers, confirmed with `s`,
   are the only route this file knows.
 - **What the prompt box holds decides, where it can.** Counting keys cannot tell
@@ -32,10 +32,15 @@ Three rules make that safe to do to somebody else's terminal.
   and the session reports that one. During a turn the CLI writes neither row and
   says the answer on the screen only, so it is read there.
 
-`/rename` (amendment A55) is the one script that types an argument, because it
-saves nothing but the session's own name. It keeps the idle gate, and what
-decides it is the transcript too: the CLI's own `custom-title` row, not its
-wording. A name the prompt box would read more into than text is never typed.
+`/rename` (amendment A55) types an argument, because it saves nothing but the
+session's own name. It keeps the idle gate, and what decides it is the
+transcript too: the CLI's own `custom-title` row, not its wording. A name the
+prompt box would read more into than text is never typed.
+
+A command an app sends (amendment A80) is typed with what follows it, as one
+line, into an idle terminal whose prompt box can be checked. What it does shows
+in the conversation, so nothing is waited for, and a line that Enter would not
+send as it stands is refused before a key is pressed.
 
 Stopping a turn (amendment A42) is the one script those rules do not fit. Escape
 is what the person would press, and a running turn is exactly when they want it
@@ -55,6 +60,7 @@ import asyncio
 import itertools
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -84,6 +90,11 @@ UNCONFIRMED = (
 # And one the device cannot type into at all: the CLI is open in a terminal whose
 # keyboard is not the device's, so there is nothing to type a rename into.
 NOT_TYPEABLE = "the session is open in a terminal this device cannot type into; rename it there"
+# What a command says to a CLI whose prompt box cannot be checked before Enter (A80).
+TOO_OLD = "this Claude Code is too old to be sent this command; update it on the computer"
+# What a line says that fills more rows than the prompt box has in that window, which
+# leaves no telling what else is in it (A80).
+TOO_TALL = "the terminal's window is too small to check a line this long; make it shorter"
 # What a Stop says while the CLI is waiting on the person (A42).
 ANSWER_FIRST = "answer the prompt first"
 # And every script while Claude Code's usage-limit menu may be on screen (A63).
@@ -109,6 +120,9 @@ CONFIRM_TIMEOUT = 8.0
 # How long a typed command stays claimed, so its transcript row is known for
 # ours however late the tailer gets to it.
 ECHO_WINDOW = 30.0
+# How much longer the row of an app's command is: Claude Code writes `/compact`'s
+# only when the conversation has been summarised.
+LATE_ECHO = 600.0
 # How often a rename asks the transcript reader to look again while it waits,
 # and how long the rows it leaves are still taken for its own once it is done.
 RENAME_POLL = 0.4
@@ -135,6 +149,18 @@ EFFORT_COMMAND = "/effort"
 COMPACT_COMMAND = "/compact"
 RENAME_COMMAND = "/rename"
 EXIT_COMMAND = "/exit"
+
+# The longest line that is typed: the prompt box of a longer one cannot be read back.
+MAX_LINE = 900
+# How much of a line's end tells that the box holds it and shows no more than its end.
+END_SHOWN = 60
+# The kinds of character never typed: controls, both separators, halves of a character.
+_UNTYPED = frozenset({"Cc", "Zl", "Zp", "Cs"})
+# What is drawn as part of the character before it, beside the marks: the joiner that ties
+# emoji together, their skin tones, and the vowels and finals of a taken-apart Hangul syllable.
+ZERO_WIDTH_JOINER = "\u200d"
+_FLAG = re.compile("[\U0001f1e6-\U0001f1ff]")
+_JOINING = re.compile("[\u200d\U0001f3fb-\U0001f3ff\u1160-\u11ff]")
 
 # What the CLI prints when it has taken the change, matched loosely: the rest
 # of the sentence says where it was saved, which is what we are avoiding.
@@ -234,9 +260,9 @@ class Unconfirmed:
 class TypedCommand:
     """A command the device typed, waiting for the transcript to say it ran.
 
-    `confirms` is what the CLI's own answer says; a command that only needs
-    its row claimed — `/compact`, whose outcome is the compaction the apps hear
-    about anyway — leaves it empty. `done` gets the whole answer, lower case,
+    `confirms` is what the CLI's own answer says; a command typed for an app,
+    whose outcome is in the conversation and which only needs its row claimed,
+    leaves it empty. `done` gets the whole answer, lower case,
     or `None` when the CLI said something else or the script gave up. A rename
     is `by_title`: what it waits for is the CLI's `custom-title` row, and `done`
     gets the name that row carries (A55).
@@ -252,6 +278,10 @@ class TypedCommand:
     @property
     def expired(self) -> bool:
         return time.monotonic() >= self.expires_at
+
+    def echoed_by(self, command: str) -> bool:
+        """Whether a row of `command` is this one's own (A80)."""
+        return command == self.command and time.monotonic() < self.expires_at + LATE_ECHO
 
     def resolve(self, answer: str | None) -> None:
         if self.done is not None and not self.done.done():
@@ -388,6 +418,51 @@ def typeable(name: str) -> bool:
     return "@" not in name and not name.endswith("\\")
 
 
+def untypeable(line: str) -> str | None:
+    """Why a command's line cannot be typed as it is, or None where it can (A80).
+
+    A line break or a control character would end it early or press a key. Enter behind a
+    backslash inserts a line break, and behind the start of a file's or an emoji's name it takes
+    a row of the menu that opened for it, as seen on Claude Code 2.1.358.
+    """
+    last = line.split()[-1]
+    if any(unicodedata.category(character) in _UNTYPED for character in line):
+        return "a command typed into the terminal is one line without control characters"
+    if len(line) > MAX_LINE:
+        return f"a command typed into the terminal has at most {MAX_LINE} characters"
+    if line.endswith("\\"):
+        return "a command typed into the terminal cannot end in a backslash"
+    if last.startswith("@") or (last.startswith(":") and any(map(str.isalpha, last))):
+        return f"a command typed into the terminal cannot end in {last[0]} and a name"
+    return None
+
+
+def _letters(text: str) -> str:
+    """What a line and the box holding it have in common.
+
+    The box breaks a long line where it likes, and composes an accent with its letter.
+    """
+    return "".join(unicodedata.normalize("NFC", text).split())
+
+
+def presses(line: str) -> int:
+    """How many backspaces take a typed line back, never more: a further one is somebody's letter.
+
+    The prompt box deletes what is drawn as one character at once, an accent with its letter or
+    an emoji of several parts.
+    """
+    drawn = 0
+    before = ""
+    for character in line:
+        extends = unicodedata.category(character)[0] == "M" or _JOINING.match(character)
+        pair = _FLAG.match(before) and _FLAG.match(character)
+        if not (extends or pair or before == ZERO_WIDTH_JOINER):
+            drawn += 1
+        # The third letter of a row of flags begins the second flag.
+        before = "" if pair else character
+    return drawn
+
+
 def may_hold(screen: str, name: str) -> bool:
     """Whether a typed `/rename <name>` may still be in the prompt box: its start is on screen.
 
@@ -485,18 +560,28 @@ class Typist:
             raise
         await self.entry.channel.set_meta(effort=taken)
 
-    async def compact(self, block_id: str) -> None:
-        """`/compact`: the command's own row in the transcript is our echo."""
-        await self._gate()
-        pending = self.control.expect(self.entry, COMPACT_COMMAND)
+    async def command(self, line: str, block_id: str) -> None:
+        """A command of the session's, with what follows it: its row in the transcript is our echo.
+
+        What it does is the CLI's to show, so nothing is waited for (A80).
+        """
+        name = line.partition(" ")[0]
+        reason = untypeable(line)
+        if reason is not None:
+            raise RcError("bad_request", reason)
+        if self._checkable:
+            await self._idle()
+        elif name == COMPACT_COMMAND:
+            await self._gate()
+        else:
+            raise RcError("unsupported", TOO_OLD)
+        pending = self.control.expect_echo(self.entry, name)
         try:
-            await self.link.keys(COMPACT_COMMAND + ENTER)
+            await self._enter(line)
         except RcError:
             self.control.unclaim(self.entry, pending)
             raise
-        await self.entry.channel.emit(
-            "user_message", block_id=block_id, text=COMPACT_COMMAND, source="remote"
-        )
+        await self.entry.channel.emit("user_message", block_id=block_id, text=line, source="remote")
 
     async def rename(self, name: str) -> str:
         """`/rename <name>`: the name the CLI took, from its own `custom-title` row (A55).
@@ -581,18 +666,22 @@ class Typist:
 
     async def _gate(self) -> None:
         """Nothing is typed into a terminal somebody else is using, or a menu is up in (A63)."""
+        if (await self._idle()).draft > 0:
+            raise RcError("conflict", UNSENT)
+
+    async def _idle(self) -> TerminalState:
+        """The gate without the count of keys, for a line the prompt box is checked for (A79)."""
         state = self.entry.shared
         if state is not None and state.limit is not None:
             raise RcError("conflict", LIMIT_MENU)
         if state is None or not state.injectable:
             raise RcError("conflict", BUSY)
-        if (await self._quiet()).draft > 0:
-            raise RcError("conflict", UNSENT)
+        return await self._quiet()
 
     async def _settings_gate(self) -> None:
         """The gate of the model and the effort, which a turn under way need not keep shut (A79)."""
         state = self.entry.shared
-        if state is None or not self._takes_commands_in_turn:
+        if state is None or not self._checkable:
             await self._gate()
             return
         if state.limit is not None:
@@ -605,7 +694,8 @@ class Typist:
         await self._quiet()
 
     @property
-    def _takes_commands_in_turn(self) -> bool:
+    def _checkable(self) -> bool:
+        """Whether the prompt box can be read before Enter, and a setting typed during a turn."""
         state = self.entry.shared
         return state is not None and takes_settings_in_turn(state.attachment.claude_version)
 
@@ -622,30 +712,35 @@ class Typist:
         return terminal
 
     async def _enter(self, command: str) -> None:
-        """Run a command that opens a dialog, once the prompt box is seen to hold it alone (A79).
+        """Run a command, once the prompt box is seen to hold its line and nothing else (A79).
 
         The redraw shows the box as it is, so words of the person's, however they
         came there, are never sent with the command: its letters are taken back.
         """
-        if not self._takes_commands_in_turn:
+        if not self._checkable:
             self._ran = True
             await self.link.keys(command + ENTER, clear=True)
             return
         await self.link.keys(command)
         await self.link.keys(REDRAW, clear=True)
         held: str | None = None
+        drawn = ""
         deadline = time.monotonic() + REDRAW_TIMEOUT
         while time.monotonic() < deadline:
-            held = prompt_box((await self.link.screen()).text)
-            if held == command:
+            drawn = (await self.link.screen()).text
+            held = prompt_box(drawn)
+            if held is not None and _letters(held) == _letters(command):
                 self._ran = True
                 await self.link.keys(ENTER, clear=True)
                 return
             await asyncio.sleep(POLL_INTERVAL)
-        await self.link.keys(BACKSPACE * len(command))
+        await self.link.keys(BACKSPACE * presses(command))
         state = self.entry.shared
         if state is not None and state.asking:
             raise RcError("conflict", ANSWER_FIRST)
+        long = len(command) > END_SHOWN
+        if held is None and long and _letters(command[-END_SHOWN:]) in _letters(drawn):
+            raise RcError("bad_request", TOO_TALL)
         raise RcError("conflict", UNSENT if held else BUSY)
 
     async def _apply(self) -> None:
@@ -779,7 +874,7 @@ class Typist:
                     continue
                 shown = redraw.between(text, *sentence) or shown
                 fits = any(line.startswith(asked.lower()) for line in shown)
-                if not self._takes_commands_in_turn or now < by_row or not shown:
+                if not self._checkable or now < by_row or not shown:
                     continue
                 if fits or now >= prompted:
                     self.control.unclaim(self.entry, pending)

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from ...errors import RcError
-from ...models import AgentInfo, Command, Session
+from ...models import AgentInfo, Command
 from ..base import SessionRunner
-from ..registry import CloseSpec, DetectContext, RenameSpec, RunnerSpec
+from ..registry import CloseSpec, CommandsSpec, DetectContext, RenameSpec, RunnerSpec
 from . import account, ending, install, naming, runtime, slash
 from . import catalog as catalogue
 from .adapter import PiRunner
@@ -63,7 +63,7 @@ async def detect(context: DetectContext) -> AgentInfo:
     )
 
 
-async def commands(session: Session) -> list[Command]:
+async def commands(spec: CommandsSpec) -> list[Command]:
     """What a pi session offers with no process running (A27).
 
     The working directory is not consulted: the session would be resumed with

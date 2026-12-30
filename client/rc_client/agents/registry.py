@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import asyncio
 import importlib
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
+from ..config import DEFAULT_CLAUDE_SETTING_SOURCES
 from ..errors import RcError
 from ..models import AgentInfo, Command, Session
 from .base import SessionRunner
@@ -64,6 +65,8 @@ class DetectContext:
     # How this device dials out, as `config.toml` keeps it: `""` is direct. The one call a
     # detection makes over the network, the Anthropic quota read, dials the same way (A33).
     proxy: str = ""
+    # `[claude] setting_sources`: the settings a Claude session of the device's reads.
+    claude_sources: Sequence[str] = DEFAULT_CLAUDE_SETTING_SOURCES
 
 
 @dataclass(slots=True)
@@ -79,6 +82,8 @@ class RunnerSpec:
     # Set once the machine's Grok leader is in play (A28); absent means the
     # private-child path.
     grok_leader: GrokLeaderService | None = None
+    # As in `DetectContext`.
+    claude_sources: Sequence[str] = DEFAULT_CLAUDE_SETTING_SOURCES
 
     @property
     def channel(self) -> SessionChannel:
@@ -87,6 +92,26 @@ class RunnerSpec:
     @property
     def session(self) -> Session:
         return self.entry.session
+
+
+@dataclass(slots=True)
+class CommandsSpec:
+    """What an adapter says the commands of a session with no process of the device's from (A27)."""
+
+    session: Session
+    # The agent's executable, where there is one.
+    path: str | None = None
+    # As in `DetectContext`.
+    claude_sources: Sequence[str] = DEFAULT_CLAUDE_SETTING_SOURCES
+    codex_daemon: CodexDaemonService | None = None
+
+
+# `async def commands(spec) -> list[Command]` on a plugin module, for the list it knows without
+# starting a session: Codex's fixed table, pi's prompt templates and skills on disk, the list Grok
+# last advertised, what Claude Code reports for the session's directory.
+CommandsHook = Callable[[CommandsSpec], Awaitable[list[Command]]]
+# `async def skills(spec) -> str` on a plugin module, when that list does not hold the skills (A82).
+SkillsHook = Callable[[CommandsSpec], Awaitable[str]]
 
 
 @dataclass(slots=True)
@@ -247,18 +272,19 @@ def terminal_conflict(agent: str) -> str | None:
     return words if isinstance(words, str) and words else None
 
 
-async def offline_commands(agent: str, session: Session) -> list[Command]:
+async def offline_commands(agent: str, spec: CommandsSpec) -> list[Command]:
     """What a session with no live process can still be said to offer (A27).
 
-    A plugin may expose `async def commands(session) -> list[Command]` for the
-    list it knows without starting anything: Codex's fixed table, pi's prompt
-    templates and skills on disk, the list Grok last advertised. Without it the
-    answer is empty until the session is resumed.
+    Nothing until the session is resumed, for a plugin without the hook.
     """
-    offline = getattr(await load(agent), "commands", None)
-    if offline is None:
-        return []
-    return list(await offline(session))
+    hook = cast("CommandsHook | None", getattr(await load(agent), "commands", None))
+    return list(await hook(spec)) if hook is not None else []
+
+
+async def offline_skills(agent: str, spec: CommandsSpec) -> str | None:
+    """What `/skills` says in a session with no live process (A82); None to go by its commands."""
+    hook = cast("SkillsHook | None", getattr(await load(agent), "skills", None))
+    return await hook(spec) if hook is not None else None
 
 
 async def close_terminal_in_agent(agent: str, spec: CloseSpec) -> bool:

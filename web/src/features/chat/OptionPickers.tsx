@@ -4,14 +4,14 @@
  * offers and what is chosen, never a session, so a conversation and a session
  * that does not exist yet are given the same pickers.
  */
-import { useMemo, useRef } from 'react';
+import { useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { Zap } from 'lucide-react';
-import { Popover } from '../../components/Popover';
+import { Popover, type PopoverHandle } from '../../components/Popover';
 import { cx } from '../../lib/cx';
 import { agentLabel, strings } from '../../strings';
 import type { AgentInfo, SharedSettingKey } from '../../protocol/types';
 import { ChoiceList } from './ChoiceList';
-import { ModelCard } from './ModelCard';
+import { ModelCard, type CardPart } from './ModelCard';
 import { labelOf, namedModels, namedOptions } from './modelLabels';
 import type { SessionOptions } from './sessionOptions';
 import { useWordFit } from './wordFit';
@@ -25,7 +25,14 @@ export interface PickedOptions {
   permission_mode: string | null;
 }
 
+/** For a command that opens one of them (A82). */
+export interface PickersHandle {
+  /** The list opens as from its word, and the focus goes back to `opener` with it. */
+  open: (picker: CardPart | 'permissions', opener: HTMLElement | null) => void;
+}
+
 interface Props {
+  ref?: Ref<PickersHandle> | undefined;
   agentId: string;
   /** What the device says the agent offers, or null while it is not known. */
   agent: AgentInfo | null;
@@ -42,7 +49,7 @@ interface Props {
   side?: 'top' | 'bottom';
 }
 
-export function OptionPickers({ agentId, agent, value, canSet, onSet, side = 'top' }: Props) {
+export function OptionPickers({ ref, agentId, agent, value, canSet, onSet, side = 'top' }: Props) {
   const { models, modes, efforts, speeds } = useMemo(
     () => ({
       models: namedModels(agent?.models),
@@ -51,6 +58,21 @@ export function OptionPickers({ agentId, agent, value, canSet, onSet, side = 'to
       speeds: namedOptions(agent?.speeds),
     }),
     [agent],
+  );
+
+  const modeList = useRef<PopoverHandle>(null);
+  const card = useRef<PopoverHandle>(null);
+  /** The part of the card that was asked for last. */
+  const [part, setPart] = useState<CardPart | null>(null);
+  useImperativeHandle(
+    ref,
+    () => ({
+      open: (picker, opener) => {
+        if (picker !== 'permissions') setPart(picker);
+        (picker === 'permissions' ? modeList : card).current?.openFrom(opener);
+      },
+    }),
+    [],
   );
 
   const modeText = labelOf(modes, value.permission_mode);
@@ -70,6 +92,7 @@ export function OptionPickers({ agentId, agent, value, canSet, onSet, side = 'to
       {canSet('permission_mode') ? (
         modes.length > 0 ? (
           <Popover
+            ref={modeList}
             side={side}
             align="start"
             chevron={false}
@@ -80,11 +103,12 @@ export function OptionPickers({ agentId, agent, value, canSet, onSet, side = 'to
             triggerClassName="composer-word"
             label={<WordLabel text={modeText ?? strings.composer.permissionMode} />}
           >
-            {(close) => (
+            {(close, fromElsewhere) => (
               <ChoiceList
                 label={strings.composer.permissionMode}
                 options={modes}
                 chosen={value.permission_mode}
+                takesFocus={fromElsewhere}
                 onChoose={(permission_mode) => {
                   onSet({ permission_mode });
                   close();
@@ -102,6 +126,7 @@ export function OptionPickers({ agentId, agent, value, canSet, onSet, side = 'to
       {cardLive ? (
         hasCard ? (
           <Popover
+            ref={card}
             side={side}
             // The last word of the row: its card opens towards the middle of the bar.
             align="end"
@@ -113,13 +138,15 @@ export function OptionPickers({ agentId, agent, value, canSet, onSet, side = 'to
             triggerClassName="composer-word"
             label={<WordLabel text={runs} extra={howHard} fast={speedText !== null} />}
           >
-            {() => (
+            {(_, fromElsewhere) => (
               <ModelCard
+                key={fromElsewhere ? part : null}
                 agentId={agentId}
                 value={value}
                 models={models}
                 efforts={efforts}
                 speeds={speeds}
+                part={fromElsewhere ? part : null}
                 canSet={canSet}
                 onSet={onSet}
               />

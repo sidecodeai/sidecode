@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from ... import __version__
 from ...errors import AgentStarting, RcError
-from ...models import AgentInfo, Choice, Command, Session
+from ...models import AgentInfo, Choice, Command
 from .. import budget
 from ..base import SessionRunner
-from ..registry import CloseSpec, DetectContext, RenameSpec, RunnerSpec
-from . import account, ending, naming, runtime
+from ..registry import CloseSpec, CommandsSpec, DetectContext, RenameSpec, RunnerSpec
+from . import account, ending, naming, reports, runtime
 from . import commands as slash
 from .adapter import CodexRunner
 from .daemon.rpc import handshake_ok
@@ -77,13 +77,21 @@ async def detect(context: DetectContext) -> AgentInfo:
     )
 
 
-async def commands(session: Session) -> list[Command]:
+async def commands(spec: CommandsSpec) -> list[Command]:
     """The table a session offers before anything is running (A27).
 
-    Codex's list is fixed, so a session with no process answers exactly what a
-    live one does and an app can draw the menu without waking the agent.
+    Codex's list is fixed, so an app can draw the menu without waking the agent.
     """
-    return slash.listing()
+    return slash.offline()
+
+
+async def skills(spec: CommandsSpec) -> str:
+    """The skills of a session with nothing running, which that table does not hold (A82)."""
+    daemon = spec.codex_daemon
+    if daemon is None or not daemon.ready:
+        return "Codex is not connected here; its skills are listed once the session is open"
+    result = await daemon.client.request("skills/list", {"cwds": [spec.session.cwd]})
+    return reports.skills_text(result.get("data"))
 
 
 async def build_runner(spec: RunnerSpec) -> SessionRunner:

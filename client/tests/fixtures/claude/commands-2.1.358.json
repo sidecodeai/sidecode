@@ -1,0 +1,409 @@
+{
+ "about": "The commands Claude Code 2.1.358 listed in its answer to `initialize`, in a scratch project with a skill, a command and a command in a folder; long descriptions are cut.",
+ "commands": [
+  {
+   "name": "probe-skill",
+   "description": "A skill of the project, for a probe. It does nothing. (project)",
+   "argumentHint": "[what] [where]",
+   "source": "project",
+   "descriptionEnding": " (project)"
+  },
+  {
+   "name": "probe-cmd",
+   "description": "A custom command of the project, for a probe (project)",
+   "argumentHint": "[file]",
+   "source": "project",
+   "descriptionEnding": " (project)"
+  },
+  {
+   "name": "sub:Nested_Cmd",
+   "description": "Reply with the single word ok. (project)",
+   "argumentHint": "",
+   "source": "project",
+   "descriptionEnding": " (project)"
+  },
+  {
+   "name": "compact",
+   "description": "Free up context by summarizing the conversation so far",
+   "argumentHint": "<optional custom summarization instructions>",
+   "builtin": true,
+   "hostLineRunsOwn": true
+  },
+  {
+   "name": "clear",
+   "description": "Start a new session with empty context; loops carry over, and the old one stays in /resume",
+   "argumentHint": "[name]",
+   "aliases": [
+    "reset",
+    "new"
+   ],
+   "builtin": true
+  },
+  {
+   "name": "goal",
+   "description": "Set a goal — keep working until the condition is met",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "usage",
+   "description": "Show session cost, plan usage, and what's contributing to your limits",
+   "argumentHint": "",
+   "aliases": [
+    "cost",
+    "stats"
+   ],
+   "builtin": true
+  },
+  {
+   "name": "code-review",
+   "description": "Review the current diff, or a PR number/branch/path target, for correctness bugs (plus, from medium up on most models, b",
+   "argumentHint": "[low|medium|high|xhigh|max|ultra] [--fix] [--comment] [<pr#>|<branch>|<path>] [--include-nits] [--include-pre-existing] [--stack] [--max-findings <n>|all]",
+   "aliases": [
+    "review"
+   ],
+   "builtin": true,
+   "menuDescription": "Review the current diff or a PR for bugs"
+  },
+  {
+   "name": "advisor",
+   "description": "Let Claude consult a stronger model at key moments",
+   "argumentHint": "[fable|opus|sonnet|off]",
+   "builtin": true
+  },
+  {
+   "name": "context",
+   "description": "Show current context usage",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "loop",
+   "description": "Run a prompt or slash command on a recurring interval (e.g. /loop 5m /foo). Omit the interval to let the model self-pace.",
+   "argumentHint": "[interval] [prompt]",
+   "aliases": [
+    "proactive"
+   ],
+   "builtin": true,
+   "menuDescription": "Repeat a prompt or command on an interval (e.g. /loop 5m /foo)"
+  },
+  {
+   "name": "reload-skills",
+   "description": "Pick up skills added or changed on disk during this session",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "deep-research",
+   "description": "Deep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited report. (dynamic workflow)",
+   "argumentHint": "",
+   "builtin": true,
+   "source": "workflow",
+   "descriptionEnding": " (dynamic workflow)"
+  },
+  {
+   "name": "design-sync",
+   "description": "Publish a React design system to a Design System artifact on claude.ai. This runs a converter that bundles the real comp",
+   "argumentHint": "[<project hint, e.g. \"Acme DS\">]",
+   "builtin": true,
+   "menuDescription": "Sync your design system to Claude Design"
+  },
+  {
+   "name": "dataviz",
+   "description": "Use this skill whenever you are about to create ANY chart, graph, plot, dashboard, or data visualization, in ANY output",
+   "argumentHint": "",
+   "builtin": true,
+   "menuDescription": "Chart and dashboard design guidance"
+  },
+  {
+   "name": "update-config",
+   "description": "Use this skill to configure the Claude Code harness via settings.json. Automated behaviors (\"from now on when X\", \"each",
+   "argumentHint": "",
+   "builtin": true,
+   "menuDescription": "Change settings: hooks, permissions, environment variables"
+  },
+  {
+   "name": "verify",
+   "description": "Verify that a code change actually does what it's supposed to by exercising it end-to-end and observing behavior — drive",
+   "argumentHint": "",
+   "builtin": true,
+   "menuDescription": "Try your change and report if it works"
+  },
+  {
+   "name": "debug",
+   "description": "Enable debug logging for this session and help diagnose issues",
+   "argumentHint": "[issue description]",
+   "builtin": true,
+   "menuDescription": "Turn on debug logging and investigate problems"
+  },
+  {
+   "name": "simplify",
+   "description": "Review the changed code for reuse, simplification, efficiency, and altitude cleanups, then apply the fixes. Quality only — it does not hunt for bugs; use /code-review for that.",
+   "argumentHint": "[<target>]",
+   "builtin": true,
+   "menuDescription": "Clean up the changed code without changing behavior"
+  },
+  {
+   "name": "batch",
+   "description": "Research and plan a large-scale change, then execute it in parallel across 5–30 isolated worktree agents that each open a PR.",
+   "argumentHint": "<instruction>",
+   "builtin": true,
+   "menuDescription": "Plan a large change; background agents each open a PR"
+  },
+  {
+   "name": "fewer-permission-prompts",
+   "description": "Scan your transcripts for common read-only Bash and MCP tool calls, then add a prioritized allowlist to project .claude/settings.json to reduce permission prompts.",
+   "argumentHint": "",
+   "builtin": true,
+   "menuDescription": "Pre-approve safe read-only commands based on your usage"
+  },
+  {
+   "name": "doctor",
+   "description": "Health-check the user's Claude Code setup and fix issues: diagnose installation health — what the `claude doctor` termin",
+   "argumentHint": "[prompt-audit [<path>]]",
+   "aliases": [
+    "checkup"
+   ],
+   "builtin": true,
+   "menuDescription": "Health-check your setup and fix issues: installation, unused extensions, duplicated or bloated memory files, slow hooks, updates, permissions"
+  },
+  {
+   "name": "claude-approvals",
+   "description": "Use BEFORE creating, changing, cleaning up or explaining a Claude Approvals policy file (.claude/approvals.yml) or custo",
+   "argumentHint": "[what to change or explain]",
+   "builtin": true,
+   "menuDescription": "Edit, explain, or tune a Claude Approvals policy file or classifier"
+  },
+  {
+   "name": "schedule",
+   "description": "Create, update, list, or run cloud scheduled tasks (formerly \"routines\"): each starts a cloud agent on a cron schedule or once at a set time.",
+   "argumentHint": "",
+   "aliases": [
+    "routines"
+   ],
+   "builtin": true,
+   "menuDescription": "Create and manage scheduled tasks that run in the cloud"
+  },
+  {
+   "name": "eval-builder",
+   "description": "Test and tune code review, or a Claude Approvals classifier, on this repo's past. Use when the user asks how well either works on their code, or asks about its eval set, run, or result.",
+   "argumentHint": "[question about the eval]",
+   "builtin": true,
+   "menuDescription": "Measure how well /code-review and Approvals classifiers work on this repo"
+  },
+  {
+   "name": "claude-api",
+   "description": "Reference for the Claude API, SDKs, model migration and the `ant` CLI, which manages the user's account.\nMore on when to use it.",
+   "argumentHint": "",
+   "builtin": true,
+   "menuDescription": "Build and debug apps that use the Claude API"
+  },
+  {
+   "name": "workflow-authoring",
+   "description": "Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load b",
+   "argumentHint": "",
+   "builtin": true,
+   "menuDescription": "Load the reference for writing Workflow tool scripts"
+  },
+  {
+   "name": "run",
+   "description": "Launch and drive this project's app to see a change working. Use when asked to run, start, or screenshot the app, or to",
+   "argumentHint": "",
+   "builtin": true,
+   "menuDescription": "Launch this project’s app to see your change working"
+  },
+  {
+   "name": "run-skill-generator",
+   "description": "Author or improve the run-<unit> skill - a per-project skill that tells agents how to build, launch, and drive this proj",
+   "argumentHint": "",
+   "builtin": true,
+   "menuDescription": "Create a skill that knows how to run this project’s app"
+  },
+  {
+   "name": "plugin-authoring",
+   "description": "Make a mod: a change to Claude's own interface or behaviour, such as a theme, a panel or pane that stays beside the chat",
+   "argumentHint": "",
+   "builtin": true,
+   "menuDescription": "Write a mod: a live pane, view or behaviour change in Claude Code"
+  },
+  {
+   "name": "agents",
+   "description": "(removed) Ask Claude to create/manage subagents, or edit .claude/agents/",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "auto-mode-setup",
+   "description": "Teach auto mode about your environment, plus optional rule tweaks",
+   "argumentHint": "[--request-id <uuid>] (--wizard posture=… scope=… depth=… --propose | --expect-sha256 <64-hex> --apply-file <path>)",
+   "builtin": true,
+   "hostLineRunsOwn": true
+  },
+  {
+   "name": "autocompact",
+   "description": "Set how full the context gets before auto-summarizing",
+   "argumentHint": "[auto|<tokens>]",
+   "builtin": true,
+   "hostLineRunsOwn": true
+  },
+  {
+   "name": "color",
+   "description": "Set the prompt bar color for this session",
+   "argumentHint": "[red|blue|green|yellow|purple|orange|pink|cyan|default]",
+   "builtin": true
+  },
+  {
+   "name": "config",
+   "description": "Set a setting by key",
+   "argumentHint": "key=value",
+   "aliases": [
+    "settings"
+   ],
+   "builtin": true
+  },
+  {
+   "name": "output-style",
+   "description": "List output styles or switch to one",
+   "argumentHint": "[style]",
+   "builtin": true
+  },
+  {
+   "name": "effort",
+   "description": "Set the model's effort level",
+   "argumentHint": "<low|medium|high|xhigh|max|auto|ultracode [on|off]>",
+   "builtin": true
+  },
+  {
+   "name": "fast",
+   "description": "Toggle fast mode (Opus 5.5)",
+   "argumentHint": "[on|off]",
+   "builtin": true
+  },
+  {
+   "name": "focus",
+   "description": "Toggle focus view: just your prompt, summary, and response",
+   "argumentHint": "[on|off]",
+   "builtin": true
+  },
+  {
+   "name": "heapdump",
+   "description": "Dump the JS heap to the Desktop; on Linux with no Desktop folder, the home directory",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "init",
+   "description": "Initialize a new CLAUDE.md file with codebase documentation",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "mcp",
+   "description": "Manage MCP servers",
+   "argumentHint": "[reconnect|enable|disable [<server>|all]]",
+   "builtin": true
+  },
+  {
+   "name": "import",
+   "description": "Import config from another AI coding agent",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "model",
+   "description": "Set the AI model for Claude Code",
+   "argumentHint": "<model>",
+   "builtin": true
+  },
+  {
+   "name": "__remote-workflow",
+   "description": "Run the workflow script delivered in this session environment (server-launched sessions only)",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "workflow-launch-exec",
+   "description": "Execute a server-launched workflow handoff (workflow_launch event sessions only)",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "reload-plugins",
+   "description": "Activate pending plugin changes in the current session",
+   "argumentHint": "[--force]",
+   "builtin": true
+  },
+  {
+   "name": "rename",
+   "description": "Rename the current conversation",
+   "argumentHint": "[name]",
+   "aliases": [
+    "name"
+   ],
+   "builtin": true
+  },
+  {
+   "name": "ultrareview",
+   "description": "Start a cloud agent that finds and verifies bugs in your branch (~5-15 min, $5-$25 USD) · Runs in a cloud session. See https://code.claude.com/docs/en/claude-code-on-the-web",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "big-bets",
+   "description": "Find the big jobs that could make or save you the most money",
+   "argumentHint": "[area or idea]",
+   "builtin": true
+  },
+  {
+   "name": "security-review",
+   "description": "Complete a security review of the pending changes on the current branch",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "usage-credits",
+   "description": "Configure usage credits or request them from your admin when you hit a limit",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "extra-usage",
+   "description": "Renamed to /usage-credits",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "insights",
+   "description": "Generate a report analyzing your Claude Code sessions",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "recap",
+   "description": "Generate a one-line session recap now",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "skill-doctor",
+   "description": "Show which loaded skills are unused and costing context",
+   "argumentHint": "",
+   "builtin": true
+  },
+  {
+   "name": "list-agents",
+   "description": "List subagents, teammates, and other Claude sessions you can message",
+   "argumentHint": "",
+   "aliases": [
+    "peers"
+   ],
+   "builtin": true
+  },
+  {
+   "name": "team-onboarding",
+   "description": "Help teammates ramp on Claude Code with a guide from your usage",
+   "argumentHint": "",
+   "builtin": true
+  }
+ ]
+}

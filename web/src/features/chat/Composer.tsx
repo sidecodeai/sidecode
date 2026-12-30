@@ -7,7 +7,7 @@
 import { useCallback, useRef } from 'react';
 import { ComposerBox } from '../../components/ComposerBox';
 import { cx } from '../../lib/cx';
-import { strings } from '../../strings';
+import { agentLabel, strings } from '../../strings';
 import type {
   AgentInfo,
   Command,
@@ -23,6 +23,7 @@ import { draftOf, useDrafts } from '../../stores/drafts';
 import { showsPastInput } from '../../stores/inputHistory';
 import { letIn } from '../../stores/returning';
 import { sessionKey } from '../../stores/sessions';
+import { SessionRenameDialog } from '../sessions/SessionRenameDialog';
 import { VoiceMeter } from '../voice/VoiceMeter';
 import { composeAnswer } from './answering';
 import { attachHint } from './attach';
@@ -51,6 +52,7 @@ import { fillField } from './fillField';
 import type { SessionOptions } from './sessionOptions';
 import { SessionWords } from './SessionWords';
 import { EditingStrip } from './UpNext';
+import { useAppCommands } from './useAppCommands';
 import { useAttach } from './useAttach';
 import { useCommandPanel } from './useCommandPanel';
 import { useComposerErrors } from './useComposerErrors';
@@ -87,8 +89,7 @@ interface Props {
   polishContext?: () => PolishContextItem[];
   /**
    * A27: the slash commands this session offers now. Empty for an agent
-   * without capability `commands`, and the panel is then never drawn: `/` is
-   * an ordinary character there.
+   * without capability `commands`, whose panel has the app's own alone (A82).
    */
   commands?: Command[];
   /** `queueTs` only for an edited queued message going back into the line (A43). */
@@ -110,6 +111,8 @@ interface Props {
   onCommandsNeeded?: () => void;
   /** A27: run the command the first word names. */
   onRunCommand?: (name: string, argument?: string) => Promise<void>;
+  /** A82: open the new-session page for another one where this one is. */
+  onStartLike?: () => void;
 }
 
 const NO_COMMANDS: Command[] = [];
@@ -135,6 +138,7 @@ export function Composer({
   onStop,
   onCommandsNeeded,
   onRunCommand,
+  onStartLike,
 }: Props) {
   /**
    * `docs/DESIGN.md` § "The composer" — **A draft belongs to its session**. The
@@ -179,11 +183,12 @@ export function Composer({
   // A27: the field is a command's only while it can send one: neither while a
   // question is waiting for it, nor while it holds a queued message (A43).
   const commandable = !answering && !disabled && editing === null;
-  const offered = commandable ? commands : NO_COMMANDS;
+  const own = useAppCommands({ session, agent, deviceOnline, fieldRef: field, onStartLike });
+  const offer = commandable ? { can: own.can, commands } : null;
   // A command that was sent before opens no list while it is only looked at.
   const showsPast = showsPastInput(draft);
   const panel = useCommandPanel({
-    commands: offered,
+    offer,
     text,
     onTake: (completion) => {
       useDrafts.getState().setText(key, completion);
@@ -232,7 +237,8 @@ export function Composer({
     draft,
     disabled,
     running,
-    commands: offered,
+    offer,
+    runOwn: own.run,
     question,
     answer,
     forget,
@@ -344,6 +350,7 @@ export function Composer({
         {panel.rows.length > 0 ? (
           <CommandMenu
             rows={panel.rows}
+            agent={agentLabel(session.agent)}
             highlight={panel.highlight}
             listId={panel.listId}
             optionId={panel.optionId}
@@ -411,6 +418,7 @@ export function Composer({
               <VoiceMeter voice={voice.controller} />
             ) : (
               <SessionWords
+                pickersRef={own.pickersRef}
                 session={session}
                 agent={agent}
                 queue={queue}
@@ -445,6 +453,7 @@ export function Composer({
         />
       </div>
       <DictationDialogs asks={voice.asks} />
+      {own.renaming ? <SessionRenameDialog session={own.renaming} onClose={own.onRenamed} /> : null}
     </div>
   );
 }

@@ -1,0 +1,68 @@
+{
+  "type": "reply",
+  "id": "2c7d9e41-5b38-4f06-a1c2-7e90d3b46f15",
+  "ok": true,
+  "result": {
+    "commands": [
+      {
+        "name": "compact",
+        "description": "Free up context by summarizing the conversation so far",
+        "argument": "instructions",
+        "group": "Built-in"
+      },
+      {
+        "name": "code-review",
+        "aliases": [
+          "review"
+        ],
+        "description": "Review the current diff or a pull request for bugs",
+        "argument": "[low|medium|high|xhigh|max] [<pr#>|<branch>|<path>]",
+        "group": "Built-in"
+      },
+      {
+        "name": "init",
+        "description": "Initialize a new CLAUDE.md file with codebase documentation",
+        "group": "Built-in"
+      },
+      {
+        "name": "usage",
+        "aliases": [
+          "cost",
+          "stats"
+        ],
+        "description": "Show the plan's usage and the session's cost",
+        "group": "Built-in"
+      },
+      {
+        "name": "status",
+        "description": "Show the session's model, settings and context use",
+        "group": "Built-in",
+        "anytime": true
+      },
+      {
+        "name": "skills",
+        "description": "List the skills this session can use",
+        "group": "Built-in",
+        "anytime": true
+      },
+      {
+        "name": "deep-research",
+        "description": "Research a question across many sources",
+        "argument": "question",
+        "group": "Workflows"
+      },
+      {
+        "name": "release-notes",
+        "description": "Draft release notes from the commits since the last tag",
+        "argument": "arguments",
+        "group": "Skills"
+      },
+      {
+        "name": "codex:review",
+        "description": "Run a Codex review",
+        "argument": "arguments",
+        "group": "Plugins"
+      }
+    ]
+  }
+}

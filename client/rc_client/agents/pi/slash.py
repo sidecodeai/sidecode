@@ -97,6 +97,7 @@ def _from_entry(entry: Any) -> Command | None:
         _line(str(entry.get("description") or "")),
         argument=_hint(path) if source == "prompt" else None,
         group=GROUPS.get(source),
+        source=str(info.get("scope") or "") or None if isinstance(info, dict) else None,
     )
 
 
@@ -191,7 +192,7 @@ def _skill(path: Path) -> Command | None:
     name = front.get("name", "").strip() or path.parent.name
     if not NAME.match(name):
         return None
-    return Command(f"skill:{name}", _line(description), group=GROUPS["skill"])
+    return Command(f"skill:{name}", _line(description), group=GROUPS["skill"], source="user")
 
 
 # ------------------------------------------------------------------ the files

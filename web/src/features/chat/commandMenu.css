@@ -44,7 +44,7 @@
   list-style: none;
 }
 
-/* Where the commands come from: Skills, Prompts, Built-in. */
+/* Where the commands come from: SideCode, Skills, Prompts, Built-in. */
 .command-group-name {
   display: block;
   padding: var(--sp-2) 10px 4px;

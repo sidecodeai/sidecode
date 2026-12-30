@@ -1438,7 +1438,7 @@ The agent and option arrays are shortened here; the fixture holds the full objec
 | `efforts` | `LabeledId[]` | yes | Empty array when the agent has no effort levels |
 | `default_effort` | string \| null | yes | |
 | `speeds` | `LabeledId[]` | no | Speed tiers the agent can run a session at beyond its standard speed, for example Codex's `priority` ("Fast"); empty or absent when it has none (amendment A21) |
-| `capabilities` | string[] | yes | Subset of `worktree`, `takeover`, `interrupt`, `queue`, `steer`, `attachments`, `effort`, `history`, `commands`, `rename`, `close_terminal`. `commands` means the agent's sessions can list and run slash commands from an app through `session.commands` and `session.command` (A27); Codex, Grok Build, pi and Antigravity (A64) carry it, Claude does not. `rename` means the device can rename the agent's sessions in the agent itself through `session.set` with `title` (A55); Claude Code, Codex and pi carry it, Grok Build only while its leader mode is ready (`attach_ready`, A28), and Antigravity never, since nothing `agy` offers a client renames a conversation (A64). `close_terminal` means the device can end the agent's CLI in the terminal that holds one of its sessions (`control` `terminal` or `shared`), which is what Close on such a row asks for (6.3, A61); Claude Code, Codex and pi carry it, Grok Build only while its leader mode is ready, as `rename`, and Antigravity never (A64) |
+| `capabilities` | string[] | yes | Subset of `worktree`, `takeover`, `interrupt`, `queue`, `steer`, `attachments`, `effort`, `history`, `commands`, `rename`, `close_terminal`. `commands` means the agent's sessions can list and run slash commands from an app through `session.commands` and `session.command` (A27); Codex, Grok Build, pi, Antigravity (A64) and Claude Code (A40, A80) carry it. `rename` means the device can rename the agent's sessions in the agent itself through `session.set` with `title` (A55); Claude Code, Codex and pi carry it, Grok Build only while its leader mode is ready (`attach_ready`, A28), and Antigravity never, since nothing `agy` offers a client renames a conversation (A64). `close_terminal` means the device can end the agent's CLI in the terminal that holds one of its sessions (`control` `terminal` or `shared`), which is what Close on such a row asks for (6.3, A61); Claude Code, Codex and pi carry it, Grok Build only while its leader mode is ready, as `rename`, and Antigravity never (A64) |
 | `attach` | `channel` \| `daemon` \| `extension` \| `leader` \| null | no | How this agent's terminal sessions can be attached. `channel` is the Claude channel shim, `daemon` the Codex shared app-server, `extension` an extension of the device's own that the agent loads into every one of its processes (pi, A26), `leader` Grok Build's leader process — one shared backend per machine that its TUI joins when `[cli] use_leader` is on and that the device joins as another ACP client (A28). Null or absent means terminal sessions can only be taken over or resumed. Antigravity reports null: a conversation is continued from an app only while no `agy` the device did not start may have it open, and never joined (4.4, A64). |
 | `attach_ready` | boolean | no | Whether the device is prepared to attach: for Claude the `claude` shim is installed and on `PATH`, for Codex a handshake on the shared daemon socket succeeds, for pi the device's extension is installed in pi's global extension directory at the current build, for Grok Build the person's own `~/.grok/config.toml` turns `[cli] use_leader` on and requests no sandbox profile, so the next `grok` started on that machine joins the leader (A28). Apps use it only to word the hint on a `terminal` session. |
 | `shared_interrupt` | boolean | no | Whether the attachment can interrupt a running turn. `session.stop` on a `shared` session needs this **and** capability `interrupt`. False when absent. |
@@ -2236,12 +2236,14 @@ list.
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | string | yes | What the user types after the slash: `compact`, `review`, `hooks-list`, `skill:pdf-tables`. Lower case, `[a-z0-9_:.-]`, never with the slash |
-| `description` | string | yes | One line, what it does, in the agent's own words where it has them |
+| `aliases` | string[] | no | Other names of the same command, written as `name` is (A80). An app finds the command by them as well and sends `name` |
+| `description` | string | yes | One line of at most 200 characters, what it does, in the agent's own words where it has them |
 | `argument` | string | no | A placeholder for what may follow the name — `instructions`, `path`. Absent when the command takes nothing. An app shows it as the hint once the name is complete, and sends whatever was typed after the name as `argument` |
-| `group` | string | no | Where the command comes from: `Built-in`, `Skills`, `Prompts`, `Extensions`. An app sections the list by it only when more than one group is present |
+| `group` | string | no | Where the command comes from: `Built-in`, `Skills`, `Personal` (the person's own on that computer, where the agent tells them from the project's), `Prompts`, `Extensions`, `Plugins`, `Workflows`. An app sections the list by it only when more than one group is present |
+| `anytime` | boolean | no | True where the device answers the command itself and the agent is not asked (A82): it can be run while a turn runs and while a terminal controls the session. Absent for every other command |
 
-Apps render `/name` beside `description`, filter by prefix of `name` as the user types, and send
-`name` back unchanged.
+Apps render `/name` beside `description`, filter by prefix of `name` and of the `aliases` as the user
+types, and send `name` back unchanged.
 
 ---
 
@@ -3699,7 +3701,8 @@ The gateway reads a board's input from the device itself with `session.history` 
 (A60), on its own account: the newest pages, at most three of 200 events, 5 s and 4 MiB each, and
 one such read per device at a time. A round is a message the person sent — a `user_message` whose
 `source` is `remote`, `terminal` or `queue` — and everything after it, in display order, until the
-next one; a message from another agent (A30) or a resume (A35) starts none. A new board reads the
+next one; a message from another agent (A30) or a resume (A35) starts none, and a command the device
+answered itself (A82), the message and its report, belongs to no round. A new board reads the
 newest ten rounds; a later update reads the rounds after the last one read and two before them for
 context, with the session's queued messages, at most 20,000 characters, never tool input or output,
 thinking or notices. The model receives the current board with them, and its answer is checked and
@@ -4238,7 +4241,8 @@ kept, and a device from before A55 still treats it so.
   while the CLI runs: the device ends the CLI first, or answers `unsupported` or `conflict` and
   changes nothing (A61).
 - A `session.send` or `session.command` a person sends to a session with a pending resume (7.2)
-  cancels the resume: the person got there first (A35).
+  cancels the resume: the person got there first (A35). A command with `anytime` (A82) only looks, and
+  cancels nothing.
 - `session.set` with `effort` on Claude may need the SDK connection restarted before the next turn.
   The device replies immediately with the updated `Session` and applies the change lazily. The same
   applies to `permission_mode` when the agent cannot change it live.
@@ -4257,9 +4261,8 @@ kept, and a device from before A55 still treats it so.
 
 A terminal offers its agent's commands the moment `/` is typed; an app offers the same list the same
 way, for the agents that can take them. `AgentInfo.capabilities` carries `commands` for an agent
-whose sessions can list and run commands remotely — Codex, Grok Build, pi and Antigravity today
-(A64) — and never for Claude, whose channel carries user text and nothing else. An app draws
-nothing for an agent without it: `/` is then ordinary text.
+whose sessions can list and run commands remotely: Claude Code (A80), Codex, Grok Build, pi and
+Antigravity (A64) today. An app draws no list of the agent's for one without it.
 
 `session.commands {session_id}` returns `{commands: Command[]}` (4.11): what the session's agent
 offers **now**. For a session with a live process the device asks the agent — Grok Build and
@@ -4285,18 +4288,55 @@ and reports a `notice` for a state change (`compact`), the turn's own blocks (`r
 a `tool_call` block for
 information a terminal would have printed: `tool_kind: "other"`, `tool` and `title` `/name`,
 `status: "succeeded"`, `output` the text — `fixtures/events/tool_call.command.json`. The result is `{}`;
-the effects are in the stream. Refusals: `not_found` for a name the session does not offer,
+the effects are in the stream. Refusals: `not_found` for a name the session does not offer, which is never handed to the agent,
 `conflict` while a turn is running ("wait for the turn to finish") or on a `control: "terminal"`
 session (as `session.send`), `unsupported` for an agent without the capability. A session with no
 live process is resumed first, exactly as `session.send` does, though a command does not make the
 device hold it (A58). On a `shared` session the request works exactly where
 `session.send` does — Codex on the daemon, pi through its extension.
 
+**`/status` and `/skills` (A82).** Every session offers the two. Where the agent has none of its own that
+work from here, the device answers them itself, from what it knows and without a model: nothing is
+started, resumed or sent to the agent, no turn begins, and the session is held by whoever held it. The
+echo and the answer are the `user_message` and the `tool_call` block above. `/status` says, a line each
+and only what is known, the model, the reasoning effort, the speed, the permission mode, the directory,
+the branch, the use of the context, the agent with its version, the plan of its account, and the
+session's id; never an email or another name of the account, as the answer is part of the conversation.
+`/skills` says how many there are and lists them, a line each with where each comes from and one line of
+at most 120 characters on what it does, 200 at most; an agent that does not tell its skills from its
+other commands has them in one list. Such a command carries `anytime: true` (4.11), and `conflict` for a
+running turn or a terminal in control does not apply to it. An agent's own report that needs no turn,
+as Codex's, carries it too.
+
+**Claude Code's own commands (A80).** A Claude Code session offers what Claude Code itself reports for
+the session's directory: its built-in commands that work without a terminal, its workflows, and the
+skills, custom commands and plugin commands the session has. In a session the device runs, the person's
+own skills and commands are named `user:<name>`, with the name they have in a terminal among the
+`aliases` where no other command has it; the rest of the person's settings stays out. The device asks
+the session's own process where it runs one, and otherwise a Claude Code it starts in that directory for
+the question alone, which gets no prompt and starts no turn; it keeps the answer for a while and starts
+none for a directory no session is in. Left out are the settings, the lifecycle and the terminal
+ergonomics below, what only opens a panel in the terminal, and what starts work that is billed apart
+from the person's plan; a word behind a command that would start such work is `bad_request`. Two
+commands a session offers can differ by who holds it: `/context` prints into a terminal, where the
+device does not see it, so a `shared` session does not offer it.
+
+In a session the device runs, the command is the text of a turn. A command that Claude Code answers
+without its model is a turn as well, over in a moment, with its words in `assistant_text`. In a
+`shared` session the device types the line into the terminal, under the gates of A40: only while the
+CLI is idle and nobody is at the keyboard, and with Enter pressed only when the prompt holds that line
+and nothing else. A line it cannot type and check so is `bad_request` with the reason, before anything
+is typed: one that has a line break or a control character, is over 900 characters, ends in `\`, or
+whose last word is `@…` or `:` with letters behind it, which Claude Code's own menus would take for
+theirs. A line that fills more rows than the prompt has in that window cannot be checked either: the
+device takes it back, without Enter, and answers `bad_request` too. A CLI too old to be checked is `unsupported` for everything but `/compact`.
+
 Commands are not settings and not lifecycle. `/model`, `/permissions`, `/fast`, `/thinking`,
 `/rename` and `/name` are `session.set` (A55); `/new`, `/archive`, `/delete` and `/resume` are
 `session.create`, `session.archive` and `session.delete`. A device never lists them as commands, so
-an app never draws two controls for one thing. Terminal ergonomics — `/vim`, `/theme`, `/keymap`,
-`/copy`, `/hotkeys` — are never listed either: they change a terminal the app cannot see.
+an app never draws two controls for one thing: where a person types one of them, the app opens its own
+control (rule 30). Terminal ergonomics — `/vim`, `/theme`, `/keymap`, `/copy`, `/hotkeys` — are never
+listed either: they change a terminal the app cannot see.
 
 #### Requests on a `shared` session
 
@@ -5266,7 +5306,7 @@ the account's `resume_after_limit` (3.2) is on, resumes the session itself (amen
   above. With `resume_after_limit` on, the device takes "Wait here" in that menu for the person, as
   A63 says.
 - **Cancelling.** A `session.send` or `session.command` from a person on a session with a pending
-  resume cancels it; so does turning `resume_after_limit` off, which cancels every pending resume on
+  resume cancels it, unless the command has `anytime` (A82); so does turning `resume_after_limit` off, which cancels every pending resume on
   every device of the account, each with `resume {status: "cancelled"}`. Turning it on schedules
   nothing for stops that already happened.
 - **Antigravity** (A64). The device reads the limit from `agy`'s own usage query, never from words:
@@ -5629,6 +5669,19 @@ one app connection that asked. The gateway relays bytes and never reads them.
     file or an input recalled from the history hides it, and it is back when the field is empty again and
     nothing else has changed. It is not shown while a queued message is edited. A screen reader is told
     of it as the field's hint (U13), not as the field's words.
+
+30. **A command that is the app's own opens the app's control (A82).** `/model`, `/effort`, `/fast`,
+    `/permissions`, `/rename`, `/new` and `/clear` mean here what they mean in a terminal: typed into
+    the composer they open the control the app already has for it, and the session's settings change
+    with `session.set` as they do from there. `/rename` with a name behind it renames at once. They
+    stand in the list with the device's commands, first and under the product's name, for an agent
+    without the `commands` capability too, but only where the session has that control, and they take
+    the place of a command of the agent's with the same name; they can be used while a turn runs.
+    None is sent to the agent. A command that means something only in a
+    terminal, such as `/theme`, is not in the list; typed alone it is not sent either, nor is one of the
+    app's that this session has no control for: the words stay in the field, and the app says that it
+    works only in the terminal. The commands, what each does, those
+    of a terminal and the cases are in `fixtures/interface/app-commands.json`.
 
 ### 8.1 The words of the AI permissions, the dictation notices and the connection page (A65, A66, A71, A83)
 
@@ -6045,6 +6098,12 @@ with A65: the words carry `%@` for the gateway's name.
       commands remotely, answers `session.commands` with what the agent offers now, echoes every
       `session.command` as a `user_message` under the request's `id`, and refuses one while a
       turn is running with `conflict` (A27).
+- [ ] Offers `/status` and `/skills` for every session with `anytime: true`, answers them without a model,
+      a start, a resume or a turn, whoever controls the session and while a turn runs, and puts no email
+      into the answer (A82).
+- [ ] Lists for a Claude Code session what Claude Code reports for its directory without starting a
+      turn, less what 6.3 leaves out; never hands Claude Code a name it does not list; and types a
+      command into a `shared` session's terminal only where it can check the line before Enter (A80).
 - [ ] Emits `status` on every state change and `turn_started` / `turn_completed` around every turn.
 - [ ] Reports `readonly` only for a terminal-controlled session with no turn in progress, and
       `running` while a terminal-driven turn is working.
@@ -6408,10 +6467,12 @@ with A65: the words carry `%@` for the gateway's name.
       `session.queue_remove`, edited in the composer, and sent back with `mode: "queue"` and its
       `queue_ts` (A43).
 - [ ] Opens the command list when `/` is typed into an empty composer on a session whose agent
-      has capability `commands`, filters it by name as the user types, shows each command's
+      has capability `commands`, filters it by name and `aliases` (A80) as the user types, shows each command's
       description and argument hint, sends a matched first word as `session.command` and
       anything else as `session.send`, and draws nothing for an agent without the capability
       (A27).
+- [ ] Opens its own control for the commands of rule 30, sends none of them, and lets a command with
+      `anytime` be sent while a turn runs or a terminal controls the session (A82).
 - [ ] Draws a `user_message` with `source: "agent"` on the agent's side, muted and captioned "from
       another agent", never in the person's bubble, hides it at the Simple detail level, and treats
       `trigger: "agent"` like `terminal` in the status line (A30, A34).
@@ -7835,6 +7896,25 @@ off its screen. A new model is used from the turn's next request on, a new effor
 on. The `Session` says the new values at once, and the rows of the turn that still name the old effort
 do not bring it back. `/compact`, `/rename` and `/exit` still need an idle terminal. No message changes
 and an app needs nothing new. See 6.3 and 9.
+
+**2026-12-30 A80 — Claude Code's own commands are in the list.** A27 left Claude Code out and A40 brought
+`/compact` alone, though its terminal offers dozens: `/review`, `/init`, the skills and the commands of a
+project. The device now lists what Claude Code reports for the session's directory and runs it as the
+text of a turn, or types it into the terminal that holds the session, under A40's gates and with the
+line checked before Enter. What changes a setting, ends or starts a conversation, only opens a panel in
+the terminal or starts work that is billed apart stays out, and a name that is not in the list is never
+handed to the model. `Command` gains `aliases`, and `group` three values, `Personal`, `Plugins` and `Workflows`.
+An app from before the amendment shows the longer list as it is; an older device lists `/compact` as it
+did. `fixtures/app/reply.session.commands.claude.json` is the worked example. See 4.2, 4.11, 6.3 and 9.
+
+**2026-12-30 A82 — `/status`, `/skills` and the commands that are the app's own.** A person types what
+they type in a terminal. `/status` and `/skills` open a panel there or are refused outside it, so the
+device answers them itself for every agent that has none, as a block of the conversation, at any time and
+without a model; `Command.anytime` says so. `/model`, `/effort`, `/fast`, `/permissions`, `/rename`,
+`/new` and `/clear` open the control the app has, and no request is new for them (rule 30). A device from
+before the amendment lists neither of the two, and an app from before it sends the names of the app's own
+commands as it did. `fixtures/events/tool_call.status.json`, `fixtures/events/tool_call.skills.json` and
+`fixtures/app/reply.session.commands.claude.json` are the worked examples. See 4.11, 6.3, 8 (rule 30) and 9.
 
 **2026-12-30 A83 — A reply is suggested where the agent waits for one.** An agent often ends with a
 question whose answer is plain, "Shall I commit this?", and the person has to type the whole of it.

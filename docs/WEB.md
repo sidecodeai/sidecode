@@ -2222,29 +2222,42 @@ does. The switch in Settings › General › Reading and the page before it (`Su
 `AccountPermissionRow.tsx`. The mock (`mock/suggestions.ts`) has one reply, in either language: in
 "Fix flaky auth test", after a turn that was allowed its command and had its question answered.
 
-## Slash commands (A27)
+## Slash commands (A27, A80, A82)
 
-Typing `/` into the composer of a session whose agent carries capability `commands` opens the same
-list a terminal opens, above the field. Codex, Grok Build and pi carry it; Claude never does, and on
-a Claude session `/` is an ordinary character with nothing to explain it.
+Typing `/` into the composer opens a list over the field: the app's own commands first, then those
+the session's agent offers. An agent without the capability `commands` has the app's alone; Claude
+Code has had it since A40, and offers more than `/compact` since A80.
 
-**The list.** `src/stores/commands.ts` keeps one entry per `session_id`: the commands, when they
-arrived, and whether a request is out. `ChatPage` calls `open()` when the conversation opens and
-`refresh()` on the keystroke that opens the panel; `refresh` asks the device again only when the
-last answer is older than `COMMANDS_TTL_MS` (60 s), was empty, or never came — the rule
-`PROTOCOL.md` §6.3 states. A refusal is stored as an empty list rather than raised: the panel simply
-does not appear, the way it does not for an agent without the capability, and the stamp keeps the
-next keystroke from asking again at once. Nothing is ever asked for an agent without the capability,
-so the gateway never answers `unsupported` on our account.
+**What the agent offers.** `src/stores/commands.ts` keeps one entry per `session_id`: the commands,
+when they arrived, and whether a request is out. `ChatPage` calls `open()` when the conversation
+opens and `refresh()` on the keystroke that opens the panel; `refresh` asks the device again only
+when the last answer is older than `COMMANDS_TTL_MS` (60 s), was empty, or never came — the rule
+`PROTOCOL.md` §6.3 states. A refusal is stored as an empty list rather than raised, and the stamp
+keeps the next keystroke from asking again at once. Nothing is ever asked for an agent without the
+capability, so the gateway never answers `unsupported` on our account.
 
-**Reading the draft** is `src/features/chat/commands.ts`, four pure functions the panel, the send
-routing and the tests all share. `commandQuery` is the partial name while the draft is a slash and
-nothing else — `/`, `/com`, `/skill:pdf` — and null the moment a space follows, which is what closes
-the panel. `matchCommand` reads a complete first word and its argument, and returns null for a name
-the session does not offer, so `/nonesuch do the thing` is sent as text exactly as a terminal treats
-an unknown slash. `filterCommands` is a prefix of the name in the device's own order, and
-`commandSections` groups the rows only when the agent distinguishes more than one group: Codex has
-one source and draws no headers, pi draws Built-in, Prompts, Skills and Extensions.
+**What the app has itself** (A82, `appCommands.ts`): `/new`, `/clear`, `/model`,
+`/effort`, `/fast`, `/permissions` and `/rename`, each with the control it opens, and the names that
+mean something only in a terminal. `useAppCommands.ts` says which of them this conversation has a
+control for at the moment (`controlsOf`), by the same questions the control itself asks: a setting
+the session cannot change, a rename the device cannot make or a computer that is offline leaves its
+command out. It also runs them. The model card and the permission picker open through a handle of the
+words beside the field (`PickersHandle` in `OptionPickers.tsx`), at the part the command names and
+with the keyboard on it; `/rename` opens the header's dialog, or renames at once with a name behind
+it, by the dialog's rules; `/new` and `/clear` open the new session page with this computer, folder
+and agent chosen (`chooseLike` in `src/stores/start.ts`).
+
+**Reading the draft** is `src/features/chat/commands.ts`, pure functions the panel, the send routing
+and the tests all share, on every case of `fixtures/interface/app-commands.json`. What a slash may
+name now is an `Offer`: the app's controls that can be used, and the agent's commands. `commandQuery`
+is the partial name while the draft is a slash and nothing else — `/`, `/com`, `/skill:pdf` — and
+null the moment a space follows, which is what closes the panel. `commandRows` gives the rows for it,
+found by the start of a name or of an alias (A80) and without an agent's command that one of the
+app's stands for. `commandNamed` reads a complete first word, a command's own name before another
+one's alias. `commandSections` puts the rows under headings: the app's under the product's name, the
+agent's under the groups the device sends, and an agent's without a group under the agent's name.
+Without a command of the app's before them the ungrouped have no heading, nor has the only group of
+an agent's, as it would say nothing. The device names the groups, so they stay English in Chinese.
 
 **The panel** is `src/features/chat/CommandMenu.tsx`, with its keys in `useCommandPanel.ts` and its
 own stylesheet. It is on the glass of a popover but is not one — nothing opened it, a keystroke did
@@ -2260,14 +2273,24 @@ Taking a row writes `/name ` when the command takes an argument and `/name` when
 second Enter runs it — the terminal's own second Enter. Once the first word is complete the panel
 gives way to a one-line hint in the same place, naming the command and where its argument goes.
 
-**Sending.** The composer's `submit` asks `matchCommand` first: a listed command becomes
-`session.command {name, argument?}` through `useChat.runCommand`, and everything else stays
-`session.send`. `runCommand` mints the request id, puts the row in the timeline under it before the
-request leaves (A12, exactly as a message does), and marks it accepted when the gateway answers; a
-refusal takes the row away again and is said over the field, in the device's words. A command is
-never sent while a turn is running: the rows dim, the panel grows the footer "Available when the
-turn finishes", and Send answers with that same sentence over the field rather than spending a round
-trip on a `conflict` it can predict.
+**Sending.** `useComposerSend.ts` asks `destinationOf` where the draft goes, one of four ways:
+
+- **The app** opens the control. Nothing is sent and nothing enters the transcript, and a running
+  turn does not matter. The field is left as after any send,
+  the files staying in it. A name of more than 60 characters behind `/rename` is neither cut nor
+  sent: the words stay, and the line over the field says the limit as the dialog does.
+- **The device** gets `session.command {name, argument?}` through `useChat.runCommand`, by the name
+  and never by an alias. `runCommand` mints the request id, puts the row in the timeline under it
+  before the request leaves (A12, exactly as a message does), and marks it accepted when the gateway
+  answers; a refusal takes the row away again and is said over the field, in the device's words.
+  During a turn a command without `anytime` is not sent: its row dims, the panel grows the footer
+  "Available when the turn finishes", and Send answers with that same sentence over the field rather
+  than spending a round trip on a `conflict` it can predict. One with `anytime`, such as `/status`,
+  goes out all the same.
+- **A terminal** alone knows it, or the conversation has no control for that command of the app's:
+  the words stay, and the line over the field says "/theme works only in the terminal." It stays
+  until it is dismissed or the next thing is sent. With words behind the name it is a message.
+- **A message** is everything else, which is how a terminal treats an unknown slash too.
 
 **The output.** What a terminal would have printed comes back as a `tool_call` block whose `tool`
 and `title` are the command itself. It is not one of the agent's steps (`isCommandOutput` in
@@ -2276,11 +2299,14 @@ at Simple as at Detailed, never gathered with the steps around it: `blocks/Comma
 `/usage` once, the summary behind it, and the output when it is opened. A `compact` reports as a
 `notice`; a Grok command may answer nothing at all, and the composer never waits for output.
 
-**The mock** answers `session.commands` for its Codex, Grok Build and pi sessions from
-`commandsFor()` in `mock/fixtures.ts` and nothing for Claude, and `commandScript()` in
-`mock/script.ts` plays the echo and a plausible outcome: a `notice` for `/compact`, a `tool_call`
-block for Codex's read-only commands, a short turn for the rest, and nothing but the echo for
-Grok's `/context`, which renders in its own pager.
+**The mock** answers `session.commands` from `commandsFor()` in `mock/fixtures.ts`, and
+`commandScript()` in `mock/script.ts` plays the echo and a plausible outcome: a `notice` for
+`/compact`, a `tool_call` block for the commands that print, a short turn for the rest, and nothing
+but the echo for Grok's `/context`, which renders in its own pager. Claude Code's list and what its
+`/status` and `/skills` print are the protocol's examples word for word (`mock/claudeCommands.ts`,
+held to them by `tests/mock-claude-commands.test.ts`), so its `/status` names a model and a folder
+that are not the session's. The two run during a turn as well, without touching the turn, its queue
+or a scheduled resume; any other command is refused with `conflict` then.
 
 ## A device row opens a terminal (A38)
 

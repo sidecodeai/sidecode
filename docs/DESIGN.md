@@ -1557,10 +1557,24 @@ command is sent as text, the way a terminal treats an unknown slash. A running t
 and adds one footer line, "Available when the turn finishes"; a refusal from the device reads as an
 inline error where a failed send reports, over the field. The panel is fetched when a conversation
 opens and refreshed when `/` is typed after a minute or after an empty answer, so it is on screen
-the moment it is asked for. A session whose agent lacks the capability — every Claude session —
-never sees the panel: `/` is a character there, and nothing explains the difference. What the panel
-offers is what the device lists and no more: settings have their card and picker, lifecycle has its
-own frames, and nothing that only makes sense in a terminal is drawn.
+the moment it is asked for.
+
+**What a terminal's settings commands do here (A82, 2026-12-30).** `/model`, `/effort`, `/fast`,
+`/permissions`, `/rename`, `/new` and `/clear` stand in the same panel, before the agent's commands and
+under the product's name, for every agent, and open what the app already has: the model card at its
+model, effort or speed, the permission picker, the rename field, and a new session on the same computer,
+in the same folder and with the same agent. One stands there only while the conversation has that control
+and it can be used, and then during a turn too: the footer line and the dimming are for the agent's
+commands that wait for the turn, not for these nor for one with `anytime`. An agent's command of the
+same name does not stand beside it. The agent's commands follow under their groups, and those without one
+under the agent's name when the app's stand before them, so that none looks like the app's. Enter or Send runs it, the field is empty again, and nothing goes to
+the agent or into the transcript. `/rename` with a name behind it renames at once.
+
+A command that only a terminal has, `/theme` or `/vim`, is not in the panel. Sent alone it goes nowhere:
+the words stay, and the line where a failed send reports says `/theme` works only in the terminal, since
+the agent would take it for a question and answer it. The same holds for one of the app's that this
+conversation has no control for. With words behind it, it is a message as any other. What is offered and
+where a draft goes is in `fixtures/interface/app-commands.json`.
 
 **Interrupt and send now** is always a separate, explicit action, never the default: the first item
 of the "…" beside the round button. **Stop** never sends anything. A send whose outcome is unknown

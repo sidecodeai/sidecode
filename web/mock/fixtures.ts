@@ -14,6 +14,7 @@ import type {
   ToolCallEvent,
 } from '../src/protocol/types';
 import { ONCE_OR_SESSION, ONCE_SESSION_OR_ALWAYS } from './approvalOptions';
+import { claudeCommands } from './claudeCommands';
 import { shellCall } from './shellCall';
 
 const now = Date.now();
@@ -52,7 +53,7 @@ export const claudeAgent: AgentInfo = {
     'attachments',
     'effort',
     'history',
-    // A40: the shim's pseudo-terminal takes a typed `/compact`.
+    // A80: what Claude Code offers in the session's directory, typed where a terminal holds it.
     'commands',
     // A55: the SDK's `rename_session` for a session the device drives, a typed
     // `/rename` for one it is attached to, and rows appended to the transcript
@@ -404,8 +405,8 @@ export const antigravityHello: AgentInfo = (({ accounts: _accounts, ...hello }) 
  * draws no group headers; Grok Build pushes a flat list of shell-side commands
  * and skills over ACP, several of which take an argument; pi answers
  * `get_commands` with its prompt templates, skills and extension commands
- * beside its own built-in compaction, which is the one agent an app sections.
- * Claude has no command surface at all and is absent here on purpose.
+ * beside its own built-in compaction. Claude Code's are in `claudeCommands.ts`.
+ * What needs no turn can be run at any time (A82).
  */
 const codexCommands: Command[] = [
   { name: 'compact', description: 'Summarise the conversation to free up context' },
@@ -415,11 +416,11 @@ const codexCommands: Command[] = [
     argument: 'instructions',
   },
   { name: 'init', description: 'Write an AGENTS.md for this repository' },
-  { name: 'status', description: "Show the session's model, settings and token use" },
-  { name: 'usage', description: 'Show account usage and when the limits reset' },
-  { name: 'skills', description: 'List the skills this session can use' },
-  { name: 'hooks', description: 'List the lifecycle hooks that are installed' },
-  { name: 'mcp', description: 'List the MCP servers and the tools they bring' },
+  { name: 'status', description: "Show the session's model, settings and token use", anytime: true },
+  { name: 'usage', description: 'Show account usage and when the limits reset', anytime: true },
+  { name: 'skills', description: 'List the skills this session can use', anytime: true },
+  { name: 'hooks', description: 'List the lifecycle hooks that are installed', anytime: true },
+  { name: 'mcp', description: 'List the MCP servers and the tools they bring', anytime: true },
 ];
 
 const grokCommands: Command[] = [
@@ -472,19 +473,6 @@ const piCommands: Command[] = [
     description: 'Search the web and summarise the results',
     argument: 'query',
     group: 'Extensions',
-  },
-];
-
-/**
- * A40: the one command the device can type into a Claude terminal. Everything
- * else the CLI offers behind `/` either opens a dialog the device has no way
- * to answer or writes the person's settings, so the list is this alone.
- */
-const claudeCommands: Command[] = [
-  {
-    name: 'compact',
-    description: 'Summarise the conversation so far to free context',
-    group: 'Built-in',
   },
 ];
 

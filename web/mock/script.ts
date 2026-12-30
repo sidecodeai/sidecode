@@ -4,6 +4,7 @@
  */
 import type { ApprovalEvent, SessionEvent } from '../src/protocol/types';
 import { ONCE_ONLY, ONCE_OR_SESSION, ONCE_SESSION_OR_ALWAYS } from './approvalOptions';
+import { claudeReports } from './claudeCommands';
 import { shellCall } from './shellCall';
 import type { Said } from './turns';
 
@@ -731,7 +732,7 @@ export function codexSharedAfterApproval(
 /* ------------------------------------------------------- slash commands (A27) */
 
 /** What a command printed, and the few words of it that stand beside its name. */
-interface Printed {
+export interface Printed {
   output: string;
   summary?: string;
 }
@@ -742,7 +743,7 @@ interface Printed {
  * `title` the command itself — because that is where long output belongs
  * (PROTOCOL.md §6.3, `fixtures/events/tool_call.command.json`).
  */
-const COMMAND_OUTPUT: Record<string, Printed> = {
+const CODEX_REPORTS: Record<string, Printed> = {
   status: {
     output: [
       'Model: gpt-5.4-codex · reasoning high · speed Fast',
@@ -774,6 +775,8 @@ const COMMAND_OUTPUT: Record<string, Printed> = {
   },
 };
 
+const REPORTS: Record<string, Readonly<Record<string, Printed>>> = { codex: CODEX_REPORTS, claude: claudeReports };
+
 /** What the agents answer in prose, by command. */
 const COMMAND_ANSWER: Record<string, (argument?: string) => string> = {
   review: (argument) =>
@@ -782,6 +785,7 @@ const COMMAND_ANSWER: Record<string, (argument?: string) => string> = {
       : 'Reviewed the working tree. One finding: `gateway/link.py` re-enters the retry loop before the backoff timer is cleared.',
   init: () =>
     'Wrote `AGENTS.md`: the layout, how to run the tests, and the two rules this repository enforces on every change.',
+  usage: () => 'You are using your subscription. The 5-hour window is 38% used, and the week 12%.',
 };
 
 /**
@@ -826,7 +830,7 @@ export function commandScript(
     return steps;
   }
 
-  const printed = agent === 'codex' ? COMMAND_OUTPUT[name] : undefined;
+  const printed = REPORTS[agent]?.[name];
   if (printed) {
     push(500, (seq, ts) => ({
       seq,

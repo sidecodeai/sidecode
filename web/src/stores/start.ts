@@ -9,6 +9,7 @@
  */
 import { create } from 'zustand';
 import type { SessionOptions } from '../features/chat/sessionOptions';
+import type { Session } from '../protocol/types';
 import { useDrafts } from './drafts';
 import type { SessionKey } from './sessions';
 
@@ -48,6 +49,11 @@ interface StartState {
   pickFolder: (path: string) => void;
   typeFolder: (path: string) => void;
   setWorktree: (worktree: boolean) => void;
+  /**
+   * Another session where this one is: on its computer, in its folder, with its agent (A82). What a
+   * start that is out was given stays as it is.
+   */
+  chooseLike: (session: Pick<Session, 'device_id' | 'agent' | 'cwd'>) => void;
   /** Back to what the page opens with. */
   forgetChoices: () => void;
   /** Takes the one place a start has, or returns null when another has it. */
@@ -99,6 +105,9 @@ export const useStart = create<StartState>((set, get) => {
     pickFolder: (folder) => choose({ folder, typed: false }),
     typeFolder: (folder) => choose({ folder, typed: true }),
     setWorktree: (worktree) => choose({ worktree }),
+    chooseLike: ({ device_id: deviceId, agent, cwd: folder }) => {
+      if (get().run === null) choose({ ...NO_CHOICES, deviceId, agent, folder });
+    },
     forgetChoices: () => set({ choices: NO_CHOICES }),
 
     begin: () => {

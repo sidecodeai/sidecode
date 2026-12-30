@@ -4,7 +4,7 @@
  * several changes can be made in one visit, and the model list takes the card
  * over rather than stacking a second popover on top of it.
  */
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { ChevronRight, Zap } from 'lucide-react';
 import { cx } from '../../lib/cx';
 import { agentLabel, strings } from '../../strings';
@@ -16,19 +16,24 @@ import type { SessionOptions } from './sessionOptions';
 import { SizedBox } from './SizedBox';
 import './modelCard.css';
 
+/** What the card is made of, of which a command opens it at one (A82). */
+export type CardPart = 'model' | 'effort' | 'speed';
+
 interface Props {
   agentId: string;
   value: PickedOptions;
   models: Choice[];
   efforts: Choice[];
   speeds: Choice[];
+  /** What it was opened for, where the keys go on: the list of models, the slider or the lightning. */
+  part?: CardPart | null;
   /** A40: a row the device cannot change is not drawn as a control. */
   canSet: (key: SharedSettingKey) => boolean;
   onSet: (patch: SessionOptions) => void;
 }
 
-export function ModelCard({ agentId, value, models, efforts, speeds, canSet, onSet }: Props) {
-  const [picking, setPicking] = useState(false);
+export function ModelCard({ agentId, value, models, efforts, speeds, part = null, canSet, onSet }: Props) {
+  const [picking, setPicking] = useState(part === 'model');
   // The stop the thumb is on, which the word beside the model name reads: the
   // card says what was chosen the moment it is chosen, not when the device
   // echoes it back. -1 while the session's effort is none of the agent's.
@@ -51,6 +56,7 @@ export function ModelCard({ agentId, value, models, efforts, speeds, canSet, onS
           label={strings.composer.model}
           options={models}
           chosen={value.model}
+          takesFocus={part === 'model'}
           onChoose={(model) => {
             setPicking(false);
             if (value.model !== model) onSet({ model });
@@ -77,7 +83,7 @@ export function ModelCard({ agentId, value, models, efforts, speeds, canSet, onS
     <div className="model-card">
       <div className="model-card-top">
         {speeds.length > 0 && canSet('speed') ? (
-          <SpeedToggle chosen={value.speed} speeds={speeds} onSet={onSet} />
+          <SpeedToggle chosen={value.speed} speeds={speeds} takesFocus={part === 'speed'} onSet={onSet} />
         ) : null}
         {models.length > 0 && canSet('model') ? (
           <button
@@ -98,12 +104,20 @@ export function ModelCard({ agentId, value, models, efforts, speeds, canSet, onS
           chosen={value.effort}
           efforts={efforts}
           index={index}
+          takesFocus={part === 'effort'}
           onIndex={setIndex}
           onSet={onSet}
         />
       ) : null}
     </div>
   );
+}
+
+/** Gives a control the focus as it comes on screen, where the card was opened for it. */
+function useFocus(control: RefObject<HTMLElement | null>, takesFocus: boolean): void {
+  useEffect(() => {
+    if (takesFocus) control.current?.focus();
+  }, [control, takesFocus]);
 }
 
 /**
@@ -138,6 +152,7 @@ function EffortSlider({
   chosen,
   efforts,
   index,
+  takesFocus,
   onIndex,
   onSet,
 }: {
@@ -145,12 +160,14 @@ function EffortSlider({
   efforts: Choice[];
   /** The live stop, owned by the card so the word above can read it. */
   index: number;
+  takesFocus: boolean;
   onIndex: (index: number) => void;
   onSet: (patch: SessionOptions) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const value = Math.max(0, index);
   const last = Math.max(1, efforts.length - 1);
+  useFocus(input, takesFocus);
 
   useEffect(() => {
     const el = input.current;
@@ -202,15 +219,20 @@ function EffortSlider({
 function SpeedToggle({
   chosen,
   speeds,
+  takesFocus,
   onSet,
 }: {
   chosen: string | null;
   speeds: Choice[];
+  takesFocus: boolean;
   onSet: (patch: SessionOptions) => void;
 }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useFocus(button, takesFocus);
   const tier = speeds.find((speed) => speed.id === chosen) ?? null;
   return (
     <button
+      ref={button}
       type="button"
       className={cx('speed-toggle', tier && 'on')}
       aria-pressed={tier !== null}

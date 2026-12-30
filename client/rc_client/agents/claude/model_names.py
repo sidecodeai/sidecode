@@ -1,14 +1,12 @@
 """Which model each of Claude Code's model names runs, as the installed CLI says it.
 
 `opus`, `sonnet` and the others are aliases: the version behind one is the CLI's to choose, by its
-own version, the account and the settings, so the device cannot know it from the name. The CLI
-lists its models in the answer to an `initialize` request, which costs no model call, writes no
-session and, asked as below, runs none of the person's hooks and starts none of their MCP servers.
+own version, the account and the settings, so the device cannot know it from the name, and asks
+(`initialize.py`).
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import time
@@ -16,39 +14,19 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ...child_env import sanitized_child_env
-from ...config import DEFAULT_CLAUDE_SETTING_SOURCES, state_dir
-from ...helper_process import run_helper
+from ...config import state_dir
 from ...logging_setup import logger
 from ...models import Choice
+from . import initialize
 
 log = logger("rc_client.claude.models")
 
-ASK_TIMEOUT = 6.0
 # What an alias stands for can change without the CLI's version changing.
 KEPT_S = 3600.0
 # A CLI that did not answer is not asked again with every detection.
 FAILED_KEPT_S = 600.0
 # Builds remembered at once: one live, one just replaced, and room to spare.
 MAX_BUILDS = 4
-
-_ARGS = (
-    "--output-format",
-    "stream-json",
-    "--verbose",
-    "--input-format",
-    "stream-json",
-    # What a session the device starts is given (`adapter.py`), so that both mean the same model.
-    "--setting-sources",
-    ",".join(DEFAULT_CLAUDE_SETTING_SOURCES),
-    "--settings",
-    json.dumps({"disableAllHooks": True}),
-    "--strict-mcp-config",
-    "--no-session-persistence",
-)
-_ASK = json.dumps(
-    {"type": "control_request", "request_id": "models", "request": {"subtype": "initialize"}}
-).encode()
 # "Opus 5.6" wherever it stands: a row's name, or the head of its description.
 _VERSION = r" \d+(?:\.\d+)*\b"
 
@@ -62,20 +40,24 @@ class _Kept:
 _kept: dict[str, _Kept] = {}
 
 
-async def named(binary: str, models: Sequence[Choice]) -> list[Choice]:
-    """`models` under the names that say their version, or as they are where the CLI does not."""
-    names = await _names(binary, models)
+async def named(binary: str, models: Sequence[Choice], sources: Sequence[str]) -> list[Choice]:
+    """`models` under the names that say their version, or as they are where the CLI does not.
+
+    `sources` are the settings a session the device starts is given (`adapter.py`), so that both
+    mean the same model.
+    """
+    names = await _names(binary, models, sources)
     return [Choice(model.id, names.get(model.id, model.label)) for model in models]
 
 
-async def _names(binary: str, models: Sequence[Choice]) -> dict[str, str]:
+async def _names(binary: str, models: Sequence[Choice], sources: Sequence[str]) -> dict[str, str]:
     # The real path: an update puts the CLI under a path of its own.
     key = os.path.realpath(binary)
     kept = _kept.get(key)
     if kept is not None and time.monotonic() < kept.until:
         return kept.names
     try:
-        listed = await _ask(binary)
+        listed = await _ask(binary, sources)
     except (OSError, TimeoutError, ValueError) as exc:
         log.warning("claude did not list its models", error=type(exc).__name__)
         names, keep = kept.names if kept is not None else {}, FAILED_KEPT_S
@@ -88,29 +70,11 @@ async def _names(binary: str, models: Sequence[Choice]) -> dict[str, str]:
     return names
 
 
-async def _ask(binary: str) -> list[dict[str, Any]]:
+async def _ask(binary: str, sources: Sequence[str]) -> list[dict[str, Any]]:
     # In a folder of the device's own: Claude Code reads a project's settings from where it runs.
     folder = state_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    done = await run_helper(
-        binary,
-        *_ARGS,
-        timeout=ASK_TIMEOUT,
-        env=sanitized_child_env(),
-        cwd=str(folder),
-        given=_ASK + b"\n",
-    )
-    for line in done.out.splitlines():
-        if b'"control_response"' not in line:
-            continue
-        frame = json.loads(line)
-        if isinstance(frame, dict) and frame.get("type") == "control_response":
-            answer = frame.get("response")
-            told = answer.get("response") if isinstance(answer, dict) else None
-            listed = told.get("models") if isinstance(told, dict) else None
-            if isinstance(listed, list):
-                return [row for row in listed if isinstance(row, dict)]
-    raise ValueError("no list of models")
+    return initialize.rows(await initialize.ask(binary, str(folder), sources), "models")
 
 
 def read_names(listed: Sequence[dict[str, Any]], models: Sequence[Choice]) -> dict[str, str]:
