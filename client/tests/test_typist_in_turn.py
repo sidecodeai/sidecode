@@ -160,7 +160,7 @@ async def test_the_rows_of_the_turn_do_not_bring_the_old_level_back(harness: Har
     entry = await working(harness, BoxTerminal())
     await change(harness, effort="max")
 
-    async def row(level: str) -> str | None:
+    async def row(level: str) -> Any:
         fields = transcripts.read_settings({"type": "assistant", "effort": level})
         await entry.channel.set_meta(**harness.hub.shared.settings_seen(entry, fields))
         return entry.session.effort
