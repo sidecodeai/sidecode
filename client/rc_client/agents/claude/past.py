@@ -15,6 +15,7 @@ from typing import Any
 
 from ...attachments import split_prompt
 from ..base import Emit
+from ..odd_rows import spared
 from ..past import OpenedSession, PastPage, PastQuery, PastSession, first_words, moment, title_line
 from ..past_files import SessionFile, SessionFiles, head_rows, last_rows, session_file, tail_rows
 from ..past_rows import HistoryRows
@@ -48,7 +49,7 @@ def open_session(session_id: str) -> OpenedSession | None:
     conversation = Conversation(TranscriptTailer(path=file.path, cwd=past.cwd))
     rows = HistoryRows(past.created_at or past.updated_at)
     for row in last_rows(conversation.tailer.tail):
-        rows.add(conversation.read(row), moment(row.get("timestamp")))
+        rows.add(spared(conversation.read, row), moment(row.get("timestamp")))
     return OpenedSession(
         past,
         events=rows.events(),
@@ -149,7 +150,7 @@ def _opening(file: SessionFile) -> _Opening | None:
         found.cwd = found.cwd or str(row.get("cwd") or "")
         found.created_at = found.created_at or moment(row.get("timestamp"))
         titles.append(transcripts.read_title(row))
-        for emit in conversation.read(row):
+        for emit in spared(conversation.read, row):
             _hear(found, emit)
         if found.words and found.cwd:
             break

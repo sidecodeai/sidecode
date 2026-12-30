@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -157,7 +158,7 @@ class ThreadSummary:
             active=(
                 is_active(thread.get("status"))
                 if isinstance(thread.get("status"), dict)
-                and thread["status"].get("type") in {"active", "idle"}
+                and str(thread["status"].get("type")) in {"active", "idle"}
                 else None
             ),
             originator=_text(thread.get("originator")),
@@ -171,7 +172,8 @@ def _text(value: Any) -> str | None:
 
 def _millis(seconds: Any) -> int:
     """A Codex timestamp, which counts seconds, as the milliseconds the protocol counts."""
-    return int(seconds or 0) * 1000
+    known = isinstance(seconds, int | float) and math.isfinite(seconds)
+    return int(seconds) * 1000 if known else 0
 
 
 def is_empty(summary: ThreadSummary) -> bool:

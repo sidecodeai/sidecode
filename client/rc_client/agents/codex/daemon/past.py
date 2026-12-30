@@ -13,6 +13,8 @@ from typing import Any
 
 from ....errors import RcError
 from ....logging_setup import logger
+from ...base import Emit
+from ...odd_rows import spared
 from ...past import (
     PAGE_TIME,
     OpenedSession,
@@ -21,6 +23,7 @@ from ...past import (
     PastSession,
     bad_cursor,
     first_words,
+    moment,
     title_line,
 )
 from ...past_rows import HistoryRows
@@ -145,8 +148,7 @@ def _place(position: Any) -> tuple[str | None, int]:
 
 
 def _used_at(row: dict[str, Any]) -> int:
-    value = row.get("updatedAt")
-    return int(value) if isinstance(value, int | float) else 0
+    return moment(row.get("updatedAt")) or 0
 
 
 def _past(row: dict[str, Any]) -> PastSession | None:
@@ -178,10 +180,13 @@ async def open_session(client: DaemonClient, thread_id: str) -> OpenedSession | 
         return None
     rows = HistoryRows(past.created_at or past.updated_at)
     translator = CodexTranslator(past.cwd)
+
+    def said(entry: dict[str, Any]) -> list[Emit]:
+        return translator.item(entry["item"], True, written_at(entry))
+
     entries = await _entries(client, thread_id)
     for entry in entries:
-        at = written_at(entry)
-        rows.add(map(plain_message, translator.item(entry["item"], True, at)), at)
+        rows.add(map(plain_message, spared(said, entry)), written_at(entry))
     settings = {"model": summary.model, "effort": summary.effort}
     return OpenedSession(
         past,

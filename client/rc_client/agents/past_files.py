@@ -16,8 +16,11 @@ from pathlib import Path
 from typing import Any
 
 from ..jsontext import as_object
-from ..tailing import FileTail
+from ..logging_setup import logger
+from ..tailing import FileTail, lines
 from .past import PAGE_TIME, PastPage, PastQuery, PastSession, marker
+
+log = logger("rc_client.past_files")
 
 # How much of a session's end is read when it is opened: what the mirror gives of a new one.
 HISTORY_BYTES = 4 * 1024 * 1024
@@ -88,10 +91,18 @@ class SessionFiles:
             known = self._said.get(file.path)
         if known is not None and known[:2] == (file.written_ns, file.size):
             return known[2]
-        said = self._describe(file)
+        said = self._described(file)
         with self._lock:
             self._said[file.path] = (file.written_ns, file.size, said)
         return said
+
+    def _described(self, file: SessionFile) -> PastSession | None:
+        """A file nobody can make anything of costs its own session, and not the page."""
+        try:
+            return self._describe(file)
+        except Exception:
+            log.exception("a session's file was left out of the older ones")
+            return None
 
     def _forget_all_but(self, files: list[SessionFile]) -> None:
         paths = {file.path for file in files}
@@ -101,15 +112,13 @@ class SessionFiles:
 
 def head_rows(path: str, limit: int) -> Iterator[dict[str, Any]]:
     """The JSON rows a file opens with, until `limit` bytes of it have been read."""
-    read = 0
     try:
         with open(path, "rb") as handle:
-            for line in handle:
+            for at, line in lines(handle):
                 row = as_object(line)
                 if row is not None:
                     yield row
-                read += len(line)
-                if read >= limit:
+                if at + len(line) >= limit:
                     return
     except OSError:
         return

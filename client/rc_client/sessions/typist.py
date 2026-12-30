@@ -623,11 +623,12 @@ class Typist:
         """A61: `/exit`, which is how the person quits the CLI, into an idle terminal.
 
         Only a CLI with no turn, no dialog and nothing in its prompt box is quit this
-        way: words in the box would be sent ahead of the command. False means it
-        was not typed, and the caller ends the CLI another way.
+        way: words in the box would be sent ahead of the command, and Enter would
+        answer the dialog. False means it was not typed, and the caller ends the CLI
+        another way.
         """
         state = self.entry.shared
-        if state is None or not state.injectable or state.limit is not None:
+        if state is None or not state.injectable or state.asking or state.limit is not None:
             return False
         try:
             terminal = await self.link.state()
@@ -670,10 +671,16 @@ class Typist:
             raise RcError("conflict", UNSENT)
 
     async def _idle(self) -> TerminalState:
-        """The gate without the count of keys, for a line the prompt box is checked for (A79)."""
+        """The gate without the count of keys, for a line the prompt box is checked for (A79).
+
+        A CLI whose turn is over can be asking all the same: a sub-agent in the
+        background wants an approval. Its dialog would take the letters and the Enter.
+        """
         state = self.entry.shared
         if state is not None and state.limit is not None:
             raise RcError("conflict", LIMIT_MENU)
+        if state is not None and state.asking:
+            raise RcError("conflict", ANSWER_FIRST)
         if state is None or not state.injectable:
             raise RcError("conflict", BUSY)
         return await self._quiet()
@@ -721,27 +728,46 @@ class Typist:
             self._ran = True
             await self.link.keys(command + ENTER, clear=True)
             return
+        began = time.monotonic()
         await self.link.keys(command)
         await self.link.keys(REDRAW, clear=True)
         held: str | None = None
-        drawn = ""
-        deadline = time.monotonic() + REDRAW_TIMEOUT
-        while time.monotonic() < deadline:
-            drawn = (await self.link.screen()).text
-            held = prompt_box(drawn)
+        terminal: TerminalState | None = None
+        while terminal is None or time.monotonic() < began + REDRAW_TIMEOUT:
+            terminal = await self.link.screen()
+            held = prompt_box(terminal.text)
             if held is not None and _letters(held) == _letters(command):
                 self._ran = True
                 await self.link.keys(ENTER, clear=True)
                 return
             await asyncio.sleep(POLL_INTERVAL)
-        await self.link.keys(BACKSPACE * presses(command))
+        if terminal.idle_for < time.monotonic() - began + HUMAN_SLACK:
+            held = await self._take_back_beside_theirs(command)
+        else:
+            await self.link.keys(BACKSPACE * presses(command))
         state = self.entry.shared
         if state is not None and state.asking:
             raise RcError("conflict", ANSWER_FIRST)
         long = len(command) > END_SHOWN
-        if held is None and long and _letters(command[-END_SHOWN:]) in _letters(drawn):
+        if held is None and long and _letters(command[-END_SHOWN:]) in _letters(terminal.text):
             raise RcError("bad_request", TOO_TALL)
         raise RcError("conflict", UNSENT if held else BUSY)
+
+    async def _take_back_beside_theirs(self, command: str) -> str | None:
+        """Take the letters back when the person has used the keyboard since; what the box held.
+
+        A Backspace takes what was typed last. Where that is not the command, or
+        cannot be seen, its letters stay in the box for the person to clear.
+        """
+        await self.link.keys(REDRAW, clear=True)
+        held: str | None = None
+        deadline = time.monotonic() + REDRAW_TIMEOUT
+        while held is None and time.monotonic() < deadline:
+            await asyncio.sleep(POLL_INTERVAL)
+            held = prompt_box((await self.link.screen()).text)
+        if held is not None and _letters(held).endswith(_letters(command)):
+            await self.link.keys(BACKSPACE * presses(command))
+        return held
 
     async def _apply(self) -> None:
         """Press `s` in the open dialog, which closes it: the choice is this session's only."""

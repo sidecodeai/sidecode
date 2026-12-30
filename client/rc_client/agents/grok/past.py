@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ...jsontext import as_object
+from ..odd_rows import spared
 from ..past import OpenedSession, PastPage, PastQuery, PastSession, first_words, moment, title_line
 from ..past_files import SessionFile, SessionFiles, head_rows, last_rows, session_file
 from ..past_rows import HistoryRows
@@ -38,7 +39,7 @@ def open_session(session_id: str) -> OpenedSession | None:
     rows = HistoryRows(past.created_at or past.updated_at)
     for row in last_rows(tailer.tail):
         tailer.cursor = max(tailer.cursor, sessions.event_index(row))
-        rows.add(tailer.translate(row), _written_at(row))
+        rows.add(spared(tailer.translate, row), _written_at(row))
     rows.add(tailer.translator.close_streams(), None)
     info = _info(file)
     return OpenedSession(
@@ -100,7 +101,7 @@ def _describe(file: SessionFile) -> PastSession | None:
 def _first_message(file: SessionFile, cwd: str) -> str:
     tailer = GrokTailer(path=file.path, cwd=cwd)
     for row in head_rows(file.path, HEAD_BYTES):
-        for emit in tailer.translate(row):
+        for emit in spared(tailer.translate, row):
             words = first_words(str(emit.fields.get("text") or ""))
             if emit.kind == "user_message" and words:
                 return words

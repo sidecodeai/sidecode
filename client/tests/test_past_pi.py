@@ -6,8 +6,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from rc_client import tailing
 from rc_client.agents.past import PastQuery, PastSession
-from rc_client.agents.pi import past, runtime
+from rc_client.agents.pi import past, runtime, session_file
 from tests.helpers import event_validator
 from tests.past_helpers import JUNE, MINUTE, Device, iso, written
 
@@ -51,3 +54,47 @@ async def test_an_opened_session_replays_its_branch_and_has_its_settings(tmp_pat
     assert "tool_call" in [event["kind"] for event in events]
     for event in events:
         event_validator().validate(event)
+
+
+def chain(*words: str) -> list[dict[str, Any]]:
+    """A branch of messages behind a model and a thinking level, each entry on the one before."""
+    model = {"type": "model_change", "id": "m0", "parentId": None, "provider": "xai"}
+    effort = {"type": "thinking_level_change", "id": "t0", "parentId": "m0", "thinkingLevel": "low"}
+    entries: list[dict[str, Any]] = [{**model, "modelId": "grok-4.6"}, effort]
+    for number, said in enumerate(words):
+        entries.append({**message(said, f"e{number}"), "parentId": entries[-1]["id"]})
+    return entries
+
+
+async def test_only_the_end_of_a_long_branch_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(past, "HISTORY_BYTES", 500)
+    entries = chain("First", "Second " + "x" * 500, "Third", "Fourth")
+    aside = {**message("On another branch " + "x" * 500, "s1"), "parentId": "e0"}
+    # pi writes `type`, `id` and `parentId` first; one of another hand has them where it likes.
+    last = dict(reversed(entries[-1].items()))
+    path = session("s1", [*entries[:-1], aside, last])
+    device = Device(tmp_path)
+
+    opened = await device.open("s1", "pi")
+
+    said = [event["text"].split()[0] for event in await device.history("s1")]
+    assert said == ["Second", "Third", "Fourth"]
+    assert (opened["model"], opened["effort"]) == ("xai/grok-4.6", "low"), "from before that"
+    assert opened["title"] == "First"
+    whole = session_file.branch("s1", str(path))
+    assert [entry["id"] for entry in whole] == ["m0", "t0", "e0", "e1", "e2", "e3"]
+
+
+async def test_a_row_too_long_to_read_costs_that_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tailing, "LONGEST_ROW", 400)
+    monkeypatch.setattr(session_file, "LONGEST_ROW", 400)
+    session("s1", chain("First", "Second " + "x" * 3000, "Third"))
+    device = Device(tmp_path)
+    [row] = (await device.page("pi"))["sessions"]
+    assert row["title"] == "First"
+    await device.open("s1", "pi")
+    assert [event["text"] for event in await device.history("s1")] == ["First", "Third"]

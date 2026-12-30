@@ -6,6 +6,7 @@ mtime without appending a byte, which would otherwise look like live activity.
 
 from __future__ import annotations
 
+import contextlib
 import re
 import time
 from collections.abc import Iterator, Sequence
@@ -19,7 +20,7 @@ from ...diffs import from_tool_input
 from ...jsontext import as_object
 from ...models import now_ms
 from ...sessions.limits import LimitStop, claude_row_limit
-from ...tailing import FileTail
+from ...tailing import FileTail, lines
 from ..base import COMPACTION_NOTICE, Emit
 from . import markers, own_continue
 from .injected import classify, envelope, from_agent, strip_reminders
@@ -146,9 +147,9 @@ class TranscriptInfo:
 
 def _first_row(path: Path) -> dict[str, Any] | None:
     try:
-        with path.open("r", encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                row = as_object(line)
+        with path.open("rb") as handle:
+            for _, line in lines(handle):
+                row = as_object(line.decode("utf-8", "replace"))
                 if row is not None and row.get("cwd"):
                     return row
     except OSError:
@@ -211,13 +212,16 @@ def find_transcript(session_id: str) -> Path | None:
     """The transcript of one session, in whichever project directory Claude filed it.
 
     A session this device drives is never mirrored, so its path is not known
-    from a scan; the id is unique across projects, which makes a glob enough.
+    from a scan. The id is unique, but its file can lie in two projects, a copy
+    for one, and the session is where it was written last.
     """
     if not _SESSION_ID.fullmatch(session_id):
         return None
+    found: list[tuple[int, Path]] = []
     for path in PROJECTS_DIR.glob(f"*/{session_id}.jsonl"):
-        return path
-    return None
+        with contextlib.suppress(OSError):
+            found.append((path.stat().st_mtime_ns, path))
+    return max(found)[1] if found else None
 
 
 def find_info(session_id: str) -> TranscriptInfo | None:
@@ -233,7 +237,7 @@ def find_info(session_id: str) -> TranscriptInfo | None:
 
 def is_name_row(row: dict[str, Any]) -> bool:
     """Whether the row only records a name the user gave the session (A55)."""
-    return row.get("type") in _NAME_ROWS
+    return str(row.get("type") or "") in _NAME_ROWS
 
 
 # How long the rows that follow a rename's command row still count as its own
@@ -383,12 +387,10 @@ def latest_settings(path: str | Path, limit: int = SETTINGS_SCAN_BYTES) -> dict[
     adopted, is what lets an app show the right values from the first frame.
     """
     found: dict[str, str] = {}
-    read = 0
     try:
         with open(path, "rb") as handle:
-            for line in handle:
-                read += len(line)
-                if read > limit:
+            for at, line in lines(handle):
+                if at + len(line) > limit:
                     break
                 # None for what is not JSON, or not even UTF-8: a row cut short or written
                 # over says nothing about the settings the others record.

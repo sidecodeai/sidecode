@@ -1,0 +1,273 @@
+{
+ "about": "The commands Claude Code 2.1.259 listed in its answer to `initialize`, in a scratch project with a skill and a command; what a session of the device's has beside them, and a terminal's with a plugin; long descriptions are cut.",
+ "commands": [
+  {
+   "name": "probe-skill",
+   "description": "A skill of the project (project)",
+   "argumentHint": ""
+  },
+  {
+   "name": "probe-cmd",
+   "description": "A command of the project (project)",
+   "argumentHint": "[file]"
+  },
+  {
+   "name": "deep-research",
+   "description": "Deep research harness — fan-out web searches, fetch sources, (dynamic workflow)",
+   "argumentHint": ""
+  },
+  {
+   "name": "dataviz",
+   "description": "Use this skill whenever you are about to create ANY chart, g",
+   "argumentHint": ""
+  },
+  {
+   "name": "update-config",
+   "description": "Use this skill to configure the Claude Code harness via sett",
+   "argumentHint": ""
+  },
+  {
+   "name": "verify",
+   "description": "Verify that a code change actually does what it's supposed t",
+   "argumentHint": ""
+  },
+  {
+   "name": "debug",
+   "description": "Enable debug logging for this session and help diagnose issues",
+   "argumentHint": "[issue description]"
+  },
+  {
+   "name": "code-review",
+   "description": "Review the current diff, or a PR number/branch/path target,",
+   "argumentHint": "[low|medium|high|xhigh|max] [--fix] [--comment] [<pr#>|<branch>|<path>]",
+   "aliases": [
+    "review"
+   ]
+  },
+  {
+   "name": "simplify",
+   "description": "Review the changed code for reuse, simplification, efficienc",
+   "argumentHint": "[<target>]"
+  },
+  {
+   "name": "batch",
+   "description": "Research and plan a large-scale change, then execute it in p",
+   "argumentHint": "<instruction>"
+  },
+  {
+   "name": "fewer-permission-prompts",
+   "description": "Scan your transcripts for common read-only Bash and MCP tool",
+   "argumentHint": ""
+  },
+  {
+   "name": "doctor",
+   "description": "Health-check the user's Claude Code setup and fix issues: di",
+   "argumentHint": "",
+   "aliases": [
+    "checkup"
+   ]
+  },
+  {
+   "name": "loop",
+   "description": "Run a prompt or slash command on a recurring interval (e.g.",
+   "argumentHint": "[interval] [prompt]",
+   "aliases": [
+    "proactive"
+   ]
+  },
+  {
+   "name": "claude-api",
+   "description": "Reference for the Claude API / Anthropic SDK — model ids, pr",
+   "argumentHint": ""
+  },
+  {
+   "name": "workflow-authoring",
+   "description": "Reference for writing a Workflow tool script (script API and",
+   "argumentHint": ""
+  },
+  {
+   "name": "run",
+   "description": "Launch and drive this project's app to see a change working.",
+   "argumentHint": ""
+  },
+  {
+   "name": "run-skill-generator",
+   "description": "Author or improve the run-<unit> skill - a per-project skill",
+   "argumentHint": ""
+  },
+  {
+   "name": "agents",
+   "description": "(removed) Ask Claude to create/manage subagents, or edit .claude/agents/",
+   "argumentHint": ""
+  },
+  {
+   "name": "auto-mode-setup",
+   "description": "Teach auto mode about your environment, plus optional rule tweaks",
+   "argumentHint": "[--request-id <uuid>] (--wizard posture=… scope=… depth=… --propose | --expect-sha256 <64-hex> --apply-file <path>)"
+  },
+  {
+   "name": "autocompact",
+   "description": "Configure the auto-compact window size",
+   "argumentHint": "[auto|<tokens>]"
+  },
+  {
+   "name": "clear",
+   "description": "Start a new session with empty context; previous session stays on disk (resumable with /resume)",
+   "argumentHint": "[name]",
+   "aliases": [
+    "reset",
+    "new"
+   ]
+  },
+  {
+   "name": "color",
+   "description": "Set the prompt bar color for this session",
+   "argumentHint": "[red|blue|green|yellow|purple|orange|pink|cyan|default]"
+  },
+  {
+   "name": "compact",
+   "description": "Free up context by summarizing the conversation so far",
+   "argumentHint": "<optional custom summarization instructions>"
+  },
+  {
+   "name": "config",
+   "description": "Set a setting by key",
+   "argumentHint": "key=value",
+   "aliases": [
+    "settings"
+   ]
+  },
+  {
+   "name": "context",
+   "description": "Show current context usage",
+   "argumentHint": ""
+  },
+  {
+   "name": "effort",
+   "description": "Set effort level for model usage",
+   "argumentHint": "<low|medium|high|xhigh|max|ultracode|auto>"
+  },
+  {
+   "name": "fast",
+   "description": "Toggle fast mode (Opus 5)",
+   "argumentHint": "[on|off]"
+  },
+  {
+   "name": "heapdump",
+   "description": "Dump the JS heap to ~/Desktop",
+   "argumentHint": ""
+  },
+  {
+   "name": "init",
+   "description": "Initialize a new CLAUDE.md file with codebase documentation",
+   "argumentHint": ""
+  },
+  {
+   "name": "mcp",
+   "description": "Manage MCP servers",
+   "argumentHint": "[reconnect|enable|disable [<server>|all]]"
+  },
+  {
+   "name": "model",
+   "description": "Set the AI model for Claude Code",
+   "argumentHint": "<model>"
+  },
+  {
+   "name": "__remote-workflow",
+   "description": "Run the workflow script delivered in this session environment (server-launched sessions only)",
+   "argumentHint": ""
+  },
+  {
+   "name": "workflow-launch-exec",
+   "description": "Execute a server-launched workflow handoff (workflow_launch event sessions only)",
+   "argumentHint": ""
+  },
+  {
+   "name": "reload-skills",
+   "description": "Pick up skills added or changed on disk during this session",
+   "argumentHint": ""
+  },
+  {
+   "name": "rename",
+   "description": "Rename the current conversation",
+   "argumentHint": "[name]",
+   "aliases": [
+    "name"
+   ]
+  },
+  {
+   "name": "security-review",
+   "description": "Complete a security review of the pending changes on the current branch",
+   "argumentHint": ""
+  },
+  {
+   "name": "usage",
+   "description": "Show session cost, plan usage, and what's contributing to your limits",
+   "argumentHint": "",
+   "aliases": [
+    "cost",
+    "stats"
+   ]
+  },
+  {
+   "name": "insights",
+   "description": "Generate a report analyzing your Claude Code sessions",
+   "argumentHint": ""
+  },
+  {
+   "name": "recap",
+   "description": "Generate a one-line session recap now",
+   "argumentHint": ""
+  },
+  {
+   "name": "goal",
+   "description": "Set a goal — keep working until the condition is met",
+   "argumentHint": ""
+  },
+  {
+   "name": "list-agents",
+   "description": "List subagents, teammates, and other Claude sessions you can message",
+   "argumentHint": "",
+   "aliases": [
+    "peers"
+   ]
+  },
+  {
+   "name": "team-onboarding",
+   "description": "Help teammates ramp on Claude Code with a guide from your usage",
+   "argumentHint": ""
+  }
+ ],
+ "remote": [
+  {
+   "name": "user:ccg:go",
+   "description": "(user) Go on",
+   "argumentHint": ""
+  },
+  {
+   "name": "user:mine",
+   "description": "(user) My skill",
+   "argumentHint": "",
+   "aliases": [
+    "mine"
+   ]
+  }
+ ],
+ "terminal": [
+  {
+   "name": "mine",
+   "description": "My skill (user)",
+   "argumentHint": ""
+  },
+  {
+   "name": "ccg:go",
+   "description": "Go on (user)",
+   "argumentHint": ""
+  },
+  {
+   "name": "tidy:up",
+   "description": "(tidy) Tidy up",
+   "argumentHint": ""
+  }
+ ]
+}

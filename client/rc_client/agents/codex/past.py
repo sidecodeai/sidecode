@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from ...errors import AgentStarting, RcError
 from ...rounds import own_thread
 from .. import budget
+from ..odd_rows import spared
 from ..past import OpenedSession, PastPage, PastQuery, PastSession, first_words, moment
 from ..past_files import SessionFile, SessionFiles, head_rows, last_rows, session_file
 from ..past_rows import HistoryRows
@@ -73,7 +74,8 @@ def _open_file(session_id: str) -> OpenedSession | None:
     tailer = RolloutTailer(path=file.path, cwd=past.cwd)
     rows = HistoryRows(past.created_at or past.updated_at)
     for row in last_rows(tailer.tail):
-        rows.add(map(plain_message, tailer.translate(row)), moment(row.get("timestamp")))
+        said = map(plain_message, spared(tailer.translate, row))
+        rows.add(said, moment(row.get("timestamp")))
     return OpenedSession(past, events=rows.events(), path=file.path, offset=tailer.offset)
 
 
@@ -89,7 +91,7 @@ def _describe(file: SessionFile) -> PastSession | None:
     words, created_at, spoken = "", None, False
     for row in head_rows(file.path, HEAD_BYTES):
         created_at = created_at or moment(row.get("timestamp"))
-        for emit in map(plain_message, tailer.translate(row)):
+        for emit in map(plain_message, spared(tailer.translate, row)):
             spoken = spoken or emit.kind in ("user_message", "assistant_text", "tool_call")
             if emit.kind == "user_message":
                 words = words or first_words(str(emit.fields.get("text") or ""))

@@ -1315,6 +1315,9 @@ panel in the terminal, upkeep of the CLI, and what is billed apart from the plan
 Claude Code brings is not offered until it is added there. `/context` and `/usage` are offered in a
 session the device runs, where they answer in words, and not in a terminal's, where the device cannot
 see the answer. A name the protocol cannot carry, one with a capital letter for instance, is left out.
+An older build, 2.1.259 for one, does not mark its own commands. The source of the others then stands in
+their descriptions, and a plugin's has a colon in its name; whatever tells neither is taken for Claude
+Code's own and held to the same table (`unmarked.py`).
 
 **How one is run.** The device looks the name up in that list first, since Claude Code hands an
 unknown `/name` to the model as a message; an unlisted name is `not_found`. In a session of the
@@ -1577,7 +1580,8 @@ functions in its plugin for it, `past_sessions(spec, query)` and `open_past(spec
 **A page** goes from the most recently used session to the oldest. Of the files only the names and dates
 are read for all of them, and a file is opened when its turn comes, until the page is full or four
 seconds are up (`PAGE_TIME`), so a page can be short, or empty, and still have a `next`. What a file said
-is kept in memory until the file changes. The cursor names the place in that order and a digest of the
+is kept in memory until the file changes. A session that lies in two files is the one written last, on the
+page and when it is opened. The cursor names the place in that order and a digest of the
 query, and neither holds a path; one that belongs to another query is `bad_request`. A name a person gave
 from an app counts as the title, for the search too (A55).
 
@@ -1589,13 +1593,17 @@ from an app counts as the title, for the search too (A55).
 | pi | the files under its `sessions` folder | files nobody wrote in | |
 | Antigravity | the list `agy` gave last, at most 30 seconds old | | the messages, until the session is resumed |
 
+A row that is JSON of another shape than its reader knows costs itself, and a file nobody can make
+anything of its own session, never the page or the history (`agents/odd_rows.py`, `SessionFiles`); the
+rows of a running session are read the same way. No row is read further than 16 MiB (`tailing.lines`).
+
 A page and the one after it come from one source: when the Codex daemon starts or stops between them the
 second is `agent_unavailable`, and the app begins again.
 
 **An opened session** is a session like any other, with `control: "none"`, its own `updated_at` and the
 history that was read: the last 4 MiB of a file (`HISTORY_BYTES`), the last 400 items of a Codex thread,
-the whole current branch of a pi session, and for Antigravity a notice that the earlier messages come
-with the next one. Each block is stored once with the time its row was written (`agents/past_rows.py`),
+the last 4 MiB of a pi session's current branch, which its model and thinking level are looked for beyond,
+and for Antigravity a notice that the earlier messages come with the next one. Each block is stored once with the time its row was written (`agents/past_rows.py`),
 and a tool call without a result is `cancelled`. None of it is sent; an app asks with `session.history`.
 `session.updated` goes out before the reply, because the gateway knows a session by that frame. Opening a
 session that is in the list already changes only two things: it leaves the archive, and it gets its history
@@ -2387,7 +2395,8 @@ else's terminal:
 - **Only into an idle terminal.** No turn, no dialog, an empty draft, and a keyboard still for two
   seconds. Anything else is `conflict` ("the terminal is busy; try again in a moment", or for a draft
   "the terminal's prompt holds unsent text; send it or clear it there first") and **nothing is
-  queued**. A terminal that may still hold the text of a rename nobody confirmed is
+  queued**. A dialog can be up when the turn is over, because a sub-agent in the background asks: that is
+  `conflict` ("answer the prompt first"), and Close types no `/exit` then. A terminal that may still hold the text of a rename nobody confirmed is
   `conflict` as well, until the person has used it (see "Renaming a session (A55)"). The model and
   the effort need no idle terminal from Claude Code 2.1.339 on: a running turn is no hindrance,
   everything else is (A79, below).
@@ -2396,7 +2405,9 @@ else's terminal:
   draw its whole screen again and changes nothing (2.1.126 and later), and reads the prompt box out
   of it: the lines between the last two rules, which open with `❯` and a no-break space. Only when
   they are the command and nothing else does Enter follow. Otherwise the letters are taken back with
-  as many Backspaces, and the person's text stands as it did. Counting keys cannot do this: a prompt
+  as many Backspaces, and the person's text stands as it did. A Backspace takes what was typed last, so
+  when the person has used the terminal meanwhile the screen is drawn once more, and the letters are
+  only taken back where the box ends with them; with words of theirs behind them they stay. Counting keys cannot do this: a prompt
   recalled with an arrow key was never typed, and a draft cleared some other way leaves a count
   behind. Neither can the list of commands the CLI offers, since a redraw brings the conversation
   with it, and that may show the same line. A question on screen has no prompt box, so it gets no

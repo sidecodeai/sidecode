@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Any
 
 from ...attachments import split_prompt
+from ...tailing import lines
 from ..past import OpenedSession, PastPage, PastQuery, PastSession, first_words, moment, title_line
-from ..past_files import SessionFile, SessionFiles, session_file
+from ..past_files import HISTORY_BYTES, SessionFile, SessionFiles, session_file
 from ..past_rows import HistoryRows
 from . import runtime
 from .history import MESSAGE, replay
@@ -33,7 +34,7 @@ def open_session(session_id: str) -> OpenedSession | None:
     past = FILES.read(file) if file is not None else None
     if file is None or past is None:
         return None
-    entries = branch(session_id, file.path)
+    entries = branch(session_id, file.path, limit=HISTORY_BYTES)
     rows = HistoryRows(past.created_at or past.updated_at)
     rows.add(replay(entries), None)
     return OpenedSession(past, events=rows.events(), settings=_settings(entries), path=file.path)
@@ -71,7 +72,7 @@ def _said(file: SessionFile) -> tuple[str, str, bool]:
     name, words, spoken = "", "", False
     try:
         with open(file.path, "rb") as handle:
-            for raw in handle:
+            for _, raw in lines(handle):
                 if words and NAME.encode() not in raw:
                     continue
                 entry = parse_entry(raw) or {}

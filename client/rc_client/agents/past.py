@@ -8,6 +8,7 @@ what a request asks for and how a title is written are the same for all, and are
 
 from __future__ import annotations
 
+import math
 import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
@@ -114,7 +115,9 @@ def moment(value: Any) -> int | None:
             return None
         zoned = parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
         return int(zoned.timestamp() * 1000)
-    if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    if value <= 0 or not math.isfinite(value):
         return None
     # Ten digits are seconds until the year 2286, and thirteen are milliseconds.
     return int(value if value >= 1e11 else value * 1000)

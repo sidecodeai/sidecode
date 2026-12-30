@@ -24,10 +24,11 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from ...errors import RcError
 from ...jsontext import as_object
+from ...tailing import LONGEST_ROW, lines
 from . import runtime
 
 VERSION = 3
@@ -37,6 +38,12 @@ SESSION_ID = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
 # What pi reads of a header before it gives up on the file.
 MAX_HEADER_BYTES = 1024 * 1024
 ENTRY_ID_TRIES = 100
+# How pi begins an entry, which tells its place in the tree without reading the rest of it.
+_PLACE = re.compile(
+    rb'\{\s*"type":\s*"(\w+)",\s*"id":\s*"([\w.-]+)",\s*"parentId":\s*(?:"([\w.-]+)"|null)\s*,'
+)
+# The entries that say what the branch runs with, wherever on it they stand.
+_SETTINGS = frozenset({"model_change", "thinking_level_change"})
 
 MISSING = "the pi session file was not found"
 UNREADABLE = "the pi session file cannot be read"
@@ -54,6 +61,16 @@ class Leaf:
     ids: set[str]
     # Whether the last byte is a newline, which a crash in the middle of a line leaves undone.
     terminated: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Place:
+    """Where an entry stands in the file, and which one it hangs from."""
+
+    kind: str
+    parent: str | None
+    at: int
+    size: int
 
 
 def name_session(session_id: str, name: str) -> None:
@@ -112,7 +129,7 @@ def append_name(path: Path, name: str) -> None:
         raise RcError("unsupported", UNWRITABLE)
 
 
-def branch(session_id: str, path: str | None) -> list[dict[str, Any]]:
+def branch(session_id: str, path: str | None, limit: int | None = None) -> list[dict[str, Any]]:
     """The entries on the path the session is on, oldest first, as `getBranch()` returns them.
 
     A `hello` from the extension names the session file rather than carrying the
@@ -121,32 +138,57 @@ def branch(session_id: str, path: str | None) -> list[dict[str, Any]]:
     at the last entry in file order, the leaf, and runs back through `parentId`.
     Anything that cannot be read is an empty branch: the session is then shown
     from its next word on, as before a branch could be replayed at all.
+
+    With a `limit` only the last entries of the branch are given, as many as make
+    up that many bytes, and of those before them the ones that set the model or
+    the thinking level.
     """
     file = _session_path(session_id, path)
     if file is None:
         return []
-    by_id: dict[str, dict[str, Any]] = {}
-    leaf: str | None = None
     try:
         with file.open("rb") as handle:
-            for raw in handle:
-                entry = parse_entry(raw)
-                entry_id = entry.get("id") if entry is not None else None
-                if entry is None or entry.get("type") == "session" or not isinstance(entry_id, str):
-                    continue
-                by_id[entry_id] = entry
-                leaf = entry_id
+            way = _way_back(handle, limit)
+            return [entry for place in reversed(way) if (entry := _entry_at(handle, place))]
     except OSError:
         return []
-    path_back: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    while leaf is not None and leaf in by_id and leaf not in seen:
-        seen.add(leaf)
-        entry = by_id[leaf]
-        path_back.append(entry)
-        parent = entry.get("parentId")
-        leaf = parent if isinstance(parent, str) else None
-    return list(reversed(path_back))
+
+
+def _way_back(handle: BinaryIO, limit: int | None) -> list[_Place]:
+    """The branch from its leaf on, without what stands before the `limit`."""
+    places: dict[str, _Place] = {}
+    leaf: str | None = None
+    for at, raw in lines(handle):
+        found = _place(at, raw)
+        if found is not None:
+            leaf, places[leaf] = found[0], found[1]
+    way: list[_Place] = []
+    size = 0
+    while leaf is not None and (place := places.pop(leaf, None)) is not None:
+        if limit is None or size < limit or place.kind in _SETTINGS:
+            way.append(place)
+            size += place.size
+        leaf = place.parent
+    return way
+
+
+def _place(at: int, raw: bytes) -> tuple[str, _Place] | None:
+    """An entry's id and place. Not all of a long session is on the branch, or wanted of it."""
+    begins = _PLACE.match(raw)
+    if begins is not None:
+        kind, entry_id, parent = (part.decode() if part else None for part in begins.groups())
+    else:
+        entry = parse_entry(raw) or {}
+        kind, entry_id, parent = (entry.get(key) for key in ("type", "id", "parentId"))
+    if kind == "session" or not isinstance(entry_id, str):
+        return None
+    parent = parent if isinstance(parent, str) else None
+    return entry_id, _Place(str(kind), parent, at, len(raw))
+
+
+def _entry_at(handle: BinaryIO, place: _Place) -> dict[str, Any] | None:
+    handle.seek(place.at)
+    return parse_entry(handle.readline(LONGEST_ROW))
 
 
 def _session_path(session_id: str, path: str | None) -> Path | None:

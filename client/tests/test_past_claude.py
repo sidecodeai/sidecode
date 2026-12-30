@@ -146,6 +146,22 @@ async def test_the_last_four_mebibytes_of_a_long_session_are_given(
     assert said[-1] == "line 49" and 2 < len(said) < 12
 
 
+@pytest.mark.parametrize("newest", ["-a", "-b", "-c"])
+async def test_a_session_with_two_files_is_opened_from_the_one_the_page_shows(
+    tmp_path: Path, newest: str
+) -> None:
+    for folder in ("-a", "-b", "-c"):
+        at = JUNE + MINUTE if folder == newest else JUNE
+        transcript("twice", [user(f"In {folder}", at)], at=at, folder=folder, cwd=f"/{folder}")
+    device = Device(tmp_path)
+
+    [row] = (await device.page())["sessions"]
+    opened = await device.open("twice")
+
+    assert (row["title"], row["cwd"]) == (f"In {newest}", f"/{newest}")
+    assert (opened["title"], opened["cwd"]) == (row["title"], row["cwd"])
+
+
 async def test_a_session_whose_id_is_no_id_is_not_looked_for(tmp_path: Path) -> None:
     transcript("s1", [user("Hello")])
     assert past.open_session("*") is None

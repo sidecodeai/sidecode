@@ -9,12 +9,29 @@ instead of silently skipping its content.
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, BinaryIO
 
 from .jsontext import as_object
 
 READ_CHUNK = 4 * 1024 * 1024
+# The longest row that is read whole: one with pictures in it is some megabytes long.
+LONGEST_ROW = 16 * 1024 * 1024
+
+
+def lines(handle: BinaryIO) -> Iterator[tuple[int, bytes]]:
+    """The lines of a file and where each begins, none further than `LONGEST_ROW`.
+
+    The rest of a longer one is passed over, so it costs itself and not the memory.
+    """
+    at = 0
+    while line := handle.readline(LONGEST_ROW):
+        yield at, line
+        at += len(line)
+        while len(line) == LONGEST_ROW and not line.endswith(b"\n"):
+            line = handle.readline(LONGEST_ROW)
+            at += len(line)
 
 
 @dataclass(slots=True)

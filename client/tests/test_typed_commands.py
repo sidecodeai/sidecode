@@ -191,6 +191,40 @@ async def test_words_in_the_box_are_left_as_they_were(harness: Harness) -> None:
     assert state is not None and (state.typed, state.echo, state.asked) == (None, None, False)
 
 
+class Interrupted(BoxTerminal):
+    """The person uses the terminal while the device looks at the prompt box."""
+
+    def __init__(self, words: str, **known: Any) -> None:
+        super().__init__(in_turn=False, draft=0, **known)
+        self.words = words
+
+    def _press(self, data: str) -> None:
+        super()._press(data)
+        if data.startswith("/tidy"):
+            self.box += self.words
+            self.idle_for = 0.0
+
+
+async def test_words_typed_behind_a_command_are_neither_sent_nor_deleted(harness: Harness) -> None:
+    terminal = Interrupted("wait")
+    entry = await harness.attach(terminal)
+
+    assert await refusal(harness, "tidy", "notes.md") == ("conflict", typist.UNSENT)
+
+    assert (terminal.box, terminal.sent) == ("/tidy notes.mdwait", [])
+    assert entry.shared is not None and entry.shared.typed is None
+
+
+async def test_a_command_behind_the_person_s_words_is_taken_back(harness: Harness) -> None:
+    """They only moved the mouse, which the terminal tells as it tells a key."""
+    terminal = Interrupted("", box="half a draft ")
+    await harness.attach(terminal)
+
+    assert await refusal(harness, "tidy", "notes.md") == ("conflict", typist.UNSENT)
+
+    assert (terminal.box, terminal.sent) == ("half a draft ", [])
+
+
 def test_taking_a_line_back_never_takes_a_letter_more() -> None:
     assert typist.presses("/tidy 请 x") == 9
     assert typist.presses(f"/x {FAMILY}!") == 5

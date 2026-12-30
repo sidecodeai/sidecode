@@ -31,6 +31,7 @@ from ..agents.grok import sessions as grok_sessions
 from ..agents.grok.runtime import resolve_binary as resolve_grok
 from ..agents.grok.service import GrokLeaderService
 from ..agents.grok.translate import SETTINGS as GROK_SETTINGS
+from ..agents.odd_rows import spared
 from ..config import MirrorConfig
 from ..logging_setup import logger
 from ..models import Control, Session, now_ms
@@ -1036,7 +1037,7 @@ class MirrorService:
         self, session_id: str, entry: SessionEntry, tailer: Tailer, rows: list[dict[str, Any]]
     ) -> None:
         for row in rows:
-            for emit in tailer.translate(row):
+            for emit in spared(tailer.translate, row):
                 await self._apply(entry, emit)
         self.hub.registry.set_kv(self._offset_key(session_id), str(tailer.offset))
         if isinstance(tailer, grok_sessions.GrokTailer):

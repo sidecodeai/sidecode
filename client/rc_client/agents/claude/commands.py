@@ -18,6 +18,7 @@ from ...models import Command
 from ..roster import one_line
 from . import personal
 from .terminal_names import ONLY_IN_TERMINALS
+from .unmarked import marked
 
 BUILT_IN = "Built-in"
 SKILLS = "Skills"
@@ -83,6 +84,7 @@ def offered(rows: Sequence[Mapping[str, Any]], in_terminal: bool) -> list[Comman
     `in_terminal` is a session somebody's terminal has. A CLI that reported none still compacts.
     """
     listed: dict[str, Command] = {}
+    rows = marked(rows)
     for row in rows:
         command = _command(row)
         if command is None or (in_terminal and command.name in _NOT_IN_TERMINALS):

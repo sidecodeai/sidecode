@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...jsontext import as_object
+from ...tailing import LONGEST_ROW
 from .provenance import owned_here
 
 
@@ -31,7 +32,7 @@ def session_meta(path: str) -> dict[str, Any] | None:
     """The `session_meta` payload a rollout opens with, or None when it has none yet."""
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
-            first = handle.readline()
+            first = handle.readline(LONGEST_ROW)
     except OSError:
         return None
     row = as_object(first)
