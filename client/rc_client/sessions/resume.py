@@ -375,6 +375,9 @@ class ResumeScheduler:
         return entry is None or self.hub.may_act(entry.session.agent)
 
     async def _fire(self, record: PendingResume) -> None:
+        if self._records.get(record.session_id) is not record or not record.pending:
+            # Taken back or moved while the ones due before it were being sent.
+            return
         entry = self.hub.entries.get(record.session_id)
         if entry is None:
             self._records.pop(record.session_id, None)
