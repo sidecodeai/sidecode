@@ -94,6 +94,8 @@ QUIET_SECONDS = 2.0
 # How long a picker has to appear, and how often the screen is read.
 PICKER_TIMEOUT = 2.0
 POLL_INTERVAL = 0.1
+# How many looks in a row have to find the same for a step to count as drawn.
+SETTLED_AFTER = 3
 # How long the CLI has to draw its screen again with the command in the prompt box.
 REDRAW_TIMEOUT = 1.5
 # How long the row of a change has to come before the screen is asked as well: a turn
@@ -170,8 +172,10 @@ _NAMES = "|".join(MODEL_ROWS.values())
 # A row of the picker, as the full frame draws it: `1. Default (recommended)`.
 _ROW = re.compile(rf"(\d)\.[ \t]+({_NAMES})\b")
 # Where the highlight is. Moving it redraws that one row without its number
-# (`> Opus (1M context)`), so the number is optional and the name decides.
-_CURRENT = re.compile(rf"{HIGHLIGHT}[ \t\u00a0]{{0,4}}(?:\d\.[ \t]{{0,4}})?({_NAMES})\b")
+# (`> Opus (1M context)`), or in a narrow window without the dot alone (`> 5 Haiku`), so both are
+# optional and the name decides.
+_CURRENT = re.compile(rf"{HIGHLIGHT}[ \t\u00a0]{{0,4}}(?:\d\.?[ \t]{{0,4}})?({_NAMES})\b")
+_LABEL = re.compile(rf"\b({_NAMES})\b")
 
 # The slider's levels, left to right. Claude Code 2.1.278 drew one more past
 # them; 2.1.299 draws these five, fewer for a model whose effort is capped, and
@@ -278,6 +282,32 @@ def read_picker(text: str) -> Picker:
     rows = {int(number): name for number, name in _ROW.findall(text)}
     found = _CURRENT.findall(text)
     return Picker(rows=rows, current=found[-1] if found else None)
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    """What the CLI drew for a step of the highlight.
+
+    `current` is the row drawn with the mark, `named` every row whose label was drawn, and
+    `marked` whether a mark was drawn at all.
+    """
+
+    current: str | None
+    named: frozenset[str]
+    marked: bool
+
+    def left(self, row: str, onto: str) -> bool:
+        """Whether the highlight went from one row onto the other: the one it leaves is drawn
+        again, and the one it comes to with the mark, but for the row that is ticked."""
+        return self.current == onto or (self.current is None and self.named == {row})
+
+
+def read_step(text: str) -> Step:
+    return Step(
+        current=read_picker(text).current,
+        named=frozenset(_LABEL.findall(text)),
+        marked=HIGHLIGHT in text,
+    )
 
 
 def _shows(text: str, marks: tuple[str, ...]) -> bool:
@@ -575,31 +605,53 @@ class Typist:
         await self.link.keys(THIS_SESSION, clear=True)
 
     async def _walk_to(self, name: str) -> None:
-        """Move the highlight onto the row, and make sure it landed there."""
+        """Move the highlight onto the row, and make sure it landed there.
+
+        The CLI draws only the cells that change. So the highlight cannot be read where the mark
+        falls on a cell that had one, such as the mark of the command menu the picker replaces, or
+        where a longer row makes the picker a line higher; and the row that is ticked keeps its
+        colour, and so its label is not drawn again. Another step then tells where it is.
+        """
         picker = await self._wait_for_picker()
         self._opened = True
-        current = picker.current
-        if current is None:
-            await self.link.keys(DOWN, clear=True)
-            current = await self._highlighted()
         target = picker.row_for(name)
-        here = picker.row_for(current)
+        here = picker.row_for(picker.current) or await self._find_highlight(picker)
         if target is None or here is None:
             raise RcError("conflict", REFUSED)
-        distance = target - here
-        if distance:
-            key = DOWN if distance > 0 else UP
-            await self.link.keys(key * abs(distance))
-            if await self._highlighted(on=name) != name:
-                raise RcError("conflict", REFUSED)
+        if target != here:
+            key = DOWN if target > here else UP
+            await self.link.keys(key * abs(target - here), clear=True)
+            if (await self._highlighted(name)).current != name:
+                await self._step_off_and_back(picker, target)
+
+    async def _find_highlight(self, picker: Picker) -> int | None:
+        """Move the highlight until it is drawn; the row it is on then.
+
+        Down first, and up where that drew none: the last row may be the end, or the longer one.
+        """
+        for key in (DOWN, UP, UP, UP):
+            await self.link.keys(key, clear=True)
+            here = picker.row_for((await self._highlighted()).current)
+            if here is not None:
+                return here
+        return None
+
+    async def _step_off_and_back(self, picker: Picker, target: int) -> None:
+        """Make sure of a row whose highlight was not drawn, by way of the row beside it."""
+        beside, off, back = (target - 1, UP, DOWN)
+        if beside not in picker.rows:
+            beside, off, back = (target + 1, DOWN, UP)
+        name, neighbour = picker.rows[target], picker.rows.get(beside)
+        await self.link.keys(off, clear=True)
+        if neighbour is None or not (await self._highlighted(neighbour)).left(name, neighbour):
+            raise RcError("conflict", REFUSED)
+        await self.link.keys(back, clear=True)
+        landed = await self._highlighted(name)
+        if not landed.marked or landed.current not in (None, name):
+            raise RcError("conflict", REFUSED)
 
     async def _wait_for_picker(self) -> Picker:
-        """The picker's rows, and its highlight where that was drawn.
-
-        The CLI draws only the cells that change. A command standing in the prompt box has the
-        CLI's menu of commands with it, and the picker's mark can fall where the menu's was:
-        then the rows come without one, and the next step of the highlight draws it.
-        """
+        """The picker's rows, and its highlight where that was drawn."""
         deadline = time.monotonic() + PICKER_TIMEOUT
         before: dict[int, str] = {}
         while time.monotonic() < deadline:
@@ -610,16 +662,21 @@ class Typist:
             await asyncio.sleep(POLL_INTERVAL)
         raise RcError("conflict", "the model picker did not open")
 
-    async def _highlighted(self, on: str | None = None) -> str | None:
-        """The row the highlight is on, once it is drawn: `on`, where that is given."""
+    async def _highlighted(self, on: str | None = None) -> Step:
+        """What a step of the highlight drew: at once where it says the row, `on` if that is given,
+        and otherwise when nothing more is drawn."""
         deadline = time.monotonic() + PICKER_TIMEOUT
-        current: str | None = None
-        while time.monotonic() < deadline:
-            current = read_picker((await self.link.screen()).text).current
-            if current is not None and on in (None, current):
+        before, same = "", 0
+        step = read_step(before)
+        while time.monotonic() < deadline and same < SETTLED_AFTER:
+            text = (await self.link.screen()).text
+            step = read_step(text)
+            if step.current is not None and on in (None, step.current):
                 break
+            same = same + 1 if text and text == before else 0
+            before = text
             await asyncio.sleep(POLL_INTERVAL)
-        return current
+        return step
 
     async def _accept(self, prompts: tuple[str, ...]) -> None:
         """Press Enter on a confirmation the CLI may put up, if it does.
