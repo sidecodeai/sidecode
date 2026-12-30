@@ -254,6 +254,8 @@ EFFORT_STEPS = 6
 # that changed and the screen text marks each jump with one space, so a word the
 # screen already half showed reads "se sion": any one of these whole will do.
 EFFORT_HINTS = ("\u2190/\u2192 to adjust", "s for this session only", "Smarter", "Ultracode")
+# The last line of the picker and of the slider, new and old.
+DIALOG_FEET = (PICKER_FOOT, EFFORT_HINTS[1])
 # On a conversation with cached history the CLI asks once more before it
 # switches ("Switch model? … 1. Yes, switch to … 2. No, go back"), with the yes
 # row highlighted. A fresh session never asks, so a scratch-home check never
@@ -269,6 +271,8 @@ PROMPT_ANSWERS = ("Yes, switch to", "No, go back")
 _ANSWER_ROW = re.compile(rf"[ \t\u00a0]*{HIGHLIGHT}?[ \t\u00a0]*(?:\d\.?)?[ \t]*(.*)")
 QUESTION_LINES = 10
 PROMPT_TIMEOUT = 1.5
+# How long the CLI has to draw what an Escape leads to.
+CLOSE_WAIT = 0.3
 
 
 @dataclass(slots=True)
@@ -500,6 +504,25 @@ def _is_answer(line: str) -> bool:
     return row is not None and any(redraw.begins(row.group(1), one) for one in PROMPT_ANSWERS)
 
 
+def dialog_last(text: str, opened: bool = False) -> bool:
+    """Whether a dialog of a script's is the last that was drawn: a picker, the slider, a question.
+
+    A rule stands over what takes its place: the prompt box, or a permission prompt that has been
+    waiting behind the dialog. One that was `opened` before the text began needs no more than that
+    no rule was drawn.
+    """
+    lines = text.splitlines()
+    ruled = [at for at, line in enumerate(lines) if line.startswith(RULE)]
+    drawn = lines[ruled[-1] + 1 :] if ruled else lines
+    under = "\n".join(drawn)
+    return (
+        (opened and not ruled)
+        or any(_is_title(line) for line in drawn)
+        or _shows(under, DIALOG_FEET)
+        or any(asks(under, question) for question in (SWITCH_PROMPT, EFFORT_PROMPT))
+    )
+
+
 def _shows(text: str, marks: tuple[str, ...]) -> bool:
     """Whether the screen shows any of these: whole, or as a line with letters missing."""
     lines = text.splitlines()
@@ -686,6 +709,8 @@ class Typist:
         self._in_turn = False
         self._ran = False
         self._opened = False
+        # When the keyboard was last known to be still, before the script's first key.
+        self._still_at = time.monotonic()
 
     # --------------------------------------------------------------- scripts
 
@@ -730,7 +755,7 @@ class Typist:
             await self._enter(EFFORT_COMMAND)
             await self._wait_for_text(EFFORT_HINTS, "the effort slider did not open")
             self._opened = True
-            await self.link.keys(LEFT * EFFORT_STEPS + RIGHT * EFFORT_ORDER.index(level))
+            await self._press(LEFT * EFFORT_STEPS + RIGHT * EFFORT_ORDER.index(level), clear=False)
             await self._apply()
 
             def fits(said: str) -> bool:
@@ -888,6 +913,7 @@ class Typist:
         if not state.settable:
             raise RcError("conflict", BUSY)
         self._in_turn = state.busy
+        self._ran = self._opened = False
         await self._quiet()
 
     @property
@@ -907,7 +933,26 @@ class Typist:
         terminal = await self.link.state()
         if terminal.idle_for < QUIET_SECONDS:
             raise RcError("conflict", BUSY)
+        self._still_at = time.monotonic()
         return terminal
+
+    def _disturbed(self, terminal: TerminalState) -> bool:
+        """Whether the person has used the keyboard since the script began."""
+        return terminal.idle_for < time.monotonic() - self._still_at + HUMAN_SLACK
+
+    async def _alone(self) -> None:
+        """Refuse to go on in a dialog where the person has used the keyboard since.
+
+        Their key may have moved the highlight, answered a question or closed the dialog, and `s` or
+        Enter would then choose another model, save one as their default or land in the prompt box.
+        """
+        if self._disturbed(await self.link.state()):
+            raise RcError("conflict", BUSY)
+
+    async def _press(self, data: str, clear: bool = True) -> None:
+        """Press a key in the script's dialog, which nobody else has touched."""
+        await self._alone()
+        await self.link.keys(data, clear=clear)
 
     async def _nothing_left(self) -> None:
         """Refuse while text of an earlier script may be in the prompt box (`Unconfirmed`)."""
@@ -964,12 +1009,13 @@ class Typist:
         while terminal is None or time.monotonic() < began + REDRAW_TIMEOUT:
             terminal = await self.link.screen()
             held = prompt_box(terminal.text)
-            if held is not None and _letters(held) == _letters(command):
+            alone = held is not None and _letters(held) == _letters(command)
+            if alone and not self._disturbed(terminal):
                 self._ran = True
                 await self.link.keys(ENTER, clear=True)
                 return
             await asyncio.sleep(POLL_INTERVAL)
-        if terminal.idle_for < time.monotonic() - began + HUMAN_SLACK:
+        if self._disturbed(terminal):
             held = await self._take_back_beside_theirs(command)
         else:
             await self._take_back(command, held)
@@ -978,7 +1024,8 @@ class Typist:
         long = len(command) > END_SHOWN
         if held is None and long and _letters(command[-END_SHOWN:]) in _letters(terminal.text):
             raise RcError("bad_request", TOO_TALL)
-        raise RcError("conflict", UNSENT if held else BUSY)
+        theirs = held and _letters(held) != _letters(command)
+        raise RcError("conflict", UNSENT if theirs else BUSY)
 
     async def _enter_completed(self, command: str) -> None:
         """Press Enter once more where the first only completed the command (A80).
@@ -988,12 +1035,11 @@ class Typist:
         the CLI's hint, unless the person has used the keyboard since. A command that stays in the
         box all the same is taken back, and refused.
         """
-        began = time.monotonic()
         for once_more in (True, False):
             held = await self._after_enter(command)
             if held is None or not still_there(held, command):
                 return
-            if (await self.link.state()).idle_for < time.monotonic() - began + HUMAN_SLACK:
+            if self._disturbed(await self.link.state()):
                 self._leave(command, held)
                 raise RcError("conflict", UNSENT)
             if not once_more or not completed(held, command) or self._asking:
@@ -1048,6 +1094,7 @@ class Typist:
 
     async def _apply(self) -> None:
         """Press `s` in the open dialog, which closes it: the choice is this session's only."""
+        await self._alone()
         self._opened = False
         await self.link.keys(THIS_SESSION, clear=True)
 
@@ -1068,7 +1115,7 @@ class Typist:
         label = picker.rows[target]
         if target != here:
             key = DOWN if target > here else UP
-            await self.link.keys(key * abs(target - here), clear=True)
+            await self._press(key * abs(target - here))
             if (await self._highlighted(label)).current != label:
                 await self._step_off_and_back(picker, target, key)
         return label
@@ -1081,7 +1128,7 @@ class Typist:
         and only one of them can be the ticked one.
         """
         for key in (DOWN, UP, DOWN, UP, UP):
-            await self.link.keys(key, clear=True)
+            await self._press(key)
             here = picker.row_for((await self._highlighted()).current)
             if here is not None:
                 return here
@@ -1095,10 +1142,10 @@ class Typist:
         """
         beside, off = (target - 1, UP) if back == DOWN else (target + 1, DOWN)
         name, neighbour = picker.rows[target], picker.rows.get(beside)
-        await self.link.keys(off, clear=True)
+        await self._press(off)
         if neighbour is None or not (await self._highlighted(neighbour)).left(name, neighbour):
             raise RcError("conflict", REFUSED)
-        await self.link.keys(back, clear=True)
+        await self._press(back)
         landed = await self._highlighted(name)
         if not landed.marked or landed.current not in (None, name):
             raise RcError("conflict", REFUSED)
@@ -1178,7 +1225,7 @@ class Typist:
             except TimeoutError:
                 text = (await self.link.screen()).text
                 if question and now < prompted and asks(text, question):
-                    await self.link.keys(ENTER, clear=True)
+                    await self._press(ENTER)
                     question, shown = "", []
                     continue
                 shown = redraw.between(text, *sentence) or shown
@@ -1241,15 +1288,34 @@ class Typist:
     async def _give_up(self, pending: TypedCommand) -> None:
         """Close whatever is open and leave the terminal as it was found.
 
-        Escape is for a dialog of the script's. With a turn under way it would stop
-        the turn, so there the dialog has to have been seen.
+        Escape is for a dialog of the script's. With a turn under way it would stop the turn, so
+        there the dialog has to have been seen, and where the person has used the keyboard since it
+        has to be seen still, turn or none: theirs may have closed it, and a line of theirs begun a
+        turn. The question about a change goes back to the picker, for another Escape.
         """
         self.control.unclaim(self.entry, pending)
+        if not self._ran:
+            return
         state = self.entry.shared
         in_turn = self._in_turn or (state is not None and state.busy)
-        if not (self._opened if in_turn else self._ran):
-            return
         try:
-            await self.link.keys(ESCAPE)
+            alone = not self._disturbed(await self.link.state())
+            known = alone and (self._opened or not in_turn)
+            if not known and not await self._dialog_is_up():
+                return
+            self._opened = False
+            await self.link.keys(ESCAPE, clear=True)
+            await asyncio.sleep(CLOSE_WAIT)
+            if self._checkable and await self._dialog_is_up():
+                await self.link.keys(ESCAPE)
         except RcError:
             log.warning("could not close the dialog the device opened", pid=self.link.pid)
+
+    async def _dialog_is_up(self) -> bool:
+        """Whether a dialog of the script's is on the screen for certain.
+
+        It is the last that was drawn, and the screen drawn anew shows no prompt box: Ctrl+L does
+        nothing while a dialog is open, a permission prompt as much as one of ours.
+        """
+        drawn = (await self.link.screen()).text
+        return dialog_last(drawn, self._opened) and await self._box() is None

@@ -2476,6 +2476,11 @@ else's terminal:
   behind. Neither can the list of commands the CLI offers, since a redraw brings the conversation
   with it, and that may show the same line. A question on screen has no prompt box, so it gets no
   Enter; one that comes up while the box holds text waits until the box is empty (2.1.339).
+- **Nothing after a key of the person's.** Once they have used the keyboard since a script began, which
+  the proxy tells by how long it has been still, the device presses neither Enter nor `s` nor a key to
+  walk with, and answers "the terminal is busy". Their key may have moved the highlight, closed the
+  dialog, or gone back from "Switch model?" to the picker, where Enter saves the model as their default.
+  A pointer moved over the window counts as well, as it does for the two seconds before a script.
 - **Never the argument form of a setting**, except for `/rename`. `/model opus` and `/effort low` apply at once and
   save the choice as the person's default; `/rename <name>` saves nothing but the session's own name,
   so it is typed with its argument (see "Renaming a session (A55)"). The scripts walk the pickers — `/model` by row, `/effort` all the way left
@@ -2488,9 +2493,9 @@ else's terminal:
   there; where the row it walked to was not drawn with one, it steps to the row it came from and back,
   which shows where it was. A window too low for every row says how many stand above and below
   (`↓ 1 more`); those are known by the order of the list, and scrolling leaves the mark where it is, so
-  the same step back tells there as well. From 19 rows on at 70 columns every model is reached; where the
-  mark is not seen on the row at last, nothing is chosen, the picker is closed and the change is
-  refused. A CLI started with a model of the person's own (`--model claude-sonnet-4-5`) lists that
+  the same step back tells there as well. With room for three rows every model is reached (19 lines at 70
+  columns, a few more at effort `max`); where the mark is not seen on the row at last, nothing is
+  chosen, the picker is closed and the change is refused. A CLI started with a model of the person's own (`--model claude-sonnet-4-5`) lists that
   too, as a sixth row `Sonnet 4.5`: the version belongs to its name, so it is never the row an app
   means by Sonnet, and the number beside the mark tells which of the two the picker opened on. A name that
   the person's environment sends to another Claude model (`ANTHROPIC_DEFAULT_OPUS_MODEL`) has a row with
@@ -2530,8 +2535,12 @@ else's terminal:
   has it found then (see "Terminal sessions"), so the first change typed into a fresh session is
   confirmed like any other. A picker that does not open, or an answer that does not come within eight
   seconds, presses Escape and answers `conflict`; during a turn Escape would stop it, so there it is
-  pressed only on a dialog that was seen open. The rows the device typed are claimed, so A32
-  draws no terminal bubble for them.
+  pressed only on a dialog that was seen open. After a key of the person's it has to be there still,
+  turn or none, since theirs may have closed it and sent a line after that: nothing with a rule over it
+  was drawn since, neither the prompt box nor a permission prompt that had been waiting behind the
+  dialog, and Ctrl+L brings no prompt box, since it does nothing while a dialog is open. Only when the
+  same is seen after the first Escape does a second follow, because the question about a change goes
+  back to the picker. The rows the device typed are claimed, so A32 draws no terminal bubble for them.
 
 **A command an app sends is typed as one line (A80).** `/tidy notes.md` goes in as it stands, under
 the rules above, and Enter follows when the prompt box holds that line, white space aside: the box

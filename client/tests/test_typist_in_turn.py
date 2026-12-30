@@ -57,6 +57,7 @@ class BoxTerminal(FakeTerminal):
     def _press(self, data: str) -> None:
         if data == typist.ESCAPE and self.showing == "none":
             self.escaped_turn = self.in_turn
+            return
         if self.dialog:
             return
         if self.showing != "none":

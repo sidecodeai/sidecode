@@ -104,7 +104,7 @@ class FakeTerminal(PtyLink):
         elif data == typist.EFFORT_COMMAND + typist.ENTER:
             self.showing = "effort" if self.opens else "none"
         elif data == typist.ESCAPE:
-            self.showing = "none"
+            self.showing = {"switch": "model", "change": "effort"}.get(self.showing, "none")
         elif data == typist.ENTER and self.showing == "switch":
             self.applied_model = self.labels[self.row - 1]
             self.showing = "none"
