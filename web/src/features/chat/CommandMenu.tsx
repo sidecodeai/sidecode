@@ -66,7 +66,10 @@ export function CommandMenu({
         onClick={() => onTake(command)}
       >
         <span className="mono command-name">/{command.name}</span>
-        <span className="command-desc">{command.description}</span>
+        {/* One line ends where the window does; the whole of it is there for who rests on it. */}
+        <span className="command-desc" title={command.description}>
+          {command.description}
+        </span>
         {command.argument ? <span className="command-arg">{command.argument}</span> : null}
       </li>
     );
