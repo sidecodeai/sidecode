@@ -209,6 +209,10 @@ async def test_finishing_without_audio_since_the_last_commit_sends_nothing(
     session = LiveTranscription(vendor.url, "sk", ignore, model=MODEL)
     await session.open()
     try:
+        for _ in range(50):
+            if vendor.requests:
+                break
+            await asyncio.sleep(0.02)
         assert await session.finish() == ""
     finally:
         await session.close()
