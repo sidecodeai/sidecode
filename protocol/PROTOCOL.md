@@ -5340,7 +5340,10 @@ the account's `resume_after_limit` (3.2) is on, resumes the session itself (amen
 - **The prompt** is one fixed sentence, the same on every device and never edited per session:
   `The usage limit has reset. Continue where you left off, and let any subagents you started continue their work.`
 - **Again.** When the resumed turn ends with `limit` once more, the device reschedules from the new
-  `resets_at` (`rescheduled`, `attempts` + 1); after the third such turn it drops the resume.
+  `resets_at` (`rescheduled`, `attempts` + 1); after the third such turn it drops the resume. A
+  message or a command from an app, and a turn a person typed in the terminal, start that count
+  anew: where such a typed turn ends with `limit` while a resume is still to come, the resume moves
+  to the new time as `rescheduled` with `attempts` 0.
 - **Claude Code going on by itself.** In a terminal, Claude Code 2.1.234 and later continue a turn
   the limit stopped by themselves about a minute after it resets, unless the person turned that off
   or called it off. The transcript says so, in an `informational` row at the stop or in the answer to
