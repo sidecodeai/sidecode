@@ -413,6 +413,11 @@ def test_where_there_is_no_prompt_box_none_is_read() -> None:
 def test_a_sentence_is_read_with_letters_missing_and_none_added() -> None:
     told = "Set m del to Opus 5.6 for this  ession only\n"
     assert redraw.between(told, *typist.MODEL_SHOWN) == ["opus5.6"]
+    for head in ("Se  m d l to", "Set       to", "Set model   "):
+        told = f"{head} Sonnet 5.6 for this session only\n"
+        assert redraw.between(told, *typist.MODEL_SHOWN) == ["sonnet5.6"]
+    for other in ("Settle it: Sonnet 5.6 for this session only", "Set model to Sonnet, as asked"):
+        assert redraw.between(f"{other}\n", *typist.MODEL_SHOWN) == []
     said = "Set effort level to max (this session only): thinks for longer\n"
     assert redraw.between(said, *typist.EFFORT_SHOWN) == ["max"]
     footer = "←/→ to adjust · Enter to confirm · s for this session only · Esc to cancel\n"

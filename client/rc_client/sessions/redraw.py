@@ -13,12 +13,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-# How much of a sentence has to be there, and how many letters in a row may be gone.
-ENOUGH = 0.8
-GAP = 3
+# How much of a sentence has to be there, and how many letters in a row may be gone: a whole word,
+# where the line under it had the same one there. Written over English at random, one sentence in a
+# thousand is not read with these, and nothing else is taken for one.
+ENOUGH = 0.7
+GAP = 7
 # The end of a line that was too long for the window.
 CUT = "\u2026"
-# How much of one word of a few has to be there.
+# How much of one word of a few, or of one half of a sentence, has to be there.
 HALF = 0.5
 
 
@@ -58,19 +60,27 @@ def likeliest(line: str, words: Iterable[str]) -> str | None:
 def between(text: str, head: str, tail: str) -> list[str]:
     """What stands between the two halves of a sentence, for every line that begins with it.
 
-    A sentence too long for the window ends in the middle of the second half, or before it."""
+    Letters may be missing from both, and are counted over the whole sentence, as the first half
+    is short. One too long for the window ends in the middle of the second half, or before it."""
+    first, second = _letters(head), _letters(tail)
     found = []
     for line in map(_letters, text.splitlines()):
-        used, enough = _read(line, _letters(head))
-        if not enough:
+        used, _ = _read(line, first)
+        if used < HALF * len(first):
             continue
-        ends = (end for end in range(used + 1, len(line)) if begins(line[end:], tail))
+        ends = (at for at in range(used + 1, len(line)) if _ends(line[at:], second, used, first))
         end = next(ends, None)
-        if end is None and line.endswith(CUT):
-            end = _cut_in(line, used + 1, _letters(tail))
+        if end is None and line.endswith(CUT) and used >= ENOUGH * len(first):
+            end = _cut_in(line, used + 1, second)
         if end is not None:
             found.append(line[used:end])
     return found
+
+
+def _ends(rest: str, tail: str, used: int, head: str) -> bool:
+    """Whether the rest of the line begins with the second half, and enough of both is there."""
+    read, _ = _read(rest, tail)
+    return read >= HALF * len(tail) and used + read >= ENOUGH * (len(head) + len(tail))
 
 
 def _cut_in(line: str, start: int, tail: str) -> int:

@@ -200,6 +200,22 @@ async def test_a_busy_terminal_is_waited_for(harness: Harness, model: str, ticke
     assert terminal.applied_model == PICKER_ROWS[MODELS.index(model)]
 
 
+def test_the_picker_is_found_without_its_title() -> None:
+    """The conversation had most of those letters in the same place, and a list of its own."""
+    drawn = """
+  1. Haiku, to look things up
+  3. Opus, for the plan
+  Se  ct  od l
+  Your      is the default for new sess ons. For other models, use --model.
+  1. Default (recommended) \u2714  Use the default model
+  2. Opus                     Opus 5.6
+  3  F ble                    Fable 5.2
+  4. Sonnet                   Sonnet 5.6
+  5. Haiku                    Haiku 5.5
+"""
+    assert typist.read_picker(drawn).rows == dict(enumerate(typist.MODEL_ROWS.values(), 1))
+
+
 async def test_a_picker_that_cannot_be_read_is_closed(harness: Harness) -> None:
     class Unreadable(CellTerminal):
         def _drawn(self) -> str:

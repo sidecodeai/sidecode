@@ -175,7 +175,8 @@ _ROW = re.compile(rf"(\d)\.[ \t]+({_NAMES})\b")
 # under the picker's title alone, since a list in the conversation looks much the same.
 _WORN_ROW = re.compile(rf"[ \t\u00a0]*{HIGHLIGHT}?[ \t\u00a0]*(\d)\.?[ \t]+(.*)")
 PICKER_TITLE = "Select model"
-PICKER_FOOT = "to use this session only"
+PICKER_HINT = "Your pick is the default for new sessions"
+PICKER_FOOT = "s to use this session only"
 # Where the highlight is. Moving it redraws that one row without its number
 # (`> Opus (1M context)`), or in a narrow window without the dot alone (`> 5 Haiku`), so both are
 # optional and the name decides.
@@ -198,7 +199,7 @@ EFFORT_HINTS = ("\u2190/\u2192 to adjust", "s for this session only", "Smarter",
 # row highlighted. A fresh session never asks, so a scratch-home check never
 # meets it. Enter takes the highlighted yes. 2.1.299 asks the same about a new
 # effort level, under a title of its own.
-SWITCH_PROMPT = "Switch model?"
+SWITCH_PROMPTS = ("Switch model?", "This conversation is cached for the current model")
 EFFORT_PROMPTS = (
     "Change effort level?",
     *(f"Yes, switch to {level}" for level in EFFORT_ORDER),
@@ -287,7 +288,7 @@ def read_picker(text: str) -> Picker:
     after the picker: where the title was drawn, the rows are the first under it.
     """
     lines = text.splitlines()
-    titles = [at for at, line in enumerate(lines) if redraw.is_only(line, PICKER_TITLE)]
+    titles = [at for at, line in enumerate(lines) if _is_title(line)]
     if titles:
         under = lines[titles[-1] :]
         text = "\n".join(under)
@@ -296,6 +297,10 @@ def read_picker(text: str) -> Picker:
         rows = {int(number): name for number, name in _ROW.findall(text)}
     found = _CURRENT.findall(text)
     return Picker(rows=rows, current=found[-1] if found else None)
+
+
+def _is_title(line: str) -> bool:
+    return redraw.is_only(line, PICKER_TITLE) or redraw.begins(line, PICKER_HINT)
 
 
 def _rows_under_the_title(lines: list[str]) -> dict[int, str]:
@@ -423,7 +428,7 @@ class Typist:
             await self._enter(MODEL_COMMAND)
             await self._walk_to(name)
             await self._apply()
-            await self._answered(pending, MODEL_SHOWN, name, (SWITCH_PROMPT,))
+            await self._answered(pending, MODEL_SHOWN, name, SWITCH_PROMPTS)
         except RcError:
             await self._give_up(pending)
             raise
@@ -680,7 +685,7 @@ class Typist:
         while time.monotonic() < deadline:
             text = (await self.link.screen()).text
             # A picker that cannot be read is closed all the same.
-            self._opened = self._opened or PICKER_FOOT in text
+            self._opened = self._opened or _shows(text, (PICKER_FOOT,))
             picker = read_picker(text)
             if picker.rows and (picker.current is not None or picker.rows == before):
                 return picker
