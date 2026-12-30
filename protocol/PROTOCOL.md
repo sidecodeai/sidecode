@@ -6542,7 +6542,8 @@ with A65: the words carry `%@` for the gateway's name.
       anything else as `session.send`, and draws nothing for an agent without the capability
       (A27).
 - [ ] Opens its own control for the commands of rule 30, sends none of them, and lets a command with
-      `anytime` be sent while a turn runs or a terminal controls the session (A82).
+      `anytime` be sent while a turn runs (A82). The device takes one under a terminal's control as
+      well; an app that closes the field there need not open it for that.
 - [ ] Lists past sessions behind `/resume` as rule 31 says, for an agent with `past_sessions` alone
       (A81).
 - [ ] Draws a `user_message` with `source: "agent"` on the agent's side, muted and captioned "from
