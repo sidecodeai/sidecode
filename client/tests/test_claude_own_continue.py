@@ -276,6 +276,13 @@ async def test_a_turn_that_ends_well_is_the_end_of_it(opened: Opened) -> None:
     assert session.resumes() == ["scheduled"]
 
 
+def ours(text: str, message_id: str) -> dict[str, Any]:
+    """The row of a message the device hands over, a resume or an app's."""
+    said = f'<channel source="rc" message_id="{message_id}">\n{text}\n</channel>'
+    origin = {"kind": "channel", "server": "rc"}
+    return user_row(said, message_id, isMeta=True, origin=origin)
+
+
 async def meets_it_again(session: Session, number: int, together: bool) -> None:
     """A turn stops at the limit, Claude Code goes on three times by itself, and gives up."""
     rows = RECORDED["three times"]
@@ -301,7 +308,7 @@ async def test_the_two_of_them_do_not_take_turns_for_ever(opened: Opened, togeth
         await session.after_the_reset(rows)
         if len(session.sent) == before:
             break
-        await session.reads([user_row(RESUME_PROMPT, f"resume-{number}")])
+        await session.reads([ours(RESUME_PROMPT, f"resume-{number}")])
 
     assert session.sent == [RESUME_PROMPT] * 3
     assert session.pending is None
@@ -311,7 +318,7 @@ async def test_the_two_of_them_do_not_take_turns_for_ever(opened: Opened, togeth
 
     # What the person begins from an app then is counted anew.
     await session.harness.hub.resumes.cancelled_by_person("sess-1")
-    await session.reads([user_row("Go on", "u9")])
+    await session.reads([ours("Go on", "u9")])
     await meets_it_again(session, 9, together)
     assert await session.after_the_reset(rows) == [RESUME_PROMPT] * 4
 

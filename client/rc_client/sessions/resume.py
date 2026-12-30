@@ -183,7 +183,8 @@ class ResumeScheduler:
         """Every turn reports here; only one that hit the limit schedules a resume.
 
         None is due where Claude Code has said that it goes on by itself, or that
-        the person called that off (A63).
+        the person called that off (A63). A turn the person typed in the terminal is
+        their own and not a resumed one, so the attempts start again with it.
         """
         entry = self.hub.entries.get(session.session_id)
         if entry is None:
@@ -197,8 +198,12 @@ class ResumeScheduler:
             if word is OwnContinue.GAVE_UP:
                 # It gave up on a turn of its own that never reached the model.
                 await self.ours_again(entry)
-        elif word is None or (word is OwnContinue.GAVE_UP and not self._spent(session.session_id)):
-            await self._schedule_after_limit(session, end.limit)
+            return
+        record = self._records.get(session.session_id)
+        if end.typed and record is not None and not record.pending:
+            await self._forget(record, None, "")
+        if word is None or (word is OwnContinue.GAVE_UP and not self._spent(session.session_id)):
+            await self._schedule_after_limit(session, end.limit, end.typed)
 
     async def _past_the_limit(self, entry: SessionEntry, end: TurnEnd) -> None:
         """A turn ended without the limit: the attempts start again, a resume still to come goes.
@@ -218,14 +223,16 @@ class ResumeScheduler:
         if entry.shared is None or await asyncio.to_thread(_stopped_at, entry) is None:
             await self._forget(record, "cancelled", ALREADY_RUNNING)
 
-    async def _schedule_after_limit(self, session: Session, limit: LimitStop) -> None:
+    async def _schedule_after_limit(
+        self, session: Session, limit: LimitStop, typed: bool = False
+    ) -> None:
         if not self._enabled or session.control not in RESUMABLE_CONTROL:
             return
         entry = self.hub.entries.get(session.session_id)
         if entry is None:
             return
         previous = self._counted(session.session_id)
-        attempts = previous.attempts + 1 if previous is not None else 0
+        attempts = previous.attempts + 1 if previous is not None and not typed else 0
         if previous is not None and attempts >= MAX_ATTEMPTS:
             await self._stand_down(previous, attempts, "dropped", OUT_OF_ATTEMPTS)
             return
@@ -336,13 +343,13 @@ class ResumeScheduler:
         await self._forget(record, "cancelled", "")
 
     async def cancelled_by_person(self, session_id: str) -> None:
-        """A message or a command the person sent: they got there first (6.3)."""
+        """A message or a command the person sent: they got there first (6.3).
+
+        What they begin with it is counted anew.
+        """
         record = self._records.get(session_id)
-        if record is not None and record.pending:
-            await self._forget(record, "cancelled", PERSON_SENT)
-        elif record is not None and self._spent(session_id):
-            # What they begin is counted anew, whatever Claude Code does with its limit.
-            await self._forget(record, None, "")
+        if record is not None:
+            await self._forget(record, "cancelled" if record.pending else None, PERSON_SENT)
 
     # --------------------------------------------------------------- firing
 

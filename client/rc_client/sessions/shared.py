@@ -861,8 +861,8 @@ class SharedControl:
             if state is not None and limit is not None:
                 limit = limit if limit is not state.limit_ended else None
                 state.limit_ended = end.limit
-            started = int(turn.get("started_at") or now_ms())
-            await entry.channel.end_turn(end.stop_reason, max(0, now_ms() - started), limit=limit)
+            took = max(0, now_ms() - int(turn.get("started_at") or now_ms()))
+            await entry.channel.end_turn(end.stop_reason, took, limit=limit, typed=end.typed)
         if asks:
             await entry.channel.set_state("needs_input")
         elif turn is None:

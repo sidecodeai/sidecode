@@ -348,11 +348,13 @@ class SessionChannel:
         duration_ms: int,
         usage: dict[str, Any] | None = None,
         limit: LimitStop | None = None,
+        typed: bool = False,
     ) -> None:
         """End the turn, saying so it was the vendor's usage limit when it was.
 
         `limit` is only ever set beside `stop_reason: "error"` (A35, 5.9), and
-        the hook that follows is what schedules the session's resume.
+        the hook that follows is what schedules the session's resume. `typed` is
+        for that hook alone (`TurnEnd`).
         """
         turn = self.session.turn or {}
         turn_id = str(turn.get("turn_id") or uuid.uuid4())
@@ -377,4 +379,4 @@ class SessionChannel:
         await self.emit("turn_completed", **fields)
         await self.set_state("idle")
         if self.on_turn_end is not None:
-            await self.on_turn_end(self.session, TurnEnd(stop_reason, limit))
+            await self.on_turn_end(self.session, TurnEnd(stop_reason, limit, typed))

@@ -69,10 +69,14 @@ class LimitStop:
 
 @dataclass(slots=True)
 class TurnEnd:
-    """How a turn ended, carried together because a limit stop is one of them."""
+    """How a turn ended, carried together because a limit stop is one of them.
+
+    `typed` is whether the person began it in the terminal.
+    """
 
     stop_reason: str = "completed"
     limit: LimitStop | None = None
+    typed: bool = False
 
 
 def _seconds_to_ms(value: Any) -> int | None:

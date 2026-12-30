@@ -461,6 +461,9 @@ class TranscriptTailer:
     # the person at the keyboard, this device's own injection, or another agent
     # whose words the CLI filed as a user turn.
     turn_trigger: str = "terminal"
+    # Whether a row said that the person typed what started it. A reader that begins
+    # in the middle of a turn, after a restart, has seen no such row.
+    typed: bool = field(default=False, init=False)
     # How that turn ended: `completed`, unless the marker the CLI leaves where
     # the person stopped it (amendment A32) or the row of a failed request says
     # otherwise. The next turn to start clears it.
@@ -731,7 +734,7 @@ class TranscriptTailer:
                 self.last_message = ""
             return []
         if said.startswith(STOP_FEEDBACK):
-            self._begin_turn(self.turn_trigger)
+            self._under_way()
             return []
         if not from_agent(row):
             return []
@@ -760,9 +763,13 @@ class TranscriptTailer:
         return self._publish(row, message.text, source)
 
     def _begin_turn(self, trigger: str) -> None:
-        """A turn starts here, which clears how the last one ended."""
+        """A turn starts here, and a row says who began it."""
+        self.turn_trigger, self.typed = trigger, trigger == "terminal"
+        self._under_way()
+
+    def _under_way(self) -> None:
+        """A turn runs, begun or gone on with, which clears how the last one ended."""
         self.awaiting_reply = True
-        self.turn_trigger = trigger
         self.stop_reason = "completed"
         self.limit = None
         self.open_calls.clear()
@@ -800,7 +807,7 @@ class TranscriptTailer:
         if not self.awaiting_reply and (goes_on or self.stop_reason == "error"):
             # A turn the rows never showed starting is under way all the same, and
             # so was one that is answered after a request of it had failed.
-            self._begin_turn(self.turn_trigger)
+            self._under_way()
         if not goes_on:
             self.awaiting_reply = False
         return self._blocks(row)

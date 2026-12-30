@@ -75,7 +75,7 @@ def _turn_end(tailer: Tailer) -> TurnEnd:
     out.
     """
     if isinstance(tailer, transcripts.TranscriptTailer):
-        return TurnEnd(tailer.stop_reason, tailer.limit)
+        return TurnEnd(tailer.stop_reason, tailer.limit, tailer.typed)
     return TurnEnd()
 
 
