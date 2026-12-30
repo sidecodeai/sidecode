@@ -46,6 +46,7 @@ class BoxTerminal(FakeTerminal):
         self.sent: list[str] = []
         self.escaped_turn = False
         self.capped: str | None = None
+        self.unmarked = False
 
     async def keys(self, data: str, clear: bool = False) -> TerminalState:
         if clear:
@@ -60,6 +61,7 @@ class BoxTerminal(FakeTerminal):
         if self.showing != "none":
             before = (self.applied_effort, self.applied_model)
             super()._press(data)
+            self.unmarked = self.unmarked and data not in (typist.DOWN, typist.UP)
             if (self.applied_effort, self.applied_model) != before:
                 self._say()
         elif data == typist.REDRAW:
@@ -68,6 +70,9 @@ class BoxTerminal(FakeTerminal):
             held, self.box = self.box, ""
             if held in COMMANDS:
                 super()._press(held + typist.ENTER)
+                # The mark of the menu that stood over the command is where the picker's belongs,
+                # so it is not drawn again.
+                self.unmarked = self.showing == "model"
             else:
                 self.sent.append(held)
         elif set(data) == {typist.BACKSPACE}:
@@ -86,7 +91,8 @@ class BoxTerminal(FakeTerminal):
             self.drawn += "Set m del to Opus 5.6 for this  ession only\n"
 
     def _drawn(self) -> str:
-        return self.drawn + (super()._drawn() if self.showing != "none" else "")
+        dialog = super()._drawn() if self.showing != "none" else ""
+        return self.drawn + (dialog.replace(MARK, " ") if self.unmarked else dialog)
 
 
 @pytest.fixture
@@ -145,6 +151,40 @@ async def test_the_model_is_changed_while_a_turn_runs(harness: Harness) -> None:
 
     assert (terminal.applied_model, session["model"]) == (PICKER_ROWS[1], "opus")
     assert not terminal.escaped_turn
+
+
+@pytest.mark.parametrize("model", list(typist.MODEL_ROWS))
+@pytest.mark.parametrize("row", range(1, len(PICKER_ROWS) + 1))
+async def test_a_picker_drawn_without_its_mark_is_walked_all_the_same(
+    harness: Harness, row: int, model: str
+) -> None:
+    """Seen on 2.1.358: only the cells that change are drawn, and a menu's mark stood there."""
+    terminal = BoxTerminal()
+    terminal.row = row
+    await working(harness, terminal)
+
+    assert (await change(harness, model=model))["model"] == model
+
+    label = next(name for name in PICKER_ROWS if name.startswith(typist.MODEL_ROWS[model]))
+    assert terminal.applied_model == label
+    assert not terminal.escaped_turn
+
+
+async def test_a_picker_that_cannot_be_walked_is_closed_during_a_turn(harness: Harness) -> None:
+    """Left open it would keep every later command out of the terminal."""
+
+    class Stuck(BoxTerminal):
+        def _press(self, data: str) -> None:
+            super()._press(data)
+            self.unmarked = self.showing == "model"
+
+    terminal = Stuck()
+    await working(harness, terminal)
+
+    assert await refusal(harness, model="opus") == ("conflict", typist.REFUSED)
+
+    assert terminal.typed[-1] == typist.ESCAPE
+    assert (terminal.showing, terminal.escaped_turn) == ("none", False)
 
 
 async def test_a_capped_level_is_the_one_the_session_shows(harness: Harness) -> None:

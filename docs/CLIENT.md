@@ -2265,7 +2265,10 @@ else's terminal:
   save the choice as the person's default; `/rename <name>` saves nothing but the session's own name,
   so it is typed with its argument (see "Renaming a session (A55)"). The scripts walk the pickers — `/model` by row, `/effort` all the way left
   and then right to the level — and press `s`, which is this session only and writes no settings
-  file.
+  file. A command that stands in the prompt box has the CLI's menu of commands with it, and the mark
+  of that menu can be where the picker's belongs. The CLI then does not draw it again, and the rows
+  come without one: the device takes one step down, which draws it, and walks from there (seen on
+  2.1.358, where it is so in most windows).
   On a conversation with cached history the CLI asks once more after `s` — "Switch model? Your
   next response will be slower and use more tokens … 1. Yes, switch to … 2. No, go back", yes
   highlighted — and the device presses Enter; a fresh session asks nothing. Claude Code 2.1.299

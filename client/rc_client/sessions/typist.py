@@ -578,30 +578,48 @@ class Typist:
         """Move the highlight onto the row, and make sure it landed there."""
         picker = await self._wait_for_picker()
         self._opened = True
+        current = picker.current
+        if current is None:
+            await self.link.keys(DOWN, clear=True)
+            current = await self._highlighted()
         target = picker.row_for(name)
-        here = picker.row_for(picker.current)
+        here = picker.row_for(current)
         if target is None or here is None:
             raise RcError("conflict", REFUSED)
         distance = target - here
         if distance:
             key = DOWN if distance > 0 else UP
             await self.link.keys(key * abs(distance))
-            if (await self._wait_for_picker(on=name)).current != name:
+            if await self._highlighted(on=name) != name:
                 raise RcError("conflict", REFUSED)
 
-    async def _wait_for_picker(self, on: str | None = None) -> Picker:
-        """Read the screen until the rows are there, and on the row asked for."""
+    async def _wait_for_picker(self) -> Picker:
+        """The picker's rows, and its highlight where that was drawn.
+
+        The CLI draws only the cells that change. A command standing in the prompt box has the
+        CLI's menu of commands with it, and the picker's mark can fall where the menu's was:
+        then the rows come without one, and the next step of the highlight draws it.
+        """
         deadline = time.monotonic() + PICKER_TIMEOUT
-        picker = Picker(rows={}, current=None)
+        before: dict[int, str] = {}
         while time.monotonic() < deadline:
             picker = read_picker((await self.link.screen()).text)
-            drawn = bool(picker.rows) and picker.current is not None
-            if drawn and (on is None or picker.current == on):
+            if picker.rows and (picker.current is not None or picker.rows == before):
                 return picker
+            before = picker.rows
             await asyncio.sleep(POLL_INTERVAL)
-        if not picker.rows or picker.current is None:
-            raise RcError("conflict", "the model picker did not open")
-        return picker
+        raise RcError("conflict", "the model picker did not open")
+
+    async def _highlighted(self, on: str | None = None) -> str | None:
+        """The row the highlight is on, once it is drawn: `on`, where that is given."""
+        deadline = time.monotonic() + PICKER_TIMEOUT
+        current: str | None = None
+        while time.monotonic() < deadline:
+            current = read_picker((await self.link.screen()).text).current
+            if current is not None and on in (None, current):
+                break
+            await asyncio.sleep(POLL_INTERVAL)
+        return current
 
     async def _accept(self, prompts: tuple[str, ...]) -> None:
         """Press Enter on a confirmation the CLI may put up, if it does.
