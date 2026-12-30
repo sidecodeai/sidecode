@@ -68,6 +68,28 @@ describe('the option pickers', () => {
     expect(onSet).toHaveBeenCalledExactlyOnceWith({ permission_mode: 'acceptEdits' });
   });
 
+  // The word keeps the focus, or the field does, and the name goes with its card, so nothing has it then.
+  it('have the arrow keys at work in a list that a press opened, from what is chosen', async () => {
+    const onSet = pickers(claudeAgent, { ...NOTHING, model: 'claude-opus-4-1', permission_mode: 'plan' });
+    const user = userEvent.setup();
+    const chosen = () => screen.getByRole('option', { selected: true });
+
+    screen.getByRole('button', { name: labelled(strings.composer.permissionMode) }).focus();
+    await user.keyboard('{Enter}');
+    expect(chosen()).not.toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(chosen()).toHaveFocus();
+    await user.keyboard('{Escape}');
+
+    await user.click(card());
+    await user.click(screen.getByRole('button', { name: labelled(strings.composer.model) }));
+    expect(document.body).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(chosen()).toHaveFocus();
+    await user.keyboard('{Home}{Enter}');
+    expect(onSet).toHaveBeenCalledExactlyOnceWith({ model: claudeAgent.models[0]!.id });
+  });
+
   // The table's word is what is read; the id is what the device is asked for.
   it('say a mode, an effort and a tier in the reader’s language, and a model in its own', async () => {
     useSettings.setState({ language: 'zh-Hans' });

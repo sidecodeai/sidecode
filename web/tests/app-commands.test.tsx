@@ -109,6 +109,27 @@ describe('a command of the app’s own', () => {
     nothingLeft();
   });
 
+  it('goes through the models with the arrow keys, and on to the effort once one is chosen', async () => {
+    open();
+    const [first, second] = codex.models;
+    // A second time as well: the field, which has an input to walk back to, gets none of these keys.
+    for (const closes of ['{Escape}', '']) {
+      await send('/model');
+      await user.keyboard('{ArrowUp}');
+      expect(screen.getByRole('option', { name: first!.label })).toHaveFocus();
+      await user.keyboard(`{ArrowDown}{ArrowUp}${closes}`);
+      expect(field()).toHaveValue('');
+    }
+    expect(second!.id).toBe(session.model);
+    expect(did.onSetOption).not.toHaveBeenCalled();
+
+    await user.keyboard('{Enter}');
+    expect(did.onSetOption).toHaveBeenCalledExactlyOnceWith({ model: first!.id });
+    expect(screen.getByRole('slider', { name: strings.composer.effort })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(field()).toHaveFocus();
+  });
+
   it('opens the card at the effort', async () => {
     open();
     await send('/effort');
@@ -130,7 +151,7 @@ describe('a command of the app’s own', () => {
     await send('/permissions');
     expect(screen.getByRole('listbox', { name: strings.composer.permissionMode })).toBeInTheDocument();
     expect(screen.getByRole('option', { selected: true })).toHaveFocus();
-    await user.click(screen.getAllByRole('option')[0]!);
+    await user.keyboard('{Home}{Enter}');
     expect(did.onSetOption).toHaveBeenCalledExactlyOnceWith({ permission_mode: codex.permission_modes[0]!.id });
     expect(field()).toHaveFocus();
   });

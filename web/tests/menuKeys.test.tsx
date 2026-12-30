@@ -63,6 +63,26 @@ describe('the arrow keys', () => {
   });
 });
 
+it('goes through what its owner calls the items, from the one that is selected', () => {
+  render(
+    <ul role="listbox">
+      {['Ask', 'Edits', 'Plan', 'Auto'].map((mode) => (
+        <li key={mode} role="none">
+          <button role="option" aria-selected={mode === 'Edits'} disabled={mode === 'Plan'}>
+            {mode}
+          </button>
+        </li>
+      ))}
+    </ul>,
+  );
+  const list = screen.getByRole('listbox');
+  const walked = ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp'].map((key) => {
+    expect(moveMenuFocus({ key, preventDefault: vi.fn() }, list, '[role="option"]:not(:disabled)')).toBe(true);
+    return document.activeElement?.textContent;
+  });
+  expect(walked).toEqual(['Edits', 'Auto', 'Ask', 'Auto']);
+});
+
 it('leaves a key it has no use for to the owner', () => {
   const preventDefault = vi.fn();
 

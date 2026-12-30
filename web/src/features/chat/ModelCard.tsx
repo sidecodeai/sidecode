@@ -104,7 +104,8 @@ export function ModelCard({ agentId, value, models, efforts, speeds, part = null
           chosen={value.effort}
           efforts={efforts}
           index={index}
-          takesFocus={part === 'effort'}
+          // After `/model` it comes on screen once a model was chosen, and the keys go on in it.
+          takesFocus={part === 'effort' || part === 'model'}
           onIndex={setIndex}
           onSet={onSet}
         />
