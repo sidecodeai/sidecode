@@ -8,6 +8,7 @@ recorded from the real daemon rather than running one.
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -41,6 +42,14 @@ class ThreadFacts:
     permission_mode: str = "on-request"
     sandbox: dict[str, Any] | None = None
     usage: dict[str, Any] = field(default_factory=dict)
+
+
+# One word of a shell line, which quotes and escapes may hold together. What a shell would work out
+# first, `$(…)` and its like, is no word here: where it ends is not for a pattern to say.
+_WORD = r"""(?:"(?:\\.|\$(?![({])|[^"\\$`])*"|'[^']*'|\\.|\$(?!["'({])|[^\s"'\\$`(){}<>|&;])*"""
+# The first word that sets nothing for the program: `KEY=value program arguments`.
+_STARTS = re.compile(rf"\s*(?:[A-Za-z_]\w*=(?:{_WORD})\s+)*(?P<program>{_WORD})(?=[\s;|&]|$)")
+_PROGRAM = re.compile(r"[\w.+-]{1,60}")
 
 
 def _clip(text: str, limit: int = MAX_DESCRIPTION) -> str:
@@ -213,10 +222,21 @@ def skills_text(data: Any) -> str:
     return text
 
 
+def _program(command: str) -> str:
+    """The program a shell line starts, without its folder, or nothing where that is not certain.
+
+    What stands before it in the line and after it is the person's, keys to their services too.
+    """
+    line = _STARTS.match(command)
+    word = line["program"] if line is not None else ""
+    name = re.split(r"[\\/]", re.sub("[\"']", "", word))[-1]
+    return name if "=" not in word and _PROGRAM.fullmatch(name) else ""
+
+
 def _hook_handler(hook: dict[str, Any]) -> str:
     handler = str(hook.get("handlerType") or "")
     if handler == "command":
-        return f"command {_clip(hook.get('command') or '', 80)}"
+        return f"command {_program(str(hook.get('command') or ''))}".rstrip()
     if handler == "mcpTool":
         return f"mcp {hook.get('server') or '?'}.{hook.get('tool') or '?'}"
     return handler or "hook"

@@ -233,6 +233,25 @@ def test_taking_a_line_back_never_takes_a_letter_more() -> None:
     assert typist.presses("/x \u1112\u1161\u11ab") == 4
 
 
+@pytest.mark.parametrize(
+    ("words", "count"),
+    [
+        ("\u0e19\u0e49\u0e33", 1),  # Thai: a tone mark and the vowel am
+        ("\u0ea5\u0eb3", 1),  # Lao: the same vowel
+        ("\u0915\u094d\u0937\u093f", 1),  # Hindi: two consonants tied by a virama, and a vowel
+        ("\u0915\u094d\u200d\u0937", 1),  # the same with a joiner behind the virama
+        ("\uff76\uff9e\uff8a\uff9f", 2),  # half-width katakana with their voiced marks
+        ("\U0001f3f4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f", 1),  # England
+        ("\u1100\uac00\ud7cb", 1),  # old Hangul
+        ("[Image #1]", 1),
+        ("[Pasted text #12 +3 lines] now", 5),
+        ("[Image one]", 11),
+    ],
+)
+def test_what_one_backspace_takes_is_counted_once(words: str, count: int) -> None:
+    assert typist.presses(words) == count
+
+
 async def test_a_turn_a_name_nobody_offers_and_a_person_typing_are_refused(
     harness: Harness,
 ) -> None:
@@ -252,8 +271,26 @@ async def test_a_cli_whose_box_cannot_be_checked_only_compacts(harness: Harness)
     terminal = FakeTerminal()
     await harness.attach(terminal)
 
+    # An app can still have the list of the CLI that ran here before.
     assert await refusal(harness, "tidy") == ("unsupported", typist.TOO_OLD)
+    assert (await refusal(harness, "dance"))[0] == "not_found"
     assert terminal.typed == []
 
     await run(harness, "compact")
     assert terminal.typed == ["/compact\r"]
+
+
+@pytest.mark.parametrize(
+    ("version", "offered"),
+    [("2.1.358", ["tidy", "compact"]), ("2.1.338", ["compact"]), (None, ["compact"])],
+)
+async def test_a_terminal_is_offered_what_can_be_typed_into_it(
+    harness: Harness, version: str | None, offered: list[str]
+) -> None:
+    harness.attachment.claude_version = version
+    await harness.attach(BoxTerminal(in_turn=False))
+
+    listed = (await harness.hub.commands({"session_id": "sess-1"}))["commands"]
+
+    # The device's own two need no terminal (A82).
+    assert {command["name"] for command in listed} == {*offered, "status", "skills"}

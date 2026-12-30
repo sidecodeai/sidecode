@@ -488,8 +488,39 @@ def test_skills_text_names_the_scope_and_the_disabled_ones() -> None:
 def test_hooks_text_says_what_runs_and_whether_it_is_trusted() -> None:
     text = reports.hooks_text(fixture("hooks_list")["data"])
     assert text.splitlines()[0] == "2 hooks configured"
-    assert 'preToolUse — command "/bin/sh" "/home/dev/.codex/hooks/guard.sh" (user)' in text
+    assert "preToolUse — command sh (user)" in text
     assert "postToolUse — mcp lint.check (matches edit.*, untrusted, disabled, repo)" in text
+
+
+@pytest.mark.parametrize(
+    ("line", "shown"),
+    [
+        ("guard --key s3cret", "command guard"),
+        ("/opt/tools/guard.sh /home/dev/s3cret", "command guard.sh"),
+        ("API_KEY=s3cret guard", "command guard"),
+        ('A=1 B=\'s3 cret\' C="s3 \\" cret" ~/bin/guard -v', "command guard"),
+        ("'/Applications/My Tools/guard' s3cret", "command guard"),
+        ("/Library/My\\ Tools/guard s3cret", "command guard"),
+        ("$HOME/bin/guard; s3cret", "command guard"),
+        ("C:\\Tools\\guard.exe /s3cret", "command guard.exe"),
+        # Where the program is not certain, nothing of the line is shown.
+        ("API_KEY=s3cret", "command"),
+        ("API_KEY=/keys/s3cret", "command"),
+        ('API_KEY="s3 cret guard', "command"),
+        ("API_KEY=$(cat s3cret file) guard", "command"),
+        ('API_KEY="$(cat "a s3cret b")" guard', "command"),
+        ("API_KEY=`cat s3cret file` guard", "command"),
+        ("API_KEY=${KEY:-a s3cret b} guard", "command"),
+        ("API_KEY=$'a\\' s3cret ' guard", "command"),
+        ("$env:API_KEY='/keys/s3cret'; guard", "command"),
+        ("", "command"),
+    ],
+)
+def test_a_hook_is_shown_by_its_program_alone(line: str, shown: str) -> None:
+    """The rest of a hook's line can hold a key, and it goes to the phone and to connected apps."""
+    hook = {"eventName": "stop", "handlerType": "command", "command": line, "enabled": True}
+    text = reports.hooks_text([{"cwd": "/repo", "hooks": [hook]}])
+    assert text.splitlines()[1].strip() == f"stop — {shown}"
 
 
 def test_mcp_text_counts_the_tools_and_flags_the_broken_servers() -> None:

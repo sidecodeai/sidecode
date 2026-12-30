@@ -1423,7 +1423,7 @@ class SessionHub:
         known without starting one, and the device's own two (A82)."""
         entry = self.entry(str(params.get("session_id") or ""))
         self._check_commands_capability(entry)
-        listed = own_commands.offered(await self._agents_commands(entry))
+        listed = own_commands.offered(self.shared.takes(entry, await self._agents_commands(entry)))
         return {"commands": [command.to_dict() for command in listed]}
 
     async def _agents_commands(self, entry: SessionEntry) -> list[Command]:

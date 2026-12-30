@@ -1230,9 +1230,14 @@ submit it, or the screen cannot be read, the terminal is marked unconfirmed and 
 Every script the device then types, `/model`, `/effort`, `/compact` and another `/rename`, is refused
 with `conflict` until the person has used the terminal (a key since the mark: the proxy counts only
 theirs, never the device's own, and its quiet time says so), a turn has started, a prompt has reached
-the CLI, or the attachment has ended; Stop, which types no line, is not refused. The text is looked
-for by its first words with the spaces left out, so a wrapped line and the box's borders do not hide
-it, and the command's own echo in the conversation counts as well, which costs the person one key.
+the CLI, or the attachment has ended; Stop, which types no line, is not refused, and Close quits the
+CLI another way than with `/exit`. Their key may have closed a view in front of the box and no more,
+and a message an app sent begins a turn without touching the box. So where the box can be read (A79) it
+is looked at then, and the refusal stands while it shows the text or the start of it, or is not to be
+seen. The letters of a command that could not be taken back are remembered the same way (A80).
+After the timeout the text is looked for by its first words with the spaces left out, so a wrapped line
+and the box's borders do not hide it, and the command's own echo in the conversation counts as well,
+which costs the person one key.
 The rows the command leaves are the device's own: its command row draws no bubble, its
 hidden note for the model starts no turn, and none of them moves the session up the list. A name with
 an `@`, which opens the prompt box's file completion, or ending in a backslash, which turns Enter
@@ -1387,7 +1392,8 @@ two kinds of record it writes itself, never in a message: a `system` row with th
   for that stop; the next one is a stop like any other.
 - "Automatic continue stopped …" (three stops, a reset more than a day away, another login), "did not
   run …" (something blocked it) and "cancelled · Claude Code relaunched …" are its own doing, so the
-  resume is the device's again. Only the first was recorded; the others are in the program's text.
+  resume is the device's again. Only the first was recorded; the others are in the program's text. The
+  last counts only once the relaunched CLI is attached: read before that, it schedules nothing.
 - "Automatic continue was turned off …" and "The automatic continue … was cancelled" do not tell whose
   doing it was, and count as the person's. After "exited", "moved to …" and "to the cloud" the session
   is not there to resume.
@@ -2077,7 +2083,7 @@ does not have: see "Sessions Claude Code keeps in the background (A72)".
 | Answer the usage-limit menu | Yes since A63: a card with the menu's free options, Close and room for words; a row is pressed by its number only when the person picks it, Close and words are Escape; see "The usage-limit menu (A63)" |
 | Change model or effort | Yes since A40, typed into the terminal through its pickers, this session only; `conflict` while the terminal is busy, and the reply waits for the transcript to confirm; a model whose effort is capped takes the nearest level it has, which the reply reports |
 | Change permission mode | No, `unsupported`: change it in the terminal. The value is shown, read from the transcript (A17) |
-| Slash commands | Yes, `/compact` since A40 and the others since A80, typed into the terminal with what follows them; a CLI older than 2.1.339 takes `/compact` only |
+| Slash commands | Yes, `/compact` since A40 and the others since A80, typed into the terminal with what follows them; a CLI older than 2.1.339 offers and takes `/compact` only |
 | Rename | Yes since A55, typed into the terminal as `/rename <name>` and confirmed by the CLI's `custom-title` row; `conflict` while the terminal is busy or may still hold the text of an earlier rename nobody confirmed, `timeout` when no row comes or the proxy goes quiet; a name with an `@` or a trailing backslash is written as that row instead and never typed; `unsupported` when the session is not attached through the shim's terminal proxy or the terminal is gone |
 | Take over | No, `conflict`: the session is already attached |
 | Attachments | Yes since A49: the device writes the files and the words it injects end with their paths, which the CLI opens with `Read`; the bubble names the files and shows no path |
@@ -2426,7 +2432,8 @@ else's terminal:
   seconds. Anything else is `conflict` ("the terminal is busy; try again in a moment", or for a draft
   "the terminal's prompt holds unsent text; send it or clear it there first") and **nothing is
   queued**. A dialog can be up when the turn is over, because a sub-agent in the background asks: that is
-  `conflict` ("answer the prompt first"), and Close types no `/exit` then. A terminal that may still hold the text of a rename nobody confirmed is
+  `conflict` ("answer the prompt first"), and Close types no `/exit` then. A terminal that may still
+  hold the text of a rename nobody confirmed, or of a command that could not be taken back, is
   `conflict` as well, until the person has used it (see "Renaming a session (A55)"). The model and
   the effort need no idle terminal from Claude Code 2.1.339 on: a running turn is no hindrance,
   everything else is (A79, below).
@@ -2437,7 +2444,8 @@ else's terminal:
   they are the command and nothing else does Enter follow. Otherwise the letters are taken back with
   as many Backspaces, and the person's text stands as it did. A Backspace takes what was typed last, so
   when the person has used the terminal meanwhile the screen is drawn once more, and the letters are
-  only taken back where the box ends with them; with words of theirs behind them they stay. Counting keys cannot do this: a prompt
+  only taken back where the box ends with them; with words of theirs behind them, or behind a view that
+  hides the box, they stay and are remembered. Counting keys cannot do this: a prompt
   recalled with an arrow key was never typed, and a draft cleared some other way leaves a count
   behind. Neither can the list of commands the CLI offers, since a redraw brings the conversation
   with it, and that may show the same line. A question on screen has no prompt box, so it gets no
@@ -2495,9 +2503,19 @@ and are `bad_request` before a key is pressed: one with a line break or a contro
 behind it, where Enter takes a row of the menu that opened. A long line can also fill more rows than
 the prompt box has in a small window. Only its end is then on screen, nothing says what else is in the
 box, and it is taken back with `bad_request`: 890 Chinese characters were too many for a window of 40
-rows, 600 were not. Taking a line back counts what is drawn as one character once, an emoji of several
-parts for instance, so no letter of the person's goes with it. Bracketed paste is never used, since a
-long one is folded and sent as an ordinary message.
+rows, 600 were not. Taking a line back counts what one Backspace takes once, so no letter of the
+person's goes with it: an emoji of several parts, a letter with its marks, two consonants of Hindi that
+a virama ties, and `[Image #1]`, which Claude Code 2.1.358 knows as one piece (read in the program, not
+tried). The count was compared with JavaScript's `Intl.Segmenter` over 220,000 lines of every script: it
+is never the higher one but for the signs that stand before what they belong to, such as the Arabic
+number sign, and lower where scripts are joined by more than this knows. After such a line the box is
+looked at once more, and what stayed is remembered. Bracketed paste is never used, since a long one is
+folded and sent as an ordinary message.
+
+A CLI older than 2.1.339, or of a version that cannot be read, has no box to look at. Its session offers
+`/compact` alone (`SharedControl.takes`). Another command, sent from a list an app has kept, is
+`unsupported`, "this Claude Code is too old to be sent this command; update it on the computer", and a
+name it never had `not_found`.
 
 **During a turn the CLI writes no row (A79).** It takes `/model` and `/effort` at once and says so on
 its screen only: `Set effort level to max (this session only): …`, `Set model to Opus 5.6 for this
@@ -2699,7 +2717,7 @@ reset from here, `/hooks` and `/skills` are read-only, and `/mcp verbose` is a t
 | `/status` | Nothing, usually: the model, effort, speed, approval policy and sandbox all come back on `thread/start` and `thread/resume` and are kept current by `thread/settings/updated` | A `tool_call` block listing them with the cwd and the last token usage |
 | `/usage` | `account/usage/read` and `account/rateLimits/read` | A `tool_call` block: plan, each rate-limit window with its reset time, available limit resets, lifetime tokens, streak |
 | `/skills` | `skills/list {cwds: [cwd]}` | A `tool_call` block, one line per skill with its scope, disabled ones marked |
-| `/hooks` | `hooks/list {cwds: [cwd]}` | A `tool_call` block, one line per hook: event, handler, matcher, trust |
+| `/hooks` | `hooks/list {cwds: [cwd]}` | A `tool_call` block, one line per hook: event, handler, matcher, trust. Of a command it is the program's name alone, without its folder, its arguments and what is set in front of it (`KEY=value guard`), which can be keys; where the program is not certain, no name |
 | `/mcp` | `mcpServerStatus/list {threadId, detail: "toolsAndAuthOnly"}` | A `tool_call` block, one line per server: connection state, tool count, whether it needs signing in |
 
 Every information block is `tool_kind: "other"` with `tool` and `title` `/name`, opened `running`

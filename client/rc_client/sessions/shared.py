@@ -65,6 +65,7 @@ injected either, since it would only stop at the limit again.
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 import time
 import uuid
@@ -80,13 +81,13 @@ from ..agents.claude.questions import QUESTION_TOOL, answers_for_tool, answers_f
 from ..agents.claude.subagents import SUBAGENT_STALE_S
 from ..agents.claude.tools import described, reads_session_file, tool_kind, tool_title
 from ..agents.questions import normalise_questions
-from ..channel.versions import continues_after_limit
+from ..channel.versions import continues_after_limit, takes_settings_in_turn
 from ..channel.wire import AGENT_EVENTS, LIMIT_EVENT
 from ..errors import RcError
 from ..events import approval_reason
 from ..jsontext import as_object
 from ..logging_setup import logger
-from ..models import now_ms
+from ..models import Command, now_ms
 from . import titles
 from .agents_at_work import AGENT_HANDOFF, AgentsAtWork
 from .attach import Attachment, HookQuestion, TurnHook
@@ -102,6 +103,7 @@ from .prompt_calls import (
 from .ptys import PtyLink
 from .queue import hold, release
 from .typist import (
+    COMPACT_COMMAND,
     NOT_TYPEABLE,
     RENAME_COMMAND,
     RENAME_GRACE,
@@ -258,9 +260,10 @@ class SharedState:
     # While a rename the device typed is under way, and for a moment after it, the
     # rows it leaves in the transcript are the rename's and move nothing (A55).
     renaming_until: float = 0.0
-    # Set when a typed rename was not confirmed and may have left its text in the
-    # prompt box: nothing is typed until the person has used the terminal, a turn
-    # starts or the attachment ends, which is when this state goes (A55).
+    # Set when a typed rename was not confirmed, or a command's letters could not be
+    # taken back, and the text may be in the prompt box: nothing is typed until the
+    # person has used the terminal or a turn has begun, and until the box is seen
+    # without it where it can be read. It goes with the attachment, as this state (A55).
     unconfirmed: Unconfirmed | None = None
     hooked: bool = False
     prompted_at: float | None = None
@@ -396,6 +399,19 @@ class SharedState:
         menu = self.limit is not None and self.limit.holds
         commanded = self.busy_typing or self.command_at is not None or self.stopping
         return not self.asking and not menu and not commanded
+
+    def may_type_again(self) -> None:
+        """A turn began or a prompt went in: what the device left in the prompt box may be gone.
+
+        With the person's Enter it is. A message the channel hands over leaves the box as it was,
+        so where the box can be read the next script looks at it first (`Unconfirmed`).
+        """
+        if self.unconfirmed is None:
+            return
+        if takes_settings_in_turn(self.attachment.claude_version):
+            self.unconfirmed.human_at = -math.inf
+        else:
+            self.unconfirmed = None
 
     def lapse_prompt(self) -> None:
         """A prompt no `Stop` closed and no turn followed is not a turn any more."""
@@ -779,8 +795,7 @@ class SharedControl:
             return
         state.working = working
         if running:
-            # A turn started, so whatever was in the prompt box went in.
-            state.unconfirmed = None
+            state.may_type_again()
         if running and not state.running and not state.waiting:
             state.trigger = "remote" if state.asked else trigger
             state.asked_until = 0.0
@@ -1301,8 +1316,7 @@ class SharedControl:
         what runs, and stay.
         """
         now = time.monotonic()
-        # Enter reached the CLI, so the prompt box was emptied.
-        state.unconfirmed = None
+        state.may_type_again()
         # A63: a CLI that takes a prompt has no menu up, and is past the limit.
         await self.limits.moved_on(entry)
         if hook.prompt_kind == "ours" and hook.message_id:
@@ -1902,6 +1916,18 @@ class SharedControl:
         state.background = 0
         state.agents.clear()
         await self._settle(entry, TurnEnd("interrupted"))
+
+    @staticmethod
+    def takes(entry: SessionEntry, listed: list[Command]) -> list[Command]:
+        """The commands of a session that its terminal can be sent (A80).
+
+        A CLI whose prompt box cannot be read before Enter takes `/compact` alone. An app that
+        sends another, from a list it has kept, is told why.
+        """
+        state = entry.shared
+        if state is None or takes_settings_in_turn(state.attachment.claude_version):
+            return listed
+        return [command for command in listed if f"/{command.name}" == COMPACT_COMMAND]
 
     async def run_command(self, entry: SessionEntry, line: str, block_id: str) -> None:
         """Run one slash command the session offers by typing its line (A40, A80)."""

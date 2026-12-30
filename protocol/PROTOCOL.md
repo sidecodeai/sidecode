@@ -4255,7 +4255,8 @@ kept, and a device from before A55 still treats it so.
   flight stays deleted, and the rename answers `not_found`. A typed rename that the transcript does
   not confirm within 8 s is `timeout`; if its text may still be in the prompt box, the device treats
   the terminal as busy from then on, refusing every further device-typed input with `conflict` until
-  a person uses the terminal, a turn starts or the attachment ends, and it never sends keys to clean
+  a person uses the terminal, a turn starts or the attachment ends, and after either of the first two
+  for as long as the prompt box can be read and still shows the text; it never sends keys to clean
   up. The gateway adds `not_found`, `device_offline` and its own `timeout`, after 60 s, as for every
   forwarded request.
 - **`updated_at`** is not changed by a user's rename, whether an app asked for it, a person typed
@@ -6405,7 +6406,7 @@ with A65: the words carry `%@` for the gateway's name.
 - [ ] Refuses a rename with `conflict` only when the terminal is busy and nothing was typed, an
       unconfirmed typed rename whose text may still be in the prompt box making it busy to every
       further device-typed input until a person uses the terminal, a turn starts or the attachment
-      ends; with `unsupported` when the agent or this state of it cannot be renamed from here (a
+      ends, and longer while the prompt box still shows it; with `unsupported` when the agent or this state of it cannot be renamed from here (a
       live Claude Code it cannot reach, Grok Build without its leader, an archived or missing Codex
       thread, Codex with neither a daemon nor a runner, a running pi whose extension predates A55);
       with `agent_unavailable` when the agent's binary is missing, will not start or failed in a way

@@ -157,10 +157,25 @@ END_SHOWN = 60
 # The kinds of character never typed: controls, both separators, halves of a character.
 _UNTYPED = frozenset({"Cc", "Zl", "Zp", "Cs"})
 # What is drawn as part of the character before it, beside the marks: the joiner that ties
-# emoji together, their skin tones, and the vowels and finals of a taken-apart Hangul syllable.
+# emoji together and the one that keeps letters apart, the skin tones, the letters that spell a
+# flag's region, the vowels and finals of a taken-apart Hangul syllable, the vowel am of Thai and
+# Lao, and the voiced marks of half-width katakana.
 ZERO_WIDTH_JOINER = "\u200d"
 _FLAG = re.compile("[\U0001f1e6-\U0001f1ff]")
-_JOINING = re.compile("[\u200d\U0001f3fb-\U0001f3ff\u1160-\u11ff]")
+_JOINING = re.compile(
+    "[\u200c\u200d\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f"
+    "\u1160-\u11ff\ud7b0-\ud7fb\u0e33\u0eb3\uff9e\uff9f]"
+)
+# The first consonant of such a syllable, which takes another or a whole syllable to it.
+_LEADING = re.compile("[\u1100-\u115f\ua960-\ua97c]")
+_LED = re.compile("[\u1100-\u115f\ua960-\ua97c\uac00-\ud7a3]")
+# The combining class of the sign that ties a consonant to the next one in the scripts of India.
+VIRAMA = 9
+# What stands for something pasted, which one Backspace may take whole.
+_PASTED = re.compile(
+    r"\[(?:Image #\d+|(?:Pasted text|\u2726 Team setup guide) #\d+(?: \+\d+ lines?)?"
+    r"|\.\.\.Truncated text #\d+ \+\d+ lines\.\.\.)\]"
+)
 
 # What the CLI prints when it has taken the change, matched loosely: the rest
 # of the sentence says where it was saved, which is what we are avoiding.
@@ -239,17 +254,22 @@ PROMPT_TIMEOUT = 1.5
 
 @dataclass(slots=True)
 class Unconfirmed:
-    """A rename nobody confirmed, which may have left its text in the prompt box (A55).
+    """Text of the device's that may be in the prompt box still (A55, A80).
 
-    Enter may not have submitted it, and whatever the device types next would
-    land after it. The terminal is not the device's to type into until the person
-    has used it, a turn has started or the attachment has ended; no key is sent
-    to clean up. `human_at` is when the person last touched the keyboard on the
-    monotonic clock, as far as the device could tell: the proxy counts only
-    their keys, never the device's own.
+    Enter may not have submitted a rename nobody confirmed, and a command's letters
+    cannot always be taken back. Whatever the device types next would land after
+    them. The terminal is not the device's to type into until the person has used
+    it, a turn has started or the attachment has ended; no key is sent to clean up.
+    A key of theirs may have closed a view in front of the box and no more, and a turn
+    may have begun without the box, so where the box can be read it is looked at for
+    `letters` then. `human_at` is when the person last touched the keyboard on the
+    monotonic clock, as far as the device could tell: the proxy counts only their
+    keys, never the device's own.
     """
 
     human_at: float
+    letters: str
+    said: str = UNCONFIRMED
 
     def moved(self, idle_for: float) -> bool:
         """Whether the person has used the keyboard since, given how long it has been quiet."""
@@ -449,18 +469,27 @@ def presses(line: str) -> int:
     """How many backspaces take a typed line back, never more: a further one is somebody's letter.
 
     The prompt box deletes what is drawn as one character at once, an accent with its letter or
-    an emoji of several parts.
+    an emoji of several parts. Where scripts or versions differ in that, this is the lower count.
     """
     drawn = 0
     before = ""
-    for character in line:
+    for character in _PASTED.sub("#", line):
         extends = unicodedata.category(character)[0] == "M" or _JOINING.match(character)
         pair = _FLAG.match(before) and _FLAG.match(character)
-        if not (extends or pair or before == ZERO_WIDTH_JOINER):
+        tied = before == ZERO_WIDTH_JOINER or (before and unicodedata.combining(before) == VIRAMA)
+        led = _LEADING.match(before) and _LED.match(character)
+        if not (extends or pair or tied or led):
             drawn += 1
+        if extends and tied:
+            continue
         # The third letter of a row of flags begins the second flag.
         before = "" if pair else character
     return drawn
+
+
+def _start_of(name: str) -> str:
+    """The first words of a typed `/rename <name>`, as `_letters` has them."""
+    return _letters(f"{RENAME_COMMAND}{name}")[: len(RENAME_COMMAND) + RESIDUE_CHARS]
 
 
 def may_hold(screen: str, name: str) -> bool:
@@ -471,8 +500,14 @@ def may_hold(screen: str, name: str) -> bool:
     into the conversation looks the same, and counts too: nothing says which
     it is, and the cost of being wrong that way is a keystroke from the person.
     """
-    first = "".join(f"{RENAME_COMMAND}{name}".split())[: len(RENAME_COMMAND) + RESIDUE_CHARS]
-    return first in "".join(screen.split())
+    return _start_of(name) in _letters(screen)
+
+
+def _kept(box: str, letters: str) -> str:
+    """What a prompt box still shows of a typed line, which the person may have shortened."""
+    held = _letters(box)
+    starts = (letters[:end] for end in range(len(letters), 0, -1))
+    return next((start for start in starts if start in held), "")
 
 
 def prompt_box(screen: str) -> str | None:
@@ -631,6 +666,7 @@ class Typist:
         if state is None or not state.injectable or state.asking or state.limit is not None:
             return False
         try:
+            await self._nothing_left()
             terminal = await self.link.state()
             if terminal.draft > 0:
                 return False
@@ -707,16 +743,39 @@ class Typist:
         return state is not None and takes_settings_in_turn(state.attachment.claude_version)
 
     async def _quiet(self) -> TerminalState:
-        """The terminal's state, with nobody at the keyboard and no rename of ours left in it."""
-        state = self.entry.shared
+        """The terminal's state, with nobody at the keyboard and no text of ours left in it."""
+        await self._nothing_left()
         terminal = await self.link.state()
-        if state is not None and state.unconfirmed is not None:
-            if not state.unconfirmed.moved(terminal.idle_for):
-                raise RcError("conflict", UNCONFIRMED)
-            state.unconfirmed = None
         if terminal.idle_for < QUIET_SECONDS:
             raise RcError("conflict", BUSY)
         return terminal
+
+    async def _nothing_left(self) -> None:
+        """Refuse while text of an earlier script may be in the prompt box (`Unconfirmed`)."""
+        state = self.entry.shared
+        left = state.unconfirmed if state is not None else None
+        if state is None or left is None:
+            return
+        idle_for = (await self.link.state()).idle_for
+        if not left.moved(idle_for):
+            raise RcError("conflict", left.said)
+        if self._checkable:
+            held = await self._box() if idle_for >= QUIET_SECONDS else None
+            if held is None:
+                raise RcError("conflict", BUSY)
+            if _kept(held, left.letters):
+                raise RcError("conflict", UNSENT)
+        state.unconfirmed = None
+
+    async def _box(self) -> str | None:
+        """What the prompt box holds once the screen is drawn anew, or None where none is seen."""
+        await self.link.keys(REDRAW, clear=True)
+        held: str | None = None
+        deadline = time.monotonic() + REDRAW_TIMEOUT
+        while held is None and time.monotonic() < deadline:
+            await asyncio.sleep(POLL_INTERVAL)
+            held = prompt_box((await self.link.screen()).text)
+        return held
 
     async def _enter(self, command: str) -> None:
         """Run a command, once the prompt box is seen to hold its line and nothing else (A79).
@@ -728,6 +787,13 @@ class Typist:
             self._ran = True
             await self.link.keys(command + ENTER, clear=True)
             return
+        try:
+            await self._enter_checked(command)
+        except TerminalSilent:
+            self._leave(_letters(command))
+            raise
+
+    async def _enter_checked(self, command: str) -> None:
         began = time.monotonic()
         await self.link.keys(command)
         await self.link.keys(REDRAW, clear=True)
@@ -744,7 +810,7 @@ class Typist:
         if terminal.idle_for < time.monotonic() - began + HUMAN_SLACK:
             held = await self._take_back_beside_theirs(command)
         else:
-            await self.link.keys(BACKSPACE * presses(command))
+            await self._take_back(command, held)
         state = self.entry.shared
         if state is not None and state.asking:
             raise RcError("conflict", ANSWER_FIRST)
@@ -759,15 +825,34 @@ class Typist:
         A Backspace takes what was typed last. Where that is not the command, or
         cannot be seen, its letters stay in the box for the person to clear.
         """
-        await self.link.keys(REDRAW, clear=True)
-        held: str | None = None
-        deadline = time.monotonic() + REDRAW_TIMEOUT
-        while held is None and time.monotonic() < deadline:
-            await asyncio.sleep(POLL_INTERVAL)
-            held = prompt_box((await self.link.screen()).text)
-        if held is not None and _letters(held).endswith(_letters(command)):
-            await self.link.keys(BACKSPACE * presses(command))
+        held, letters = await self._box(), _letters(command)
+        if held is not None and _letters(held).endswith(letters):
+            await self._take_back(command, held)
+        else:
+            self._leave(letters if held is None else _kept(held, letters))
         return held
+
+    async def _take_back(self, command: str, before: str | None) -> None:
+        """Take a line off the end of the box, which held `before`, and see whether all of it went.
+
+        One Backspace for each letter is certain. Where one takes several, the count is the lower
+        one (`presses`), and a letter or two may stay.
+        """
+        count, letters = presses(command), _letters(command)
+        await self.link.keys(BACKSPACE * count)
+        if count == len(command):
+            return
+        held = await self._box()
+        theirs = _letters(before or "").removesuffix(letters)
+        behind = None if held is None else _letters(held).removeprefix(theirs)
+        self._leave(letters if behind is None else _kept(behind, letters))
+
+    def _leave(self, letters: str) -> None:
+        """Remember what may stay in the prompt box, for the scripts after this one."""
+        state = self.entry.shared
+        if state is not None and letters:
+            state.unconfirmed = Unconfirmed(time.monotonic(), letters, UNSENT)
+            log.warning("a typed command may still be in the prompt", pid=self.link.pid)
 
     async def _apply(self) -> None:
         """Press `s` in the open dialog, which closes it: the choice is this session's only."""
@@ -951,7 +1036,7 @@ class Typist:
             if not may_hold(seen.text, name):
                 return
             human_at = time.monotonic() - seen.idle_for
-        state.unconfirmed = Unconfirmed(human_at)
+        state.unconfirmed = Unconfirmed(human_at, _start_of(name))
         log.warning(
             "a typed rename was not confirmed and may still be in the prompt", pid=self.link.pid
         )
