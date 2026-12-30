@@ -263,7 +263,7 @@ class SharedState:
     # Set when a typed rename was not confirmed, or a command's letters could not be
     # taken back, and the text may be in the prompt box: nothing is typed until the
     # person has used the terminal or a turn has begun, and until the box is seen
-    # without it where it can be read. It goes with the attachment, as this state (A55).
+    # without it where it can be read. It goes with the CLI's process (A55, `_carry_work`).
     unconfirmed: Unconfirmed | None = None
     hooked: bool = False
     prompted_at: float | None = None
@@ -667,7 +667,8 @@ class SharedControl:
         can be ten seconds off. Only the same process has the same work: the
         turn, the subagents and the tasks it left running, and the prompts it
         still waits on, which must stay answerable from the apps that show them,
-        its usage-limit menu among them (A63).
+        its usage-limit menu among them (A63). It has the same prompt box too, with
+        whatever the device left in it.
         """
         state.hooked, state.running = previous.hooked, previous.running
         state.working, state.subagents = previous.working, previous.subagents
@@ -680,6 +681,7 @@ class SharedControl:
         state.limit_ended = previous.limit_ended
         state.own_word = previous.own_word
         state.effort_ahead = previous.effort_ahead
+        state.unconfirmed = previous.unconfirmed
 
     async def closed(self, entry: SessionEntry, attachment: Attachment, control: str) -> None:
         """Detach and hand the session back to the terminal, or to nobody."""

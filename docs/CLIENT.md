@@ -1234,7 +1234,10 @@ the CLI, or the attachment has ended; Stop, which types no line, is not refused,
 CLI another way than with `/exit`. Their key may have closed a view in front of the box and no more,
 and a message an app sent begins a turn without touching the box. So where the box can be read (A79) it
 is looked at then, and the refusal stands while it shows the text or the start of it, or is not to be
-seen. The letters of a command that could not be taken back are remembered the same way (A80).
+seen. An empty box may show words of Claude Code's own, and a slash in them begins every command: a
+start shorter than the command's name counts only where the box shows nothing else. The letters of a
+command that could not be taken back are remembered the same way (A80), and a bridge of the same
+process that registers again finds either mark as it was: the prompt box is the same.
 After the timeout the text is looked for by its first words with the spaces left out, so a wrapped line
 and the box's borders do not hide it, and the command's own echo in the conversation counts as well,
 which costs the person one key.

@@ -262,12 +262,13 @@ class Unconfirmed:
     it, a turn has started or the attachment has ended; no key is sent to clean up.
     A key of theirs may have closed a view in front of the box and no more, and a turn
     may have begun without the box, so where the box can be read it is looked at for
-    `letters` then. `human_at` is when the person last touched the keyboard on the
-    monotonic clock, as far as the device could tell: the proxy counts only their
-    keys, never the device's own.
+    `letters` then, the command's `name` or more of it (`_kept`). `human_at` is when
+    the person last touched the keyboard on the monotonic clock, as far as the device
+    could tell: the proxy counts only their keys, never the device's own.
     """
 
     human_at: float
+    name: str
     letters: str
     said: str = UNCONFIRMED
 
@@ -503,11 +504,16 @@ def may_hold(screen: str, name: str) -> bool:
     return _start_of(name) in _letters(screen)
 
 
-def _kept(box: str, letters: str) -> str:
-    """What a prompt box still shows of a typed line, which the person may have shortened."""
+def _kept(box: str, name: str, letters: str) -> str:
+    """What a prompt box still shows of the typed `letters`, which the person may have shortened.
+
+    An empty box may show words of Claude Code's own (`Try "..."`), and a "/" in them begins every
+    command: a start shorter than the command's name counts only where the box shows nothing else.
+    """
     held = _letters(box)
     starts = (letters[:end] for end in range(len(letters), 0, -1))
-    return next((start for start in starts if start in held), "")
+    kept = next((start for start in starts if start in held), "")
+    return kept if kept == held or len(kept) >= len(name) else ""
 
 
 def prompt_box(screen: str) -> str | None:
@@ -763,7 +769,7 @@ class Typist:
             held = await self._box() if idle_for >= QUIET_SECONDS else None
             if held is None:
                 raise RcError("conflict", BUSY)
-            if _kept(held, left.letters):
+            if _kept(held, left.name, left.letters):
                 raise RcError("conflict", UNSENT)
         state.unconfirmed = None
 
@@ -790,7 +796,7 @@ class Typist:
         try:
             await self._enter_checked(command)
         except TerminalSilent:
-            self._leave(_letters(command))
+            self._leave(command, None)
             raise
 
     async def _enter_checked(self, command: str) -> None:
@@ -825,11 +831,11 @@ class Typist:
         A Backspace takes what was typed last. Where that is not the command, or
         cannot be seen, its letters stay in the box for the person to clear.
         """
-        held, letters = await self._box(), _letters(command)
-        if held is not None and _letters(held).endswith(letters):
+        held = await self._box()
+        if held is not None and _letters(held).endswith(_letters(command)):
             await self._take_back(command, held)
         else:
-            self._leave(letters if held is None else _kept(held, letters))
+            self._leave(command, held)
         return held
 
     async def _take_back(self, command: str, before: str | None) -> None:
@@ -838,20 +844,21 @@ class Typist:
         One Backspace for each letter is certain. Where one takes several, the count is the lower
         one (`presses`), and a letter or two may stay.
         """
-        count, letters = presses(command), _letters(command)
+        count = presses(command)
         await self.link.keys(BACKSPACE * count)
         if count == len(command):
             return
         held = await self._box()
-        theirs = _letters(before or "").removesuffix(letters)
-        behind = None if held is None else _letters(held).removeprefix(theirs)
-        self._leave(letters if behind is None else _kept(behind, letters))
+        theirs = _letters(before or "").removesuffix(_letters(command))
+        self._leave(command, None if held is None else _letters(held).removeprefix(theirs))
 
-    def _leave(self, letters: str) -> None:
-        """Remember what may stay in the prompt box, for the scripts after this one."""
+    def _leave(self, command: str, box: str | None) -> None:
+        """Remember what stays of a command in the prompt box, or all of it where none is seen."""
+        name, letters = _letters(command.partition(" ")[0]), _letters(command)
+        left = letters if box is None else _kept(box, name, letters)
         state = self.entry.shared
-        if state is not None and letters:
-            state.unconfirmed = Unconfirmed(time.monotonic(), letters, UNSENT)
+        if state is not None and left:
+            state.unconfirmed = Unconfirmed(time.monotonic(), name, left, UNSENT)
             log.warning("a typed command may still be in the prompt", pid=self.link.pid)
 
     async def _apply(self) -> None:
@@ -1036,7 +1043,7 @@ class Typist:
             if not may_hold(seen.text, name):
                 return
             human_at = time.monotonic() - seen.idle_for
-        state.unconfirmed = Unconfirmed(human_at, _start_of(name))
+        state.unconfirmed = Unconfirmed(human_at, RENAME_COMMAND, _start_of(name))
         log.warning(
             "a typed rename was not confirmed and may still be in the prompt", pid=self.link.pid
         )

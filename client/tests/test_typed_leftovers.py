@@ -26,6 +26,8 @@ from tests.test_typist import Harness, _until
 from tests.test_typist_in_turn import BoxTerminal, screen
 
 NAME = f"{typist.RENAME_COMMAND} New name{typist.ENTER}"
+# What an empty prompt box may show, in grey: the screen's text does not tell it from typed words.
+HINT = 'Try "fix the test in src/app.ts"'
 
 
 @pytest.fixture
@@ -50,9 +52,12 @@ class Viewing(BoxTerminal):
     def __init__(self) -> None:
         super().__init__(in_turn=False)
         self.view = False
+        self.hint = ""
 
     def _press(self, data: str) -> None:
-        if not self.view:
+        if not self.view and data == typist.REDRAW:
+            self.drawn += screen(self.box or self.hint, self.conversation)
+        elif not self.view:
             super()._press(data)
         elif data == typist.REDRAW:
             self.drawn = screen(None, "the transcript").replace(typist.HIGHLIGHT, " ")
@@ -92,6 +97,13 @@ async def left_behind_a_view(harness: Harness) -> tuple[Any, Viewing]:
     return entry, terminal
 
 
+def dialled(harness: Harness, pid: int) -> Any:
+    """A bridge's registration, made before the one there was is gone."""
+    again = type(harness.attachment)()
+    again.pid, again.claude_version = pid, harness.attachment.claude_version
+    return again
+
+
 async def rename_refused(harness: Harness) -> tuple[str, str]:
     with pytest.raises(RcError) as caught:
         await harness.hub.set_options(ask("New name"))
@@ -110,7 +122,7 @@ async def test_nothing_is_typed_behind_the_letters_a_view_hid(harness: Harness) 
     assert letters(terminal) == ["/tidy notes"]
 
 
-@pytest.mark.parametrize("box", ["/tidy notes", "/tidy no", "see /tidy notes too"])
+@pytest.mark.parametrize("box", ["/tidy notes", "/tidy no", "see /tidy notes too", "/ti", "/"])
 async def test_closing_the_view_leaves_them_there(harness: Harness, box: str) -> None:
     """The key that closed it is the person's, and says nothing of what the box holds."""
     entry, terminal = await left_behind_a_view(harness)
@@ -155,9 +167,14 @@ async def test_a_turn_the_letters_went_in_with_lets_the_device_type(harness: Har
     assert await quits(harness, entry, terminal) is True
 
 
-async def test_once_the_person_has_cleared_them_the_device_types_again(harness: Harness) -> None:
+@pytest.mark.parametrize("hint", ["", HINT, "run /compact", "/compact"])
+async def test_once_the_person_has_cleared_them_the_device_types_again(
+    harness: Harness, hint: str
+) -> None:
+    """The slash in the words an empty box shows is not the start of the command."""
     entry, terminal = await left_behind_a_view(harness)
     terminal.used(box="")
+    terminal.hint = hint
     await still()
 
     renaming = asyncio.create_task(harness.hub.set_options(ask("New name")))
@@ -166,6 +183,22 @@ async def test_once_the_person_has_cleared_them_the_device_types_again(harness: 
     await renaming
     assert entry.shared.unconfirmed is None
     assert await quits(harness, entry, terminal) is True
+
+
+async def test_a_bridge_that_registers_again_finds_them_there(harness: Harness) -> None:
+    """The process is the same, and so is its prompt box; that of another one is its own."""
+    entry, terminal = await left_behind_a_view(harness)
+    terminal.view = False
+    before = entry.shared
+
+    await harness.hub.attach_registered(dialled(harness, before.attachment.pid))
+    assert entry.shared is not before
+    assert await rename_refused(harness) == ("conflict", typist.UNSENT)
+    assert await quits(harness, entry, terminal) is False
+    assert (letters(terminal), terminal.box) == (["/tidy notes"], "/tidy notes")
+
+    await harness.hub.attach_registered(dialled(harness, pid=999))
+    assert entry.shared.unconfirmed is None
 
 
 async def test_an_exit_is_not_typed_behind_an_unconfirmed_rename(harness: Harness) -> None:
