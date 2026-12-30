@@ -1,9 +1,10 @@
 """Walking Claude Code's model picker as it is really drawn: only the cells that change.
 
-What makes the highlight unreadable was seen on 2.1.358. The mark of the command menu stood where
-the picker's belongs. In a narrow window a model with a longer description makes the picker a line
+What makes it hard to read was seen on 2.1.358. The mark of the command menu stood where the
+picker's belongs. In a narrow window a model with a longer description makes the picker a line
 higher, so the mark of the row before stands where the next row's belongs. The row that is ticked
-keeps its colour, so only its mark is drawn. And a dot that stood there already is left out.
+keeps its colour, so only its mark is drawn. A dot that stood there already is left out, and so is
+every letter of a name that the conversation under the picker had in the same place.
 """
 
 from __future__ import annotations
@@ -23,13 +24,14 @@ HEIGHT = 16
 MARK = typist.HIGHLIGHT
 Cell = tuple[str, str]
 MODELS = list(typist.MODEL_ROWS)
-# Whether the window is narrow, the command menu stood there, and the highlight goes round.
+# Whether the window is narrow, what stood there, and whether the highlight goes round.
 WINDOWS = {
-    "narrow": (True, True, True),
-    "wide": (False, True, True),
-    "narrow-without-a-menu": (True, False, True),
-    "wide-without-a-menu": (False, False, True),
-    "narrow-with-ends": (True, True, False),
+    "narrow": (True, "menu", True),
+    "wide": (False, "menu", True),
+    "narrow-over-nothing": (True, "", True),
+    "wide-over-nothing": (False, "", True),
+    "narrow-over-a-conversation": (True, "words", True),
+    "narrow-with-ends": (True, "menu", False),
 }
 
 
@@ -62,7 +64,7 @@ class CellTerminal(BoxTerminal):
     def __init__(self, ticked: int, window: str, **known: Any) -> None:
         super().__init__(**known)
         self.row = self.ticked = ticked
-        self.narrow, self.menu, self.round = WINDOWS[window]
+        self.narrow, self.under, self.round = WINDOWS[window]
         self.extra = 0
         self.output = Screen()
         self.grid: list[list[Cell]] = []
@@ -80,7 +82,7 @@ class CellTerminal(BoxTerminal):
         state = await super().keys(steps[-1], clear)
         if was != "model" and self.showing == "model":
             self.extra = 0
-            self.grid = self._menu()
+            self.grid = self._under()
         self._paint()
         return state
 
@@ -100,12 +102,18 @@ class CellTerminal(BoxTerminal):
     def _on_the_last_lines(self, lines: list[list[Cell]]) -> list[list[Cell]]:
         return [[] for _ in range(HEIGHT - len(lines))] + lines
 
-    def _menu(self) -> list[list[Cell]]:
-        """The screen before Enter, with the menu's mark on the line of the picker's."""
+    def _under(self) -> list[list[Cell]]:
+        """The screen before Enter: a menu whose mark is on the picker's line, or a conversation
+        that has every third letter of the picker where the picker has it."""
         screen = self._picker()
+        if self.under == "words":
+            return [
+                [("x" if at % 3 else letter, "") for at, (letter, _) in enumerate(line)]
+                for line in screen
+            ]
         line = next(at for at, line in enumerate(screen) if (MARK, "34") in line)
         before: list[list[Cell]] = [[] for _ in range(HEIGHT)]
-        before[line] = cells(f"  {MARK}", "34") if self.menu else []
+        before[line] = cells(f"  {MARK}", "34") if self.under else []
         return before
 
     def _picker(self) -> list[list[Cell]]:
@@ -162,3 +170,32 @@ async def test_the_terminal_of_these_tests_leaves_out_what_the_real_one_does(
     await terminal.keys(typist.UP, clear=True)
     assert MARK in terminal._drawn()
     assert typist.read_picker(terminal._drawn()).current is None
+
+
+# What the proxy read of a picker opened in a turn, over the answer that was being written.
+OVER_AN_ANSWER = f"""
+  6 of the answer. The models, by use:
+  2. Haiku, to look things up
+  4. Open questions go to Opus
+▔▔▔▔ Set model to Haiku 5.5 for this session only ▔
+Select model
+Your pick is the default for new sessions. For other
+m dels, use --model.
+  1. Defaul  (recommended) Use the default model
+(currently Opus 5.6)
+  2. Opus             Opus 5.6
+3  F ble Fable 5.2
+{MARK} 4 Sonn t Sonnet 5.6
+ 5. Haiku ✔                Haiku 5.5
+Fastest f r quick answers · $0.10/$0.50 per Mtok
+"""
+
+
+def test_a_picker_over_an_answer_is_read_with_letters_missing() -> None:
+    rows = dict(enumerate(typist.MODEL_ROWS.values(), start=1))
+    assert typist.read_picker(OVER_AN_ANSWER).rows == rows
+
+
+def test_a_list_in_the_conversation_is_no_picker() -> None:
+    text = "3. Open the file\n4. Son of the list\n  1 Default values stay\n  2 of 5 are done\n"
+    assert typist.read_picker(text).rows == {}

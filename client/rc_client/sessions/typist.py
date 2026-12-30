@@ -171,6 +171,10 @@ RULE = "\u2500" * 3
 _NAMES = "|".join(MODEL_ROWS.values())
 # A row of the picker, as the full frame draws it: `1. Default (recommended)`.
 _ROW = re.compile(rf"(\d)\.[ \t]+({_NAMES})\b")
+# The same row with letters missing, where the picker was drawn over other text; it is looked for
+# under the picker's title alone, since a list in the conversation looks much the same.
+_WORN_ROW = re.compile(rf"[ \t\u00a0]*{HIGHLIGHT}?[ \t\u00a0]*(\d)\.?[ \t]+(.*)")
+PICKER_TITLE = "Select model"
 # Where the highlight is. Moving it redraws that one row without its number
 # (`> Opus (1M context)`), or in a narrow window without the dot alone (`> 5 Haiku`), so both are
 # optional and the name decides.
@@ -280,8 +284,21 @@ def read_picker(text: str) -> Picker:
     where the selection is.
     """
     rows = {int(number): name for number, name in _ROW.findall(text)}
+    rows = {**_worn_rows(text), **rows}
     found = _CURRENT.findall(text)
     return Picker(rows=rows, current=found[-1] if found else None)
+
+
+def _worn_rows(text: str) -> dict[int, str]:
+    lines = text.splitlines()
+    titles = [at for at, line in enumerate(lines) if redraw.begins(line, PICKER_TITLE)]
+    rows: dict[int, str] = {}
+    for line in lines[titles[-1] :] if titles else ():
+        row = _WORN_ROW.match(line)
+        name = redraw.likeliest(row.group(2), MODEL_ROWS.values()) if row is not None else None
+        if row is not None and name is not None:
+            rows[int(row.group(1))] = name
+    return rows
 
 
 @dataclass(frozen=True, slots=True)
@@ -311,8 +328,9 @@ def read_step(text: str) -> Step:
 
 
 def _shows(text: str, marks: tuple[str, ...]) -> bool:
-    """Whether the screen shows any of these, whole."""
-    return any(mark in text for mark in marks)
+    """Whether the screen shows any of these: whole, or as a line with letters missing."""
+    lines = text.splitlines()
+    return any(mark in text or any(redraw.begins(line, mark) for line in lines) for mark in marks)
 
 
 def effort_taken(answer: str) -> str:

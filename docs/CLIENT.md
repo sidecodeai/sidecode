@@ -2271,7 +2271,8 @@ else's terminal:
   line higher; and the row that is ticked keeps its colour, so its label is not drawn again. Where
   the picker opens without a mark, the device moves the highlight until one is drawn and walks from
   there; where the row it walked to was not drawn with one, it steps to the row beside it and back,
-  which shows where it was.
+  which shows where it was. A letter that the text under the picker had in the same place is left
+  out as well, so under the picker's title half of a model's name is enough to know its row.
   On a conversation with cached history the CLI asks once more after `s` — "Switch model? Your
   next response will be slower and use more tokens … 1. Yes, switch to … 2. No, go back", yes
   highlighted — and the device presses Enter; a fresh session asks nothing. Claude Code 2.1.299

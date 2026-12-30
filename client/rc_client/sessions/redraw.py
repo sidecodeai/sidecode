@@ -11,9 +11,13 @@ added.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 # How much of a sentence has to be there, and how many letters in a row may be gone.
 ENOUGH = 0.8
 GAP = 3
+# How much of one word of a few has to be there.
+HALF = 0.5
 
 
 def _letters(text: str) -> str:
@@ -35,6 +39,13 @@ def _read(line: str, sentence: str) -> tuple[int, bool]:
 def begins(line: str, sentence: str) -> bool:
     """Whether the line begins with the sentence, letters missing or not."""
     return _read(_letters(line), _letters(sentence))[1]
+
+
+def likeliest(line: str, words: Iterable[str]) -> str | None:
+    """The one word the line begins with, letters missing or not, of which half is there."""
+    read = sorted((_read(_letters(line), _letters(word))[0] / len(word), word) for word in words)
+    (second, _), (best, word) = read[-2:]
+    return word if best >= HALF and best > second else None
 
 
 def between(text: str, head: str, tail: str) -> list[str]:
