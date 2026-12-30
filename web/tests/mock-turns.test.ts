@@ -52,6 +52,16 @@ afterEach(() => {
 });
 
 describe('a scripted remote turn', () => {
+  it('says the message back with the files it carried', () => {
+    const { turns, of } = recorded();
+    const attachments = [{ name: 'film.mp4', mime: 'video/mp4', size: 40 }];
+    turns.startTurn('ses-new', { text: 'look at this', blockId: 'req-1', attachments });
+    vi.runAllTimers();
+    expect(of('ses-new')).toContainEqual(
+      expect.objectContaining({ kind: 'user_message', block_id: 'req-1', text: 'look at this', attachments }),
+    );
+  });
+
   it('stops at its approval, then its question, and ends only once both are answered', () => {
     const { ended, turns, lastState, kinds, approve, answer } = recorded();
     turns.startTurn('ses-new', { text: 'Hello from QA', blockId: 'req-1' });

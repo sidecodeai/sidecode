@@ -61,7 +61,7 @@ describe('the pending send bubble (A12)', () => {
     const row = renderLastRow(withPending());
 
     expect(screen.getByText('run the tests')).toBeInTheDocument();
-    expect(screen.getByText('1 attachment')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
     expect(row.chip()).toBe('Sending…');
     expect(row.bubble()?.className).toContain('pending');
   });

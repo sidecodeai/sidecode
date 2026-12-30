@@ -1195,9 +1195,12 @@ what is said and short lines for what is done:
   inside stays left-aligned. Where a message came from, when not from an app, stands over the bubble
   ("from the terminal"), and how far one still on its way has got stands under it: "Sending…",
   "Delivery unconfirmed", "the agent will read it at its next step". It is a word and never a
-  spinner, and the bubble is paler until the device has the message. The bubble is inert, because a
-  message is a record and not a control: under the pointer only its copy button comes out. Only the
-  person's own words go in it.
+  spinner, and the bubble is paler until the device has the message. The files that went with it
+  stand under the words, a line each: a paperclip, the name and the size. A name too long for its
+  line is cut short, and a size is always read whole; at the largest text of the iPhone and the iPad
+  the size goes under the name where they do not both fit. More than five files take five lines, the
+  last of which counts the rest: "+96". The bubble is inert, because a message is a record and not a
+  control: under the pointer only its copy button comes out. Only the person's own words go in it.
 - **What the agent said** is a bubble at the left, in a flat grey, up to 640 px wide, and as wide as
   the column where it holds code or a table. Inside is Markdown: headings only a step above the
   text, inline code on a grey of its own, a link underlined. A reply of one line is a capsule. A

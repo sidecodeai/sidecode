@@ -98,12 +98,42 @@
   opacity: 0.62;
 }
 
-.user-bubble > .user-attachments {
+.user-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-verb);
+  font-size: 13px;
+}
+
+.user-files > li {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--text-verb);
-  font-size: 13px;
+}
+
+.user-files > li > svg {
+  flex: none;
+}
+
+/* The name gives way, and the size is always read whole. */
+.user-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-file-size {
+  flex: none;
+  color: var(--text-extra);
+  font-size: 12px;
+}
+
+/* Under the names, behind the paperclip's place. */
+.user-files > .user-files-more {
+  padding-left: 20px;
+  color: var(--text-extra);
 }
 
 /* Where a message came from over it, and how far it got under it. */
