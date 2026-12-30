@@ -61,6 +61,7 @@ import itertools
 import re
 import time
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -180,6 +181,10 @@ _PASTED = re.compile(
 # What the CLI prints when it has taken the change, matched loosely: the rest
 # of the sentence says where it was saved, which is what we are avoiding.
 MODEL_CONFIRMS = "set model"
+_MODEL_TAKEN = re.compile(r"set model to `?(.+?)`?(?: for this session| \(saved|$)", re.MULTILINE)
+# How the answer for the first row goes on behind the name of its model, `Opus 5.6 (default)`.
+FIRST_ROW = "(default)"
+_MODEL_NAME = re.compile(r"^[a-z]+[\d.]*")
 # The lines it shows for the two during a turn, but for the model's own name and
 # the level (A79).
 MODEL_SHOWN = ("Set model to", "for this session only")
@@ -211,18 +216,30 @@ BOX_MARKER = f"{HIGHLIGHT}\u00a0"
 RULE = "\u2500" * 3
 _NAMES = "|".join(MODEL_ROWS.values())
 # A row of the picker, as the full frame draws it: `1. Default (recommended)`.
-_ROW = re.compile(rf"(\d)\.[ \t]+({_NAMES})\b")
+_ROW = re.compile(rf"(\d)\.[ \t]+(({_NAMES})\b.*)")
 # The same row with letters missing, where the picker was drawn over other text; it is looked for
 # under the picker's title alone, since a list in the conversation looks much the same.
 _WORN_ROW = re.compile(rf"[ \t\u00a0]*{HIGHLIGHT}?[ \t\u00a0]*(\d)\.?[ \t]+(.*)")
+# How many rows stand above and below the ones that a low window has room for.
+_MORE = re.compile(r"[ \t\u00a0]*([\u2191\u2193])[ \t]*(\d+)[ \t]+more\b")
 PICKER_TITLE = "Select model"
 PICKER_HINT = "Your pick is the default for new sessions"
 PICKER_FOOT = "s to use this session only"
 # Where the highlight is. Moving it redraws that one row without its number
 # (`> Opus (1M context)`), or in a narrow window without the dot alone (`> 5 Haiku`), so both are
 # optional and the name decides.
-_CURRENT = re.compile(rf"{HIGHLIGHT}[ \t\u00a0]{{0,4}}(?:\d\.?[ \t]{{0,4}})?({_NAMES})\b")
-_LABEL = re.compile(rf"\b({_NAMES})\b")
+_CURRENT = re.compile(rf"{HIGHLIGHT}[ \t\u00a0]{{0,4}}(?:(\d)\.?[ \t]{{0,4}})?(({_NAMES})\b.*)")
+# The version in the label of a row of the person's own (`Sonnet 4.5`, for a CLI started with
+# `--model`), which stands beside the CLI's own row of that name. What a row says of its model names
+# it first, and a size in brackets is no version.
+_VERSION = re.compile(r"([^\d(]*)(\d+(?:\.\d+)*)(?![\w.])")
+# What the CLI writes behind a row that the person's environment gave another model
+# (`ANTHROPIC_DEFAULT_OPUS_MODEL`), whose label is that model's: `Opus 5.6  Custom Opus model`.
+_CUSTOM = re.compile(rf"\bCustom ({_NAMES}) model\b")
+# A row whose label was drawn, marked or not. The line under the rows may name a model as well.
+_LABEL = re.compile(
+    rf"^[ \t\u00a0]*{HIGHLIGHT}?[ \t\u00a0]*(?:\d\.?[ \t]+)?({_NAMES})\b", re.MULTILINE
+)
 
 # The slider's levels, left to right. Claude Code 2.1.278 drew one more past
 # them; 2.1.299 draws these five, fewer for a model whose effort is capped, and
@@ -316,19 +333,37 @@ class Answer:
     row: str = ""
     shown: list[str] = field(default_factory=list)
 
+    @property
+    def said(self) -> str:
+        """The name of the model it gives: the last one shown, for the change before may be too."""
+        if self.shown:
+            return self.shown[-1]
+        found = _MODEL_TAKEN.search(self.row)
+        return found.group(1) if found is not None else ""
+
 
 @dataclass(frozen=True, slots=True)
 class Picker:
-    """A numbered picker as the screen shows it, the row it is sitting on, and whether its title
-    was drawn, without which the rows may be a list in the conversation."""
+    """A numbered picker as the screen shows it, the row it is sitting on, by its label and by its
+    number where that was drawn, and whether its title was drawn, without which the rows may be a
+    list in the conversation. `custom` has the rows whose label is not the name they stand for."""
 
     rows: dict[int, str]
     current: str | None
+    number: int | None = None
     titled: bool = False
+    custom: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def here(self) -> int | None:
+        """The row it is sitting on: the number tells two rows of one name apart."""
+        return self.number if self.number in self.rows else self.row_for(self.current)
 
     def row_for(self, name: str | None) -> int | None:
         if name is None:
             return None
+        if name in self.custom:
+            return self.custom[name]
         for number, label in self.rows.items():
             if label == name:
                 return number
@@ -349,11 +384,37 @@ def read_picker(text: str) -> Picker:
     if titles:
         under = lines[titles[-1] :]
         text = "\n".join(under)
-        rows = _rows_under_the_title(under)
+        rows = _with_hidden(_rows_under_the_title(under), under)
+        custom = _custom_rows(under)
     else:
-        rows = {int(number): name for number, name in _ROW.findall(text)}
-    found = _CURRENT.findall(text)
-    return Picker(rows=rows, current=found[-1] if found else None, titled=bool(titles))
+        rows = {int(number): _label(name, line) for number, line, name in _ROW.findall(text)}
+        custom = _custom_rows(lines)
+    marked = _CURRENT.findall(text)
+    number, line, name = marked[-1] if marked else ("", "", "")
+    return Picker(
+        rows=rows,
+        current=_label(name, line) if name else None,
+        number=int(number) if number else None,
+        titled=bool(titles),
+        custom={name: number for name, number in custom.items() if number in rows},
+    )
+
+
+def _custom_rows(lines: list[str]) -> dict[str, int]:
+    """The row that stands for each name the person's environment sends to another model."""
+    read = ((_WORN_ROW.match(line), _CUSTOM.search(line)) for line in lines)
+    return {name.group(1): int(row.group(1)) for row, name in read if row and name}
+
+
+def _label(name: str, line: str) -> str:
+    """What a row is called: the name it begins with, and the version if that belongs to it.
+
+    A description names the model once more, `Sonnet  Sonnet 5.6 · Most efficient`, so there are
+    more letters before its version than the name has.
+    """
+    found = _VERSION.match(line)
+    own = found is not None and sum(map(str.isalpha, found.group(1))) <= len(name)
+    return f"{name} {found.group(2)}" if found is not None and own else name
 
 
 def _is_title(line: str) -> bool:
@@ -363,10 +424,29 @@ def _is_title(line: str) -> bool:
 def _rows_under_the_title(lines: list[str]) -> dict[int, str]:
     rows: dict[int, str] = {}
     for line in lines:
+        if (more := _MORE.match(line)) and more.group(1) == "\u2193":
+            # What is drawn behind it is the conversation's.
+            break
         row = _WORN_ROW.match(line)
         name = redraw.likeliest(row.group(2), MODEL_ROWS.values()) if row is not None else None
         if row is not None and name is not None:
-            rows.setdefault(int(row.group(1)), name)
+            rows.setdefault(int(row.group(1)), _label(name, row.group(2)))
+    return rows
+
+
+def _with_hidden(rows: dict[int, str], lines: list[str]) -> dict[int, str]:
+    """The rows, and those a low window hides, by the order in which the CLI lists the models.
+
+    Only where the rows it shows stand in that order and, with the hidden ones it counts, are
+    enough for the whole of it. The highlight is read on a row before it is taken in any case.
+    """
+    more = {found.group(1): int(found.group(2)) for line in lines if (found := _MORE.match(line))}
+    order = dict(enumerate(MODEL_ROWS.values(), start=1))
+    above, below = more.get("\u2191", 0), more.get("\u2193", 0)
+    last = above + len(rows)
+    in_order = all(order.get(number, name) == name for number, name in rows.items())
+    if in_order and sorted(rows) == list(range(above + 1, last + 1)) and last + below >= len(order):
+        return order | rows
     return rows
 
 
@@ -385,7 +465,7 @@ class Step:
     def left(self, row: str, onto: str) -> bool:
         """Whether the highlight went from one row onto the other: the one it leaves is drawn
         again, and the one it comes to with the mark, but for the row that is ticked."""
-        return self.current == onto or (self.current is None and self.named == {row})
+        return self.current == onto or (self.current is None and self.named == {row.split()[0]})
 
 
 def read_step(text: str) -> Step:
@@ -415,6 +495,33 @@ def _shows(text: str, marks: tuple[str, ...]) -> bool:
     """Whether the screen shows any of these: whole, or as a line with letters missing."""
     lines = text.splitlines()
     return any(mark in text or any(redraw.begins(line, mark) for line in lines) for mark in marks)
+
+
+def model_taken(said: str, asked: str, label: str) -> str:
+    """The model an answer to `/model` names: the one asked for, or the one of ours it is instead.
+
+    `label` is what the chosen row was called, which may be another model's. The first row is
+    answered as `Opus 5.6 (default)`. A name that is none of ours says nothing against the choice:
+    the person's environment may send any of them to a model of its own. Nor does one that a narrow
+    window cut, `Opus 5.6…`, against what it may have gone on to say.
+    """
+    letters, own = _letters(said).lower(), _letters(label).lower()
+    answer = letters.removesuffix(redraw.CUT)
+    cut = answer != letters
+    named = [choice for choice, name in MODEL_ROWS.items() if redraw.begins(answer, name)]
+    if _of_first_row(answer):
+        named.insert(0, "default")
+    elif named and cut:
+        named.append("default")
+    fits = answer.startswith(own) or (cut and own.startswith(answer))
+    return asked if not named or asked in named or fits else named[0]
+
+
+def _of_first_row(answer: str) -> bool:
+    """Whether an answer goes on behind the model's name as the first row's does."""
+    behind = _MODEL_NAME.sub("", answer)
+    last = behind[max(behind.rfind("("), 0) :]
+    return FIRST_ROW[:-1] in answer or redraw.is_part(last, FIRST_ROW)
 
 
 def effort_taken(answer: str) -> str:
@@ -535,7 +642,7 @@ def prompt_box(screen: str) -> str | None:
 
 def level_shown(said: list[str], asked: str) -> str:
     """The level the CLI says it took: the one asked for, unless a cap lowered it."""
-    levels = [level for level in said if level in EFFORT_ORDER]
+    levels = [level for one in said if (level := one.removesuffix(redraw.CUT)) in EFFORT_ORDER]
     return levels[-1] if levels and asked not in levels else asked
 
 
@@ -563,13 +670,20 @@ class Typist:
         pending = self.control.expect(self.entry, MODEL_COMMAND, MODEL_CONFIRMS)
         try:
             await self._enter(MODEL_COMMAND)
-            await self._walk_to(name)
+            label = await self._walk_to(name)
             await self._apply()
-            await self._answered(pending, MODEL_SHOWN, name, SWITCH_PROMPT)
+
+            def fits(said: str) -> bool:
+                return model_taken(said, choice, label) == choice
+
+            answer = await self._answered(pending, MODEL_SHOWN, fits, SWITCH_PROMPT)
         except RcError:
             await self._give_up(pending)
             raise
-        await self.entry.channel.set_meta(model=choice)
+        taken = model_taken(answer.said, choice, label)
+        await self.entry.channel.set_meta(model=taken)
+        if taken != choice:
+            raise RcError("conflict", REFUSED)
 
     async def set_effort(self, level: str) -> None:
         """`/effort`, all the way left, right to the level, `s`.
@@ -590,7 +704,11 @@ class Typist:
             self._opened = True
             await self.link.keys(LEFT * EFFORT_STEPS + RIGHT * EFFORT_ORDER.index(level))
             await self._apply()
-            answer = await self._answered(pending, EFFORT_SHOWN, level, EFFORT_PROMPT)
+
+            def fits(said: str) -> bool:
+                return said == level
+
+            answer = await self._answered(pending, EFFORT_SHOWN, fits, EFFORT_PROMPT)
             if answer.shown:
                 taken = level_shown(answer.shown, level)
                 self.control.set_ahead(self.entry, taken)
@@ -866,8 +984,8 @@ class Typist:
         self._opened = False
         await self.link.keys(THIS_SESSION, clear=True)
 
-    async def _walk_to(self, name: str) -> None:
-        """Move the highlight onto the row, and make sure it landed there.
+    async def _walk_to(self, name: str) -> str:
+        """Move the highlight onto the row, make sure it landed there, and return the row's label.
 
         The CLI draws only the cells that change. So the highlight cannot be read where the mark
         falls on a cell that had one, such as the mark of the command menu the picker replaces, or
@@ -877,32 +995,38 @@ class Typist:
         picker = await self._wait_for_picker()
         self._opened = True
         target = picker.row_for(name)
-        here = picker.row_for(picker.current) or await self._find_highlight(picker)
+        here = picker.here or await self._find_highlight(picker)
         if target is None or here is None:
             raise RcError("conflict", REFUSED)
+        label = picker.rows[target]
         if target != here:
             key = DOWN if target > here else UP
             await self.link.keys(key * abs(target - here), clear=True)
-            if (await self._highlighted(name)).current != name:
-                await self._step_off_and_back(picker, target)
+            if (await self._highlighted(label)).current != label:
+                await self._step_off_and_back(picker, target, key)
+        return label
 
     async def _find_highlight(self, picker: Picker) -> int | None:
         """Move the highlight until it is drawn; the row it is on then.
 
         Down first, and up where that drew none: the last row may be the end, or the longer one.
+        Then down once more: a low window that scrolled for the first step has room for both rows,
+        and only one of them can be the ticked one.
         """
-        for key in (DOWN, UP, UP, UP):
+        for key in (DOWN, UP, DOWN, UP, UP):
             await self.link.keys(key, clear=True)
             here = picker.row_for((await self._highlighted()).current)
             if here is not None:
                 return here
         return None
 
-    async def _step_off_and_back(self, picker: Picker, target: int) -> None:
-        """Make sure of a row whose highlight was not drawn, by way of the row beside it."""
-        beside, off, back = (target - 1, UP, DOWN)
-        if beside not in picker.rows:
-            beside, off, back = (target + 1, DOWN, UP)
+    async def _step_off_and_back(self, picker: Picker, target: int, back: str) -> None:
+        """Make sure of a row whose highlight was not drawn, by way of the row it came from.
+
+        `back` is the key that led there. A low window scrolls on that way, which leaves the mark
+        where it is and so undrawn, but it still shows the row before.
+        """
+        beside, off = (target - 1, UP) if back == DOWN else (target + 1, DOWN)
         name, neighbour = picker.rows[target], picker.rows.get(beside)
         await self.link.keys(off, clear=True)
         if neighbour is None or not (await self._highlighted(neighbour)).left(name, neighbour):
@@ -960,7 +1084,7 @@ class Typist:
         self,
         pending: TypedCommand,
         sentence: tuple[str, str],
-        asked: str,
+        fits: Callable[[str], bool],
         question: str,
     ) -> Answer:
         """Wait for the CLI to say that it took the change, and return its words.
@@ -972,8 +1096,8 @@ class Typist:
         pass; a session that had no transcript yet has one from this command on, and it is looked
         for as well. With a turn under way no row comes, and `sentence` on the screen is the
         answer (A79). A long answer being written can carry it out of what the proxy keeps within
-        a second, so it is looked for from the first moment on. One that names something else than
-        was `asked` for may be left from the change before, and waits for the time of the prompt.
+        a second, so it is looked for from the first moment on. One that does not say what was asked
+        for (`fits`) may be left from the change before, and waits for the time of the prompt.
         """
         future = pending.done
         prompted = time.monotonic() + PROMPT_TIMEOUT
@@ -991,10 +1115,9 @@ class Typist:
                     question, shown = "", []
                     continue
                 shown = redraw.between(text, *sentence) or shown
-                fits = any(line.startswith(asked.lower()) for line in shown)
                 if not self._checkable or now < by_row or not shown:
                     continue
-                if fits or now >= prompted:
+                if any(map(fits, shown)) or now >= prompted:
                     self.control.unclaim(self.entry, pending)
                     return Answer(shown=shown)
                 continue

@@ -4,7 +4,8 @@ What makes it hard to read was seen on 2.1.358. The mark of the command menu sto
 picker's belongs. In a narrow window a model with a longer description makes the picker a line
 higher, so the mark of the row before stands where the next row's belongs. The row that is ticked
 keeps its colour, so only its mark is drawn. A dot that stood there already is left out, and so is
-every letter of a name that the conversation under the picker had in the same place.
+every letter of a name that the conversation under the picker had in the same place. A low window
+shows some of the rows and counts the others, and the mark of a list that scrolls stays in its cell.
 """
 
 from __future__ import annotations
@@ -61,9 +62,12 @@ def differences(before: list[list[Cell]], after: list[list[Cell]]) -> bytes:
 class CellTerminal(BoxTerminal):
     """A Claude Code whose picker goes through the proxy's own reading of the screen."""
 
-    def __init__(self, ticked: int, window: str, **known: Any) -> None:
+    def __init__(self, ticked: int, window: str, room: int = 9, **known: Any) -> None:
         super().__init__(**known)
         self.row = self.ticked = ticked
+        # How many rows the window has room for, and how many stand above those it shows.
+        self.room = room
+        self.above = 0
         self.narrow, self.under, self.round = WINDOWS[window]
         self.extra = 0
         self.output = Screen()
@@ -87,9 +91,9 @@ class CellTerminal(BoxTerminal):
         return state
 
     def _press(self, data: str) -> None:
-        ends = {typist.UP: 1, typist.DOWN: len(PICKER_ROWS)}
+        ends = {typist.UP: 1, typist.DOWN: len(self.labels)}
         if self.showing == "model" and self.round and self.row == ends.get(data):
-            self.row = len(PICKER_ROWS) + 1 - self.row
+            self.row = len(self.labels) + 1 - self.row
         else:
             super()._press(data)
 
@@ -118,15 +122,22 @@ class CellTerminal(BoxTerminal):
 
     def _picker(self) -> list[list[Cell]]:
         # A picker that has grown stays as high as it is.
-        self.extra = max(self.extra, int(self.narrow and self.row == len(PICKER_ROWS)))
+        self.extra = max(self.extra, int(self.narrow and self.row == len(self.labels)))
+        self.above = min(self.row - 1, max(self.above, self.row - self.room))
+        below = max(0, len(self.labels) - self.above - self.room)
         lines = [cells("  Select model", "1"), []]
-        for number, label in enumerate(PICKER_ROWS, start=1):
+        lines += [cells(f"    \u2191 {self.above} more")] * (self.above > 0)
+        for number, label in list(enumerate(self.labels, start=1))[self.above :][: self.room]:
             here, ticked = number == self.row, number == self.ticked
             colour = "32" if ticked else "34" if here else ""
             tick = cells(" \u2714", "32") if ticked else []
             mark = cells(f"  {MARK if here else ' '} ", "34" if here else "")
             lines.append(mark + cells(f"{number}. ") + cells(label, colour) + tick)
-        notes = [cells(f"  What {PICKER_ROWS[self.row - 1][:4]} is for")]
+        # The last row's description is as much longer as the count under the others takes.
+        lines += [cells(f"    \u2193 {below} more" if below else "")] * (
+            below > 0 or self.room == 1
+        )
+        notes = [cells(f"  What row {self.row} is for")]
         notes += [cells("  and what it costs")] * self.extra
         return self._on_the_last_lines([*lines, [], *notes, cells("  s to use this session only")])
 
@@ -152,6 +163,96 @@ async def test_every_model_is_reached_from_every_other(
 
     assert terminal.applied_model == PICKER_ROWS[MODELS.index(model)]
     assert not terminal.escaped_turn
+
+
+@pytest.mark.parametrize("room", [4, 3, 2])
+@pytest.mark.parametrize("ticked", range(1, len(PICKER_ROWS) + 1))
+@pytest.mark.parametrize("model", MODELS)
+async def test_every_model_is_reached_in_a_low_window(
+    harness: Harness, model: str, ticked: int, room: int
+) -> None:
+    terminal = CellTerminal(ticked, "narrow", room)
+    await working(harness, terminal)
+
+    assert (await change(harness, model=model))["model"] == model
+
+    assert terminal.applied_model == PICKER_ROWS[MODELS.index(model)]
+    assert not terminal.escaped_turn
+
+
+async def test_a_window_with_room_for_one_row_is_left_as_it_was(harness: Harness) -> None:
+    """The mark never leaves its cell, so nothing says which row it is on."""
+    terminal = CellTerminal(1, "narrow", room=1)
+    await working(harness, terminal)
+
+    assert await refusal(harness, model="sonnet") == ("conflict", typist.REFUSED)
+
+    assert (terminal.showing, terminal.applied_model) == ("none", None)
+    assert not terminal.escaped_turn
+
+
+OWN = "Sonnet 4.5"
+
+
+class OwnRow(CellTerminal):
+    """Started with `--model claude-sonnet-4-5`, which has a row of its own under the others."""
+
+    def __init__(self, window: str, room: int = 9) -> None:
+        super().__init__(len(PICKER_ROWS) + 1, window, room)
+        self.labels = (*PICKER_ROWS, OWN)
+
+
+@pytest.mark.parametrize(
+    ("window", "room"), [*((window, 9) for window in WINDOWS), ("narrow", 4), ("wide", 4)]
+)
+@pytest.mark.parametrize("model", MODELS)
+async def test_a_model_of_the_persons_own_is_not_taken_for_the_row_of_its_name(
+    harness: Harness, model: str, window: str, room: int
+) -> None:
+    terminal = OwnRow(window, room)
+    await working(harness, terminal)
+
+    assert (await change(harness, model=model))["model"] == model
+
+    assert terminal.applied_model == PICKER_ROWS[MODELS.index(model)]
+    assert not terminal.escaped_turn
+
+
+async def test_the_row_of_the_persons_own_never_stands_in_for_the_other(harness: Harness) -> None:
+    terminal = OwnRow("wide")
+    terminal.labels = (*PICKER_ROWS[:3], "Other", PICKER_ROWS[4], OWN)
+    await working(harness, terminal)
+
+    assert await refusal(harness, model="sonnet") == ("conflict", typist.REFUSED)
+
+    assert (terminal.showing, terminal.applied_model) == ("none", None)
+
+
+class Mapped(CellTerminal):
+    """The person's environment sends Opus to another Opus, and Haiku to a Sonnet."""
+
+    def __init__(self, ticked: int, window: str) -> None:
+        super().__init__(ticked, window)
+        self.labels = (
+            PICKER_ROWS[0],
+            "Opus 5.6  Custom Opus model (claude-opus-5-6[1m])",
+            *PICKER_ROWS[2:4],
+            "Sonnet 4.5  Custom Haiku model (claude-sonnet-4-5)",
+        )
+
+
+@pytest.mark.parametrize("window", ["wide", "narrow"])
+@pytest.mark.parametrize("ticked", range(1, len(PICKER_ROWS) + 1))
+@pytest.mark.parametrize("model", MODELS)
+async def test_a_name_sent_to_another_model_is_found_by_what_its_row_says(
+    harness: Harness, model: str, ticked: int, window: str
+) -> None:
+    terminal = Mapped(ticked, window)
+    await working(harness, terminal)
+
+    assert (await change(harness, model=model))["model"] == model
+
+    assert terminal.applied_model == terminal.labels[MODELS.index(model)]
 
 
 class LateTerminal(CellTerminal):
@@ -274,6 +375,70 @@ Select model by the work it is for.
 def test_a_picker_over_an_answer_is_read_with_letters_missing() -> None:
     rows = dict(enumerate(typist.MODEL_ROWS.values(), start=1))
     assert typist.read_picker(OVER_AN_ANSWER).rows == rows
+
+
+# What the proxy read of the picker in twenty rows, on the last row of five.
+LOW_WINDOW = f"""
+Select model
+Your pick is the default for new sessions. For other models, use
+--model.
+    \u2191 2 more
+3. F ble Fable 5.2 · For your toughest
+                              challenges · $8/$40 per Mtok
+    4. Sonnet                   Sonnet 5.6 · Most efficient for
+simpler tasks · $2/$10 per Mtok
+  {MARK} 5. Haiku \u2714 Haiku 5.5 · Fastest for quick
+s to  se this session only · enter to save · esc to cancel
+"""
+
+
+def test_the_rows_a_low_window_hides_are_known_by_their_order() -> None:
+    picker = typist.read_picker(LOW_WINDOW)
+    assert picker.rows == dict(enumerate(typist.MODEL_ROWS.values(), start=1))
+    assert picker.current == "Haiku"
+
+
+def test_a_list_in_the_answer_is_none_of_the_rows_a_low_window_hides() -> None:
+    drawn = "Select model\n1. Default\n2. Opus\n3. Fable\n\u2193 2 more\n4. Opus\n5. Fable\n"
+    assert typist.read_picker(drawn).rows == dict(enumerate(typist.MODEL_ROWS.values(), start=1))
+
+
+@pytest.mark.parametrize(
+    ("shown", "drawn"),
+    [("\u2191 2 more", "\u2191 1 more"), ("4. Sonnet ", "4. Opus "), ("4. Sonnet ", "4. Other ")],
+    ids=["miscounted", "another-order", "a-row-unread"],
+)
+def test_hidden_rows_that_do_not_fit_the_shown_ones_stay_unknown(shown: str, drawn: str) -> None:
+    assert not {1, 2} & typist.read_picker(LOW_WINDOW.replace(shown, drawn)).rows.keys()
+
+
+def test_the_number_tells_two_rows_of_one_name_apart() -> None:
+    """The text under the picker had the same version in the same place."""
+    row = f"  {MARK} 6. Sonnet \u2714 Newer version available"
+    picker = typist.read_picker(f"Select model\n4. Sonn t Sonnet 5.6 · Most efficient\n{row}\n")
+    assert (picker.rows, picker.here) == ({4: "Sonnet", 6: "Sonnet"}, 6)
+
+
+@pytest.mark.parametrize(
+    ("row", "label"),
+    [
+        ("Sonnet                   Sonnet 5.6 · Most efficient", "Sonnet"),
+        ("Sonn t Sonn t 5.6 · Most efficient", "Sonnet"),
+        ("Haiku H iku 5 astest for quick", "Haiku"),
+        ("Opus (1M context) Opus 5 with 1M context", "Opus"),
+        ("Default (recommended) ✔ Use the default model (currently Opus 5.6)", "Default"),
+        ("Sonnet 4.5 ✔           Newer version available · select Sonnet", OWN),
+        ("S nnet 4.5 ✔ Newer version available", OWN),
+        ("Opus 4.8 (1M context) ✔ Your model", "Opus 4.8"),
+    ],
+)
+def test_a_version_belongs_to_the_label_or_to_the_description(row: str, label: str) -> None:
+    assert typist.read_picker(f"Select model\n  3. {row}\n").rows == {3: label}
+
+
+def test_a_shorter_list_is_not_filled_up() -> None:
+    drawn = "Select model\n1. Default\n2. Opus\n\u2193 2 more\n"
+    assert typist.read_picker(drawn).rows == {1: "Default", 2: "Opus"}
 
 
 def test_a_list_in_the_conversation_is_no_picker() -> None:

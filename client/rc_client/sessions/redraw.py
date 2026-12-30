@@ -50,6 +50,12 @@ def is_only(line: str, sentence: str) -> bool:
     return begins(line, sentence) and len(_letters(line)) <= len(_letters(sentence))
 
 
+def is_part(line: str, sentence: str) -> bool:
+    """Whether the whole line reads as the sentence, letters missing or the end cut off."""
+    letters = _letters(line)
+    return letters != "" and _read(letters, _letters(sentence))[0] == len(letters)
+
+
 def likeliest(line: str, words: Iterable[str]) -> str | None:
     """The one word the line begins with, letters missing or not, of which half is there."""
     read = sorted((_read(_letters(line), _letters(word))[0] / len(word), word) for word in words)
@@ -61,7 +67,8 @@ def between(text: str, head: str, tail: str) -> list[str]:
     """What stands between the two halves of a sentence, for every line that begins with it.
 
     Letters may be missing from both, and are counted over the whole sentence, as the first half
-    is short. One too long for the window ends in the middle of the second half, or before it."""
+    is short. One too long for the window ends in the middle of the second half, or before it, and
+    then what stands there may be cut short itself and keeps the mark of it."""
     first, second = _letters(head), _letters(tail)
     found = []
     for line in map(_letters, text.splitlines()):
@@ -84,6 +91,6 @@ def _ends(rest: str, tail: str, used: int, head: str) -> bool:
 
 
 def _cut_in(line: str, start: int, tail: str) -> int:
-    """Where the tail begins in a line the window's edge cut short, or where it was cut."""
+    """Where the tail begins in a line the window's edge cut short, or the end of the line."""
     rest = range(start, len(line) - len(CUT))
-    return next((end for end in rest if tail.startswith(line[end : -len(CUT)])), rest.stop)
+    return next((end for end in rest if tail.startswith(line[end : -len(CUT)])), len(line))

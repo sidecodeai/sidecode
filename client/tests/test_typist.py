@@ -80,6 +80,7 @@ class FakeTerminal(PtyLink):
         self.new_slider = new_slider
         self.levels = SLIDER_LEVELS if not new_slider else NEW_SLIDER_LEVELS[:levels]
         self.showing = "none"
+        self.labels: tuple[str, ...] = PICKER_ROWS
         self.row = 5
         self.level = level
         self.ultracode = False
@@ -105,7 +106,7 @@ class FakeTerminal(PtyLink):
         elif data == typist.ESCAPE:
             self.showing = "none"
         elif data == typist.ENTER and self.showing == "switch":
-            self.applied_model = PICKER_ROWS[self.row - 1]
+            self.applied_model = self.labels[self.row - 1]
             self.showing = "none"
         elif data == typist.ENTER and self.showing == "change":
             self.applied_effort = self.levels[self.level]
@@ -114,7 +115,7 @@ class FakeTerminal(PtyLink):
             if self.showing in {"model", "effort"} and self.asks_to_switch:
                 self.showing = "switch" if self.showing == "model" else "change"
             elif self.showing == "model":
-                self.applied_model = PICKER_ROWS[self.row - 1]
+                self.applied_model = self.labels[self.row - 1]
                 self.showing = "none"
             elif self.showing == "effort":
                 self.applied_effort = self.levels[self.level]
@@ -123,7 +124,7 @@ class FakeTerminal(PtyLink):
             self.ultracode = not self.ultracode
         elif self.showing == "model":
             moved = self.row + data.count(typist.DOWN) - data.count(typist.UP)
-            self.row = min(len(PICKER_ROWS), max(1, moved))
+            self.row = min(len(self.labels), max(1, moved))
         elif self.showing == "effort":
             # The slider stops at its ends, one key at a time, which is what
             # makes "all the way left, then right" land where it is told.

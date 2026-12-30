@@ -2484,11 +2484,20 @@ else's terminal:
   or, in a narrow window, on that of the row before, when a longer description makes the picker a
   line higher; and the row that is ticked keeps its colour, so its label is not drawn again. Where
   the picker opens without a mark, the device moves the highlight until one is drawn and walks from
-  there; where the row it walked to was not drawn with one, it steps to the row beside it and back,
-  which shows where it was. A letter that the text under the picker had in the same place is left
+  there; where the row it walked to was not drawn with one, it steps to the row it came from and back,
+  which shows where it was. A window too low for every row says how many stand above and below
+  (`↓ 1 more`); those are known by the order of the list, and scrolling leaves the mark where it is, so
+  the same step back tells there as well. From 19 rows on at 70 columns every model is reached; where the
+  mark is not seen on the row at last, nothing is chosen, the picker is closed and the change is
+  refused. A CLI started with a model of the person's own (`--model claude-sonnet-4-5`) lists that
+  too, as a sixth row `Sonnet 4.5`: the version belongs to its name, so it is never the row an app
+  means by Sonnet, and the number beside the mark tells which of the two the picker opened on. A name that
+  the person's environment sends to another Claude model (`ANTHROPIC_DEFAULT_OPUS_MODEL`) has a row with
+  that model's label, and is known by what stands behind it, `Custom Opus model`. A letter that the text under the picker had in the same place is left
   out as well, so under the picker's title half of a model's name is enough to know its row. The
-  title is a line of its own, and the rows are the first ones under it: the conversation may hold a
-  list of models too, over the picker or, while an answer is being written, drawn after it.
+  title is a line of its own, and the rows are the first ones under it, down to a `↓ 2 more`: the
+  conversation may hold a list of models too, over the picker or, while an answer is being written,
+  drawn after it.
   On a conversation with cached history the CLI asks once more after `s` — "Switch model? Your
   next response will be slower and use more tokens … 1. Yes, switch to … 2. No, go back", yes
   highlighted — and the device presses Enter; a fresh session asks nothing. Claude Code 2.1.299
@@ -2506,10 +2515,16 @@ else's terminal:
   sets the nearest one it has, and the change succeeds with that level. A cap in the person's
   settings or their organization's is answered the other way Claude Code 2.1.303 words it,
   `Effort '<asked>' exceeds the cap for <model> …; set to '<level>' instead`, and read the same.
-  An answer naming a level the device does not offer is refused. During a turn no row comes and the
+  An answer naming a level the device does not offer is refused. The answer to `/model` names the model
+  (`Set model to Sonnet 5.6 …`, and `Opus 5.6 (default)` for the first row). Where that is another of
+  the five than the one asked for, the `Session` and its `meta` say the one it names and the reply is
+  `conflict`. A name that is none of theirs, from a model of the person's environment, says nothing
+  against the row that was read. During a turn no row comes and the
   sentence on the screen is the answer (A79): it is looked for from the key press on, since a long
   answer can carry it out of the screen text within a second, and it is read where the window's
-  edge cut it short ("Set model to Opus 5.6 (default) for this sessio…"). The transcript is read
+  edge cut it short ("Set model to Opus 5.6 (default) for this sessio…"). In a window of 32 columns
+  that is `Opus 5.6 (defa…`, in one of 27 `Opus 5.6 …`: a name cut short is held against the choice
+  only where it cannot have gone on as the chosen row's does. The transcript is read
   the moment the wait begins, and a session that had no transcript until this command started one
   has it found then (see "Terminal sessions"), so the first change typed into a fresh session is
   confirmed like any other. A picker that does not open, or an answer that does not come within eight

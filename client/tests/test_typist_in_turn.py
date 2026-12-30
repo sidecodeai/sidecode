@@ -46,6 +46,7 @@ class BoxTerminal(FakeTerminal):
         self.sent: list[str] = []
         self.escaped_turn = False
         self.capped: str | None = None
+        self.said: str | None = None
         self.unmarked = False
 
     async def keys(self, data: str, clear: bool = False) -> TerminalState:
@@ -88,7 +89,13 @@ class BoxTerminal(FakeTerminal):
             level = self.capped or self.applied_effort
             self.drawn += f"Set effort level to {level} (this session only): thinks for longer\n"
         else:
-            self.drawn += "Set m del to Opus 5.6 for this  ession only\n"
+            self.drawn += f"Set m del to {self.said or self._named()} for this  ession only\n"
+
+    def _named(self) -> str:
+        """The model as the CLI says it: with its version, and with its place for the first row."""
+        name, *rest = str(self.applied_model).split()
+        own = rest[0] if rest and rest[0][0].isdigit() else "5.6"
+        return "Opus 5.6 (default)" if name == "Default" else f"{name} {own}"
 
     def _drawn(self) -> str:
         dialog = super()._drawn() if self.showing != "none" else ""
@@ -238,6 +245,110 @@ async def test_what_the_cli_said_of_the_change_before_is_not_taken_for_this_one(
     assert (terminal.applied_effort, terminal.showing) == ("max", "none")
 
 
+async def test_another_model_than_the_one_asked_for_is_no_success(harness: Harness) -> None:
+    """The session says what it runs, and the app is told that its change was not taken."""
+    terminal = BoxTerminal()
+    terminal.said = "Haiku 5.5"
+    entry = await working(harness, terminal)
+
+    assert await refusal(harness, model="sonnet") == ("conflict", typist.REFUSED)
+
+    assert entry.session.model == "haiku"
+    assert harness.events("meta")[-1]["model"] == "haiku"
+    assert typist.ESCAPE not in terminal.typed
+
+
+async def test_the_transcript_may_name_another_model_as_well(harness: Harness) -> None:
+    terminal = BoxTerminal(in_turn=False)
+    entry = await harness.attach(terminal)
+    asked = asyncio.create_task(refusal(harness, model="sonnet"))
+    await _until(lambda: terminal.applied_model is not None)
+    said = "Set model to `Opus 5.6 (default)` for this session only"
+    await harness.confirm(entry, "/model", said)
+
+    assert await asyncio.wait_for(asked, timeout=2) == ("conflict", typist.REFUSED)
+    assert entry.session.model == "default"
+
+
+class Narrow(BoxTerminal):
+    """A window of 32 columns, which ends the answer in the middle of its second half or before."""
+
+    def _say(self) -> None:
+        name = self.said or self._named()
+        self.drawn += f"{f'Set model to {name} for this session only'[:27]}\u2026\n"
+
+
+async def test_an_answer_a_narrow_window_cuts_is_the_change_asked_for(harness: Harness) -> None:
+    """Seen on 2.1.358: `Set model to Opus 5.6 (defa...` for the first row."""
+    terminal = Narrow()
+    entry = await working(harness, terminal)
+
+    assert (await change(harness, model="default"))["model"] == "default"
+
+    assert terminal.drawn.endswith("Set model to Opus 5.6 (defa\u2026\n")
+    assert entry.shared.typed is None
+
+
+async def test_another_model_in_a_narrow_window_is_no_success(harness: Harness) -> None:
+    terminal = Narrow()
+    terminal.said = "Haiku 5.5"
+    entry = await working(harness, terminal)
+
+    assert await refusal(harness, model="default") == ("conflict", typist.REFUSED)
+    assert entry.session.model == "haiku"
+
+
+@pytest.mark.parametrize(
+    ("said", "asked", "label", "taken"),
+    [
+        ("opus5.6(defa\u2026", "default", "Default", "default"),
+        ("opus5.6(de", "default", "Default", "default"),
+        ("opus5.6\u2026", "default", "Default", "default"),
+        ("o\u2026", "default", "Default", "default"),
+        ("opus5.6( efault)", "default", "Default", "default"),
+        ("opus5.6d fault)", "default", "Default", "default"),
+        ("opus5.6(1mcontext)(d\u2026", "default", "Default", "default"),
+        ("opus5.6(1mcontext)", "default", "Default", "opus"),
+        ("opus5.6(defa\u2026", "haiku", "Haiku", "default"),
+        ("opus5.6\u2026", "haiku", "Haiku", "opus"),
+        ("opus5.6\u2026", "opus", "Opus", "opus"),
+        ("sonnet4\u2026", "haiku", "Sonnet 4.5", "haiku"),
+        ("sonnet5\u2026", "haiku", "Sonnet 4.5", "sonnet"),
+        ("Opus 5.6 (default)", "default", "Default", "default"),
+        ("opus5.6(default)", "default", "Default", "default"),
+        ("Default (Opus 5 with 1M context)", "default", "Default", "default"),
+        ("Opus 5.6 (default)", "opus", "Opus", "opus"),
+        ("Opus 5.6 (default)", "haiku", "Haiku", "default"),
+        ("Opus 5.6", "default", "Default", "opus"),
+        ("s nnet5.6", "sonnet", "Sonnet", "sonnet"),
+        ("s nnet5.6", "haiku", "Haiku", "sonnet"),
+        ("Sonnet 4.5", "haiku", "Sonnet 4.5", "haiku"),
+        ("glm-5[1m] (default)", "default", "Default", "default"),
+        ("glm-5", "opus", "Opus", "opus"),
+        ("sonar-pro", "haiku", "Haiku", "haiku"),
+        ("", "haiku", "Haiku", "haiku"),
+    ],
+)
+def test_the_model_an_answer_names(said: str, asked: str, label: str, taken: str) -> None:
+    assert typist.model_taken(said, asked, label) == taken
+
+
+@pytest.mark.parametrize(
+    ("row", "said"),
+    [
+        ("set model to `sonnet 5.6` for this session only", "sonnet 5.6"),
+        (
+            "set model to `opus 5.6 (default)` for this session only</local-command-stdout>",
+            "opus 5.6 (default)",
+        ),
+        ("set model to `haiku 5.5` (saved as your default)", "haiku 5.5"),
+        ("set model to haiku", "haiku"),
+    ],
+)
+def test_the_name_in_the_row_of_an_answer(row: str, said: str) -> None:
+    assert typist.Answer(row=row).said == said
+
+
 SWITCH_QUESTION = f"""
 Switch m del?
  Your next response will be slower
@@ -306,6 +417,11 @@ async def test_a_list_in_the_reply_is_not_an_open_picker(
     assert await refusal(harness, model="opus") == ("conflict", "the model picker did not open")
     assert terminal.escaped_turn is False
     assert typist.ESCAPE not in terminal.typed
+
+
+@pytest.mark.parametrize("said", ["high", "high\u2026"])
+def test_a_level_the_window_ends_behind_is_read(said: str) -> None:
+    assert typist.level_shown([said], "max") == "high"
 
 
 async def test_a_capped_level_is_the_one_the_session_shows(harness: Harness) -> None:
@@ -496,9 +612,15 @@ def test_a_sentence_is_read_with_letters_missing_and_none_added() -> None:
 
 
 @pytest.mark.parametrize(
-    "told", ["Opus 5.6 (default) for this sessio…", "Opus 5.6 (default) f…", "Opus 5.6 (default)…"]
+    ("told", "name"),
+    [
+        ("Opus 5.6 (default) for this sessio…", "opus5.6(default)"),
+        ("Opus 5.6 (default) f…", "opus5.6(default)"),
+        ("Opus 5.6 (default)…", "opus5.6(default)…"),
+        ("Opus 5…", "opus5…"),
+    ],
 )
-def test_a_sentence_too_long_for_the_window_is_read(told: str) -> None:
+def test_a_sentence_too_long_for_the_window_is_read(told: str, name: str) -> None:
     said = redraw.between(f"Set model to {told}\n", *typist.MODEL_SHOWN)
-    assert said == ["opus5.6(default)"]
+    assert said == [name]
     assert redraw.between(f"Kept model as {told}\n", *typist.MODEL_SHOWN) == []
