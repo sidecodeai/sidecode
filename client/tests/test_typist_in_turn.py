@@ -187,6 +187,57 @@ async def test_a_picker_that_cannot_be_walked_is_closed_during_a_turn(harness: H
     assert (terminal.showing, terminal.escaped_turn) == ("none", False)
 
 
+class Talkative(BoxTerminal):
+    """An answer is being written fast, and the proxy keeps the end of what was drawn."""
+
+    KEPT = 2
+
+    def _say(self) -> None:
+        super()._say()
+        self.looks = 0
+
+    async def screen(self) -> TerminalState:
+        self.looks = getattr(self, "looks", 0) + 1
+        if "Set " in self.drawn and self.looks > self.KEPT:
+            self.drawn = "the answer goes on\n" * 40
+        return await super().screen()
+
+
+@pytest.mark.parametrize(
+    "settings", [{"model": "opus"}, {"effort": "max"}], ids=["model", "effort"]
+)
+async def test_what_the_cli_said_is_read_before_the_answer_carries_it_away(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, settings: dict[str, str]
+) -> None:
+    monkeypatch.setattr(typist, "PROMPT_TIMEOUT", 1.0)
+    await working(harness, Talkative())
+
+    session = await change(harness, **settings)
+
+    assert {key: session[key] for key in settings} == settings
+
+
+async def test_what_the_cli_said_of_the_change_before_is_not_taken_for_this_one(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sentence stays on the screen for a while, and the next question is drawn with it."""
+    monkeypatch.setattr(typist, "PROMPT_TIMEOUT", 0.5)
+
+    class Reminding(BoxTerminal):
+        async def screen(self) -> TerminalState:
+            state = await super().screen()
+            if self.showing in {"switch", "change"}:
+                said = "Set effort level to low (this session only): quick\n"
+                return TerminalState(state.draft, state.idle_for, said + state.text)
+            return state
+
+    terminal = Reminding(asks_to_switch=True)
+    await working(harness, terminal)
+
+    assert (await change(harness, effort="max"))["effort"] == "max"
+    assert (terminal.applied_effort, terminal.showing) == ("max", "none")
+
+
 async def test_a_capped_level_is_the_one_the_session_shows(harness: Harness) -> None:
     terminal = BoxTerminal()
     terminal.capped = "high"
@@ -367,3 +418,12 @@ def test_a_sentence_is_read_with_letters_missing_and_none_added() -> None:
     footer = "←/→ to adjust · Enter to confirm · s for this session only · Esc to cancel\n"
     talk = "I will set effort level to low (this session only) for you\n"
     assert redraw.between(footer + talk, *typist.EFFORT_SHOWN) == []
+
+
+@pytest.mark.parametrize(
+    "told", ["Opus 5.6 (default) for this sessio…", "Opus 5.6 (default) f…", "Opus 5.6 (default)…"]
+)
+def test_a_sentence_too_long_for_the_window_is_read(told: str) -> None:
+    said = redraw.between(f"Set model to {told}\n", *typist.MODEL_SHOWN)
+    assert said == ["opus5.6(default)"]
+    assert redraw.between(f"Kept model as {told}\n", *typist.MODEL_SHOWN) == []

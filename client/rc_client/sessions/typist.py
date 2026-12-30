@@ -95,7 +95,7 @@ QUIET_SECONDS = 2.0
 PICKER_TIMEOUT = 2.0
 POLL_INTERVAL = 0.1
 # How many looks in a row have to find the same for a step to count as drawn.
-SETTLED_AFTER = 3
+SETTLED_AFTER = 4
 # How long the CLI has to draw its screen again with the command in the prompt box.
 REDRAW_TIMEOUT = 1.5
 # How long the row of a change has to come before the screen is asked as well: a turn
@@ -175,6 +175,7 @@ _ROW = re.compile(rf"(\d)\.[ \t]+({_NAMES})\b")
 # under the picker's title alone, since a list in the conversation looks much the same.
 _WORN_ROW = re.compile(rf"[ \t\u00a0]*{HIGHLIGHT}?[ \t\u00a0]*(\d)\.?[ \t]+(.*)")
 PICKER_TITLE = "Select model"
+PICKER_FOOT = "to use this session only"
 # Where the highlight is. Moving it redraws that one row without its number
 # (`> Opus (1M context)`), or in a narrow window without the dot alone (`> 5 Haiku`), so both are
 # optional and the name decides.
@@ -281,23 +282,29 @@ def read_picker(text: str) -> Picker:
 
     A TUI redraws, so the text holds every frame it has drawn: the last time a
     row was written is what is on screen now, and the last highlight marker is
-    where the selection is.
+    where the selection is. The conversation, which may hold a list of its own,
+    stands over the picker's title, and an answer being written may be drawn
+    after the picker: where the title was drawn, the rows are the first under it.
     """
-    rows = {int(number): name for number, name in _ROW.findall(text)}
-    rows = {**_worn_rows(text), **rows}
+    lines = text.splitlines()
+    titles = [at for at, line in enumerate(lines) if redraw.is_only(line, PICKER_TITLE)]
+    if titles:
+        under = lines[titles[-1] :]
+        text = "\n".join(under)
+        rows = _rows_under_the_title(under)
+    else:
+        rows = {int(number): name for number, name in _ROW.findall(text)}
     found = _CURRENT.findall(text)
     return Picker(rows=rows, current=found[-1] if found else None)
 
 
-def _worn_rows(text: str) -> dict[int, str]:
-    lines = text.splitlines()
-    titles = [at for at, line in enumerate(lines) if redraw.begins(line, PICKER_TITLE)]
+def _rows_under_the_title(lines: list[str]) -> dict[int, str]:
     rows: dict[int, str] = {}
-    for line in lines[titles[-1] :] if titles else ():
+    for line in lines:
         row = _WORN_ROW.match(line)
         name = redraw.likeliest(row.group(2), MODEL_ROWS.values()) if row is not None else None
         if row is not None and name is not None:
-            rows[int(row.group(1))] = name
+            rows.setdefault(int(row.group(1)), name)
     return rows
 
 
@@ -416,8 +423,7 @@ class Typist:
             await self._enter(MODEL_COMMAND)
             await self._walk_to(name)
             await self._apply()
-            await self._accept((SWITCH_PROMPT,))
-            await self._answered(pending, MODEL_SHOWN)
+            await self._answered(pending, MODEL_SHOWN, name, (SWITCH_PROMPT,))
         except RcError:
             await self._give_up(pending)
             raise
@@ -442,8 +448,7 @@ class Typist:
             self._opened = True
             await self.link.keys(LEFT * EFFORT_STEPS + RIGHT * EFFORT_ORDER.index(level))
             await self._apply()
-            await self._accept(EFFORT_PROMPTS)
-            answer = await self._answered(pending, EFFORT_SHOWN)
+            answer = await self._answered(pending, EFFORT_SHOWN, level, EFFORT_PROMPTS)
             if answer.shown:
                 taken = level_shown(answer.shown, level)
                 self.control.set_ahead(self.entry, taken)
@@ -673,7 +678,10 @@ class Typist:
         deadline = time.monotonic() + PICKER_TIMEOUT
         before: dict[int, str] = {}
         while time.monotonic() < deadline:
-            picker = read_picker((await self.link.screen()).text)
+            text = (await self.link.screen()).text
+            # A picker that cannot be read is closed all the same.
+            self._opened = self._opened or PICKER_FOOT in text
+            picker = read_picker(text)
             if picker.rows and (picker.current is not None or picker.rows == before):
                 return picker
             before = picker.rows
@@ -682,7 +690,8 @@ class Typist:
 
     async def _highlighted(self, on: str | None = None) -> Step:
         """What a step of the highlight drew: at once where it says the row, `on` if that is given,
-        and otherwise when nothing more is drawn."""
+        and otherwise when nothing more is drawn. An answer being written is drawn meanwhile as
+        well, and says nothing of the step."""
         deadline = time.monotonic() + PICKER_TIMEOUT
         before, same = "", 0
         step = read_step(before)
@@ -691,23 +700,11 @@ class Typist:
             step = read_step(text)
             if step.current is not None and on in (None, step.current):
                 break
-            same = same + 1 if text and text == before else 0
+            drawn = step.marked or bool(step.named)
+            same = same + 1 if drawn and text == before else 0
             before = text
             await asyncio.sleep(POLL_INTERVAL)
         return step
-
-    async def _accept(self, prompts: tuple[str, ...]) -> None:
-        """Press Enter on a confirmation the CLI may put up, if it does.
-
-        The prompt's yes row is the highlighted one, so Enter is the answer;
-        a CLI that asks nothing is simply not waited on past the timeout.
-        """
-        deadline = time.monotonic() + PROMPT_TIMEOUT
-        while time.monotonic() < deadline:
-            if _shows((await self.link.screen()).text, prompts):
-                await self.link.keys(ENTER)
-                return
-            await asyncio.sleep(POLL_INTERVAL)
 
     async def _wait_for_text(self, needles: tuple[str, ...], failure: str) -> None:
         deadline = time.monotonic() + PICKER_TIMEOUT
@@ -717,26 +714,45 @@ class Typist:
             await asyncio.sleep(POLL_INTERVAL)
         raise RcError("conflict", failure)
 
-    async def _answered(self, pending: TypedCommand, sentence: tuple[str, str]) -> Answer:
+    async def _answered(
+        self,
+        pending: TypedCommand,
+        sentence: tuple[str, str],
+        asked: str,
+        prompts: tuple[str, ...],
+    ) -> Answer:
         """Wait for the CLI to say that it took the change, and return its words.
 
-        The rows are being written now, so the transcript is read at once
-        rather than at the next pass; a session that had no transcript yet has
-        one from this command on, and it is looked for as well. With a turn
-        under way no row comes, and `sentence` on the screen is the answer (A79).
+        It may ask once more first: the prompt's yes row is the highlighted one, so Enter is the
+        answer. A CLI that asks nothing is not waited on past the timeout.
+
+        The rows are being written now, so the transcript is read at once rather than at the next
+        pass; a session that had no transcript yet has one from this command on, and it is looked
+        for as well. With a turn under way no row comes, and `sentence` on the screen is the
+        answer (A79). A long answer being written can carry it out of what the proxy keeps within
+        a second, so it is looked for from the first moment on. One that names something else than
+        was `asked` for may be left from the change before, and waits for the time of the prompt.
         """
         future = pending.done
-        deadline = time.monotonic() + CONFIRM_TIMEOUT
-        by_row = time.monotonic() + (0 if self._in_turn else ROW_TIMEOUT)
-        self.control.read_soon()
-        while future is not None and time.monotonic() < deadline:
+        prompted = time.monotonic() + PROMPT_TIMEOUT
+        deadline = prompted + CONFIRM_TIMEOUT
+        by_row = time.monotonic() if self._in_turn else prompted + ROW_TIMEOUT
+        shown: list[str] = []
+        while future is not None and (now := time.monotonic()) < deadline:
+            self.control.read_soon()
             try:
                 said = await asyncio.wait_for(asyncio.shield(future), timeout=POLL_INTERVAL)
             except TimeoutError:
-                if not self._takes_commands_in_turn or time.monotonic() < by_row:
+                text = (await self.link.screen()).text
+                if prompts and now < prompted and _shows(text, prompts):
+                    await self.link.keys(ENTER, clear=True)
+                    prompts, shown = (), []
                     continue
-                shown = redraw.between((await self.link.screen()).text, *sentence)
-                if shown:
+                shown = redraw.between(text, *sentence) or shown
+                fits = any(line.startswith(asked.lower()) for line in shown)
+                if not self._takes_commands_in_turn or now < by_row or not shown:
+                    continue
+                if fits or now >= prompted:
                     self.control.unclaim(self.entry, pending)
                     return Answer(shown=shown)
                 continue

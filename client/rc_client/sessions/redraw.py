@@ -16,6 +16,8 @@ from collections.abc import Iterable
 # How much of a sentence has to be there, and how many letters in a row may be gone.
 ENOUGH = 0.8
 GAP = 3
+# The end of a line that was too long for the window.
+CUT = "\u2026"
 # How much of one word of a few has to be there.
 HALF = 0.5
 
@@ -41,6 +43,11 @@ def begins(line: str, sentence: str) -> bool:
     return _read(_letters(line), _letters(sentence))[1]
 
 
+def is_only(line: str, sentence: str) -> bool:
+    """Whether the line is the sentence and no more, letters missing or not."""
+    return begins(line, sentence) and len(_letters(line)) <= len(_letters(sentence))
+
+
 def likeliest(line: str, words: Iterable[str]) -> str | None:
     """The one word the line begins with, letters missing or not, of which half is there."""
     read = sorted((_read(_letters(line), _letters(word))[0] / len(word), word) for word in words)
@@ -49,7 +56,9 @@ def likeliest(line: str, words: Iterable[str]) -> str | None:
 
 
 def between(text: str, head: str, tail: str) -> list[str]:
-    """What stands between the two halves of a sentence, for every line that begins with it."""
+    """What stands between the two halves of a sentence, for every line that begins with it.
+
+    A sentence too long for the window ends in the middle of the second half, or before it."""
     found = []
     for line in map(_letters, text.splitlines()):
         used, enough = _read(line, _letters(head))
@@ -57,6 +66,14 @@ def between(text: str, head: str, tail: str) -> list[str]:
             continue
         ends = (end for end in range(used + 1, len(line)) if begins(line[end:], tail))
         end = next(ends, None)
+        if end is None and line.endswith(CUT):
+            end = _cut_in(line, used + 1, _letters(tail))
         if end is not None:
             found.append(line[used:end])
     return found
+
+
+def _cut_in(line: str, start: int, tail: str) -> int:
+    """Where the tail begins in a line the window's edge cut short, or where it was cut."""
+    rest = range(start, len(line) - len(CUT))
+    return next((end for end in rest if tail.startswith(line[end : -len(CUT)])), rest.stop)

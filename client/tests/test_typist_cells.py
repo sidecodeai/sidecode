@@ -16,7 +16,7 @@ import pytest
 from rc_client.channel.screen import Screen
 from rc_client.sessions import typist
 from tests.test_typist import PICKER_ROWS, Harness
-from tests.test_typist_in_turn import BoxTerminal, change, harness, working
+from tests.test_typist_in_turn import BoxTerminal, change, harness, refusal, working
 
 __all__ = ["harness"]
 
@@ -154,6 +154,66 @@ async def test_every_model_is_reached_from_every_other(
     assert not terminal.escaped_turn
 
 
+class LateTerminal(CellTerminal):
+    """One that is busy with a long answer: it draws that first, and a step some looks later."""
+
+    LOOKS = 9
+
+    def __init__(self, ticked: int) -> None:
+        super().__init__(ticked, "narrow")
+        self.late: list[tuple[list[str], int]] = []
+
+    async def keys(self, data: str, clear: bool = False) -> Any:
+        opened = self.showing == "model"
+        if not opened or data[:1] != "\x1b" or data == typist.ESCAPE:
+            self._catch_up()
+            return await super().keys(data, clear)
+        if clear:
+            self.output.reset()
+        self.output.feed(b"\r\nthe answer goes on\r\n")
+        self.typed.append(data)
+        self.late.append(([data[at : at + 3] for at in range(0, len(data), 3)], self.LOOKS))
+        return await self.state()
+
+    async def screen(self) -> Any:
+        self.late = [(steps, looks - 1) for steps, looks in self.late]
+        if self.late and self.late[0][1] <= 0:
+            self._catch_up()
+        return await super().screen()
+
+    def _catch_up(self) -> None:
+        for steps, _ in self.late:
+            for step in steps:
+                self._press(step)
+                self._paint()
+        self.late = []
+
+
+@pytest.mark.parametrize("ticked", range(1, len(PICKER_ROWS) + 1))
+@pytest.mark.parametrize("model", MODELS)
+async def test_a_busy_terminal_is_waited_for(harness: Harness, model: str, ticked: int) -> None:
+    terminal = LateTerminal(ticked)
+    await working(harness, terminal)
+
+    assert (await change(harness, model=model))["model"] == model
+
+    assert terminal.applied_model == PICKER_ROWS[MODELS.index(model)]
+
+
+async def test_a_picker_that_cannot_be_read_is_closed(harness: Harness) -> None:
+    class Unreadable(CellTerminal):
+        def _drawn(self) -> str:
+            foot = "s to use this session only · enter to save"
+            return foot if self.showing == "model" else super()._drawn()
+
+    terminal = Unreadable(1, "narrow")
+    await working(harness, terminal)
+
+    assert await refusal(harness, model="opus") == ("conflict", "the model picker did not open")
+
+    assert (terminal.showing, terminal.escaped_turn) == ("none", False)
+
+
 async def test_the_terminal_of_these_tests_leaves_out_what_the_real_one_does(
     harness: Harness,
 ) -> None:
@@ -175,8 +235,9 @@ async def test_the_terminal_of_these_tests_leaves_out_what_the_real_one_does(
 # What the proxy read of a picker opened in a turn, over the answer that was being written.
 OVER_AN_ANSWER = f"""
   6 of the answer. The models, by use:
-  2. Haiku, to look things up
+  1. Haiku, to look things up
   4. Open questions go to Opus
+{MARK} Fable
 ▔▔▔▔ Set model to Haiku 5.5 for this session only ▔
 Select model
 Your pick is the default for new sessions. For other
@@ -188,6 +249,9 @@ m dels, use --model.
 {MARK} 4 Sonn t Sonnet 5.6
  5. Haiku ✔                Haiku 5.5
 Fastest f r quick answers · $0.10/$0.50 per Mtok
+Select model by the work it is for.
+  2. Haiku, to look things up
+  3. Open the file
 """
 
 

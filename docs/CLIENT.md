@@ -2272,7 +2272,9 @@ else's terminal:
   the picker opens without a mark, the device moves the highlight until one is drawn and walks from
   there; where the row it walked to was not drawn with one, it steps to the row beside it and back,
   which shows where it was. A letter that the text under the picker had in the same place is left
-  out as well, so under the picker's title half of a model's name is enough to know its row.
+  out as well, so under the picker's title half of a model's name is enough to know its row. The
+  title is a line of its own, and the rows are the first ones under it: the conversation may hold a
+  list of models too, over the picker or, while an answer is being written, drawn after it.
   On a conversation with cached history the CLI asks once more after `s` — "Switch model? Your
   next response will be slower and use more tokens … 1. Yes, switch to … 2. No, go back", yes
   highlighted — and the device presses Enter; a fresh session asks nothing. Claude Code 2.1.299
@@ -2290,10 +2292,13 @@ else's terminal:
   sets the nearest one it has, and the change succeeds with that level. A cap in the person's
   settings or their organization's is answered the other way Claude Code 2.1.303 words it,
   `Effort '<asked>' exceeds the cap for <model> …; set to '<level>' instead`, and read the same.
-  An answer naming a level the device does not offer is refused. The transcript is read the moment
-  the wait begins, and a session that had no transcript until this command started one has it
-  found then (see "Terminal sessions"), so the first change typed into a fresh session is confirmed
-  like any other. A picker that does not open, or an answer that does not come within eight
+  An answer naming a level the device does not offer is refused. During a turn no row comes and the
+  sentence on the screen is the answer (A79): it is looked for from the key press on, since a long
+  answer can carry it out of the screen text within a second, and it is read where the window's
+  edge cut it short ("Set model to Opus 5.6 (default) for this sessio…"). The transcript is read
+  the moment the wait begins, and a session that had no transcript until this command started one
+  has it found then (see "Terminal sessions"), so the first change typed into a fresh session is
+  confirmed like any other. A picker that does not open, or an answer that does not come within eight
   seconds, presses Escape and answers `conflict`; during a turn Escape would stop it, so there it is
   pressed only on a dialog that was seen open. The rows the device typed are claimed, so A32
   draws no terminal bubble for them; `/compact` is echoed as the app's own `user_message` (A27) and
