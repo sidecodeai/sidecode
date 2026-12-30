@@ -8,7 +8,8 @@ import { useCallback, useEffect, useRef, type KeyboardEvent } from 'react';
 export const SEND_DELAY_MS = 60;
 
 /**
- * Tells an Enter that belongs to the input method from one meant for Send.
+ * Tells a key that belongs to the input method from one meant for the field or Send,
+ * above all an Enter.
  *
  * Under a Chinese or Japanese IME the letters are composed first and Enter
  * confirms them; that Enter must not send. Browsers disagree on how that
@@ -78,7 +79,7 @@ export function useImeGuard(onFree?: () => void) {
 
   const isComposing = useCallback(() => composing.current, []);
 
-  const ownsEnter = useCallback(
+  const ownsKey = useCallback(
     (e: KeyboardEvent) =>
       composing.current ||
       e.nativeEvent.isComposing ||
@@ -99,6 +100,9 @@ export function useImeGuard(onFree?: () => void) {
     [cancelPending],
   );
 
+  /** An Enter has been pressed that has yet to send. */
+  const isSending = useCallback(() => pending.current !== null, []);
+
   // A send still waiting when the composer goes away belongs to nobody; words
   // still waiting belong to the draft, and land as the field goes — once the
   // rest of the composer has let go of the session, so a job that ends here
@@ -115,8 +119,9 @@ export function useImeGuard(onFree?: () => void) {
     onCompositionStart,
     onCompositionEnd,
     isComposing,
-    ownsEnter,
+    ownsKey,
     sendUnlessComposing,
+    isSending,
     whenComposed,
   };
 }

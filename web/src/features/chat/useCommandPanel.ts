@@ -17,7 +17,7 @@ export interface CommandPanel {
   onHighlight: (index: number) => void;
   listId: string;
   optionId: (index: number) => string;
-  /** The command a complete first word names, for the hint that takes the panel's place. */
+  /** The command a complete first word names, for the hint that takes the panel's place; none while that is shut. */
   named: Command | null;
   take: (command: Command) => void;
   /** True when the key was the panel's. */
@@ -30,11 +30,11 @@ interface Options {
   text: string;
   /** Writes a completion into the field. */
   onTake: (completion: string) => void;
-  /** An Enter that belongs to the input method takes no row. */
-  ownsEnter: (e: KeyboardEvent) => boolean;
+  /** The field holds what was sent before, which is not typed: list and hint are for it once it is changed. */
+  shut: boolean;
 }
 
-export function useCommandPanel({ commands, text, onTake, ownsEnter }: Options): CommandPanel {
+export function useCommandPanel({ commands, text, onTake, shut }: Options): CommandPanel {
   const [highlight, setHighlight] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [drawnFor, setDrawnFor] = useState(text);
@@ -49,7 +49,7 @@ export function useCommandPanel({ commands, text, onTake, ownsEnter }: Options):
   }
 
   const query = commandQuery(text);
-  const rows = query === null || dismissed ? [] : filterCommands(commands, query);
+  const rows = query === null || dismissed || shut ? [] : filterCommands(commands, query);
   const at = Math.min(highlight, rows.length - 1);
 
   const optionId = useCallback((index: number) => `${listId}-command-${index}`, [listId]);
@@ -67,7 +67,7 @@ export function useCommandPanel({ commands, text, onTake, ownsEnter }: Options):
     if (!row) return false;
     const takes =
       (e.key === 'Tab' && !e.shiftKey) ||
-      (e.key === 'Enter' && !e.shiftKey && !ownsEnter(e) && completionFor(row) !== text);
+      (e.key === 'Enter' && !e.shiftKey && completionFor(row) !== text);
     if (takes) take(row);
     else if (e.key === 'ArrowDown') setHighlight((at + 1) % rows.length);
     else if (e.key === 'ArrowUp') setHighlight((at + rows.length - 1) % rows.length);
@@ -83,7 +83,7 @@ export function useCommandPanel({ commands, text, onTake, ownsEnter }: Options):
     onHighlight: setHighlight,
     listId,
     optionId,
-    named: matchCommand(commands, text)?.command ?? null,
+    named: shut ? null : (matchCommand(commands, text)?.command ?? null),
     take,
     onKeyDown,
   };

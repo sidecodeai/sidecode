@@ -608,6 +608,14 @@ export const en = {
     now: 'Interrupt and send now',
     dictate: 'Dictate',
     attach: 'Add files',
+    /** The plus of a touch screen, which has the files and the earlier messages in a menu. */
+    add: 'Add',
+    /** What the person sent into the conversation, to write one of them into the field again. */
+    earlier: 'Earlier messages',
+    yourDraft: 'Your draft',
+    earlierLoading: 'Loading earlier messages…',
+    earlierNone: 'No earlier messages in this conversation.',
+    earlierFailed: 'Could not load earlier messages.',
     /** On a file that is still being read from the disk, and on the round button that waits for it. */
     reading: 'Reading…',
     readingFiles: 'Reading the files…',

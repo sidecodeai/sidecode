@@ -10,6 +10,7 @@ import type { SendMode } from '../../protocol/frames';
 import type { Command, QuestionAnswers, QuestionEvent } from '../../protocol/types';
 import { useAnswers } from '../../stores/answers';
 import { useDrafts, type Draft } from '../../stores/drafts';
+import { waitingDraft } from '../../stores/inputHistory';
 import type { RefusedSend } from '../../stores/returned';
 import { isRead, textTooLong, type AttachmentDraft } from './attachments';
 import { matchCommand } from './commands';
@@ -33,15 +34,17 @@ interface Options {
   onSend: Send;
   onAnswer: (requestId: string, answers: QuestionAnswers) => Promise<void>;
   onRunCommand: ((name: string, argument?: string) => Promise<void>) | undefined;
-  /** The line that says what went wrong, or nothing. */
-  onErrors: (messages: string[]) => void;
+  /** Send is not taken for a moment (`useSendGuard`). */
+  holdSend: () => void;
+  /** The line that says what went wrong, or nothing. `overDraft`: the draft itself waits behind a walk. */
+  onErrors: (messages: string[], overDraft: boolean) => void;
   /** A message, a command or an answer came back. The person may have left the page by then. */
   onRefused: (send: RefusedSend) => void;
 }
 
 export function useComposerSend({
   draftKey: key,
-  draft: { text, attachments, editing },
+  draft,
   disabled,
   running,
   commands,
@@ -52,10 +55,23 @@ export function useComposerSend({
   onSend,
   onAnswer,
   onRunCommand,
+  holdSend,
   onErrors,
   onRefused,
 }: Options) {
+  const { text, attachments, editing } = draft;
   const clearAnswer = useAnswers((s) => s.clear);
+  const isWalking = draft.walk !== null;
+  const say = useCallback((messages: string[]) => onErrors(messages, isWalking), [onErrors, isWalking]);
+
+  /**
+   * What was being written before an input of the past was shown is in the field again once that has
+   * left, and the press that sent it, or the one right behind, was not meant for this.
+   */
+  const draftWaits = waitingDraft(draft) !== null;
+  const onLeft = useCallback(() => {
+    if (draftWaits) holdSend();
+  }, [draftWaits, holdSend]);
 
   /**
    * A20: submit the draft as the free-text answer of the first question with
@@ -69,12 +85,13 @@ export function useComposerSend({
     // while one is, and this runs from the slot.
     forget();
     const requestId = question.request_id;
-    onErrors([]);
+    say([]);
     useDrafts.getState().clearText(key);
+    onLeft();
     onAnswer(requestId, answer)
       .then(() => clearAnswer(requestId))
       .catch((err: unknown) => onRefused({ text, attachments: [], reason: answerRefusal(err) }));
-  }, [question, answer, text, onAnswer, clearAnswer, forget, onErrors, onRefused, key]);
+  }, [question, answer, text, onAnswer, clearAnswer, forget, onLeft, say, onRefused, key]);
 
   /**
    * A12: the field is cleared and the message is put in the timeline in this
@@ -98,11 +115,12 @@ export function useComposerSend({
       const command = matchCommand(commands, value);
       if (command && onRunCommand) {
         if (running) {
-          onErrors([strings.commands.whileRunning]);
+          say([strings.commands.whileRunning]);
           return;
         }
-        onErrors([]);
+        say([]);
         useDrafts.getState().clearText(key);
+        onLeft();
         onRunCommand(command.command.name, command.argument).catch((err: unknown) => {
           // A40: a command the device has to type reaches a busy terminal
           // sometimes, and only the device can say so.
@@ -111,13 +129,14 @@ export function useComposerSend({
         });
         return;
       }
-      onErrors([]);
+      say([]);
       useDrafts.getState().clear(key);
+      onLeft();
       onSend(value, files, mode).catch((err: unknown) => {
         onRefused({ text: value, attachments: files, reason: sendRefusal(err) });
       });
     },
-    [editing, commands, running, onSend, onRunCommand, forget, putBack, onErrors, onRefused, key],
+    [editing, commands, running, onSend, onRunCommand, forget, putBack, onLeft, say, onRefused, key],
   );
 
   /** A draft that can go goes. Never without a file that is still being read. */
@@ -128,12 +147,12 @@ export function useComposerSend({
       if (!attachments.every(isRead)) return;
       if (textTooLong(value)) {
         forget();
-        onErrors([strings.composer.textTooLong]);
+        say([strings.composer.textTooLong]);
         return;
       }
       sendNow(mode, value, attachments);
     },
-    [text, attachments, disabled, forget, onErrors, sendNow],
+    [text, attachments, disabled, forget, say, sendNow],
   );
 
   return { send, sendAnswer };

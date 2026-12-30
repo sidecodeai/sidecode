@@ -80,11 +80,22 @@ export function Timeline({
     pagesAsked,
   });
 
+  // What there is to say over the rows, where there are any.
+  const over =
+    timeline.order.length === 0
+      ? null
+      : historyLoading
+        ? strings.chat.loadingHistory
+        : historyHasMore
+          ? null
+          : strings.chat.historyStart;
+
   const { ref, following, goingDown, settled, jumpToLatest, onScroll, readPlace } = useScrollFollow({
     // A pending send carries no `seq`, so count it into the revision as well.
     revision: `${timeline.lastSeq}.${timeline.optimistic.length}`,
     redraw: detail,
     firstKey: rows[0]?.key ?? null,
+    over,
     onReachTop,
     opening,
   });
@@ -121,12 +132,7 @@ export function Timeline({
     <div className="timeline-wrap">
       <div className="timeline scroll-thin" ref={ref} onScroll={onScroll}>
         <div className="timeline-inner">
-          {/* What there is over the rows, where there are any. */}
-          {order.length === 0 ? null : historyLoading ? (
-            <p className="timeline-note">{strings.chat.loadingHistory}</p>
-          ) : !historyHasMore ? (
-            <p className="timeline-note">{strings.chat.historyStart}</p>
-          ) : null}
+          {over === null ? null : <p className="timeline-note">{over}</p>}
 
           {unbegun && known ? <p className="timeline-empty">{strings.chat.emptyTimeline}</p> : null}
 

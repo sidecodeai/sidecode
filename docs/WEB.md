@@ -2182,6 +2182,30 @@ twice: accepted or uncertain, the edit ends and the aside comes back, which hold
 (`useSendGuard`); refused, the words stay, the edit goes on, and the error shows as for any send.
 `queue_ts` is kept on the outbox entry, so a Retry of an uncertain put-back sends it again.
 
+## Walking through what was sent
+
+The rules are `docs/DESIGN.md` § "The composer", **Up and Down walk through what was sent**, and the
+cases are `fixtures/interface/input-history.json`. `src/stores/inputHistory.ts` is the pure part:
+which messages of a transcript and its queue are inputs (`pastInputs`), whose key an arrow is
+(`goesToHistory`), and the steps (`olderInput`, `newerInput`, `stepTo`). The walk is a part of the
+draft (`walk` in `src/stores/drafts.ts`), so what was being written waits behind it in the store, and
+everything that takes the field for something else ends it there: a send, a command or an answer that
+left brings the waiting words back, and leaving the conversation, a refused send and the edit of a
+queued message put a changed input behind them (`walkEnded`). Why a draft came back stays with it
+while the walk passes over it, until those words are changed or sent.
+
+`useInputHistory.ts` is the walk as the field drives it. Up and Down are the history's only on the
+first and the last line as they are drawn, which a textarea does not tell: `caretLine.ts` measures it
+in a twin of the field that exists only for the measurement. Behind the oldest input at hand
+`olderInputs.ts` reads the conversation's older pages, ten at the most for one press, and the step is
+then taken by itself, unless the field or the walk is no longer as it was left, an input method, a
+dictation or an edit has the field, or an Enter is about to send it. Such an input holds Send for a
+moment, as nobody has read it yet, and so does a draft that is back after a send. While an unchanged
+input is shown neither the list of commands nor a command's hint opens over it. Where the pointer is
+coarse the plus is a menu (`PlusMenu.tsx`), and "Earlier messages" there opens the same inputs in a
+dialog (`EarlierMessages.tsx`). `tests/input-history.test.tsx`, `tests/earlier-messages.test.tsx`,
+`tests/caret-line.test.ts` and `tests/drafts.test.ts` hold it.
+
 ## Slash commands (A27)
 
 Typing `/` into the composer of a session whose agent carries capability `commands` opens the same

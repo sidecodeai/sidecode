@@ -1,0 +1,56 @@
+/*
+ * The earlier messages of a conversation in a dialog (`EarlierMessages.tsx`): a row each, whose words
+ * stand under the dialog's title and whose pad reaches out to its sides.
+ */
+.past-inputs {
+  margin: 0 -12px;
+  padding: 0;
+  list-style: none;
+}
+
+.past-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 12px;
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-body);
+  font-size: var(--fs-15);
+  line-height: 1.45;
+  text-align: left;
+}
+
+@media (hover: hover) {
+  .past-input:hover {
+    background: var(--hover);
+  }
+}
+
+.past-input:active {
+  background: var(--hover);
+}
+
+.past-input-name {
+  display: block;
+  color: var(--text-verb);
+  font-size: var(--fs-13);
+}
+
+/* Three lines at most; a line break in the words is a blank here. */
+.past-input-words {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.past-inputs-end {
+  padding: var(--sp-4) 0;
+  color: var(--text-verb);
+  font-size: var(--fs-13);
+  line-height: calc(20em / 13);
+  text-align: center;
+}

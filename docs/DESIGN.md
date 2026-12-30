@@ -1905,6 +1905,26 @@ leaves the conversation, sets the draft aside for a queued message, or sends wha
 goes without it. While a queued message is being edited, the draft that waits aside takes what comes
 back, by the same rule.
 
+**Up and Down walk through what was sent.** The inputs of the conversation, a terminal's as well, are
+one key away: Up shows the one before, pressed again the one before that, and Down comes forward to what
+the person was writing. It is the terminals' habit and goes by their rules. The caret comes first: in words of
+several lines Up moves it up and is the history's only on the first of them, Down only on the last. An input
+that was just shown stands with the caret behind it, and the next Up goes on from there however many lines
+it has. Nothing is lost on the way: words that were changed stay at their place in the walk, and the draft
+at its end, until something is sent. Then the walk is over, and a draft that was being written is back in the field,
+as after a queued message was edited; the press that sent does not send it too. Leaving the conversation ends it as
+well and keeps the draft, with a changed input behind it. The keys are the list of commands' while that is
+open, an input method's while it composes, and the caret's with another key held, with words selected, during a
+dictation and while a queued message is edited. A shown input that begins with a slash opens no list of commands until
+it is changed. What an agent or the device wrote is no input, nor is a message of files alone; words come back
+without their files; the same words twice in a row are one step. Where the oldest input at hand is not the oldest
+there is, the conversation's older pages are read and the walk goes on by itself.
+
+A phone has no such keys. There the plus opens "Earlier messages" (历史输入), the same inputs in a list
+with the newest first, and under a draft that waits a row to go back to it, "Your draft" (未发送的草稿). A press
+writes the input into the field and sends nothing. An input that comes into the field by itself, once an older page
+was read for the key that asked, holds Send for a moment, as nobody has read it yet. The cases are in `fixtures/interface/input-history.json`.
+
 **A message may be files alone.** Send takes a draft that has files and no words, and the message then
 shows its files and nothing else. An answer to a question takes no files and a command carries none,
 so these two need words, and in the native apps so does a queued message that is being edited.

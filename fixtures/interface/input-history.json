@@ -1,0 +1,238 @@
+{
+  "about": "The inputs of a conversation, walked with the Up and Down keys or picked from a list (docs/DESIGN.md, \"The composer\"). `lists` says which messages are inputs, `keys` whose a key press is, `walks` what the field holds after each step.",
+  "lists": [
+    {
+      "name": "oldest first, whoever of the person's own ways it came by",
+      "messages": [
+        { "id": "m1", "text": "from the phone", "source": "remote" },
+        { "id": "m2", "text": "from the terminal", "source": "terminal" },
+        { "id": "m3", "text": "was queued", "source": "queue" }
+      ],
+      "queue": [],
+      "inputs": ["m1", "m2", "m3"]
+    },
+    {
+      "name": "nothing an agent or the device wrote",
+      "messages": [
+        { "id": "m1", "text": "mine", "source": "remote" },
+        { "id": "m2", "text": "a teammate's report", "source": "agent" },
+        { "id": "m3", "text": "Continue from where you left off.", "source": "resume" }
+      ],
+      "queue": [],
+      "inputs": ["m1"]
+    },
+    {
+      "name": "no message of files alone",
+      "messages": [
+        { "id": "m1", "text": "", "source": "remote" },
+        { "id": "m2", "text": " \n", "source": "remote" },
+        { "id": "m3", "text": "look at these", "source": "remote" }
+      ],
+      "queue": [],
+      "inputs": ["m3"]
+    },
+    {
+      "name": "what waits in the line is the newest",
+      "messages": [{ "id": "m1", "text": "first", "source": "remote" }],
+      "queue": [{ "id": "q1", "text": "then this" }, { "id": "q2", "text": "and this" }],
+      "inputs": ["m1", "q1", "q2"]
+    },
+    {
+      "name": "a queued message the transcript has already is there once",
+      "messages": [{ "id": "m1", "text": "first", "source": "remote" }, { "id": "q1", "text": "then this", "source": "queue" }],
+      "queue": [{ "id": "q1", "text": "then this" }],
+      "inputs": ["m1", "q1"]
+    },
+    { "name": "a command counts", "messages": [{ "id": "m1", "text": "/compact", "source": "remote" }], "queue": [], "inputs": ["m1"] }
+  ],
+  "keys": [
+    { "name": "up on the only line", "key": "up", "first": true, "last": true, "end": true, "goes": "history" },
+    { "name": "up in the middle of the only line", "key": "up", "first": true, "last": true, "goes": "history" },
+    { "name": "up on the last of several lines", "key": "up", "last": true, "end": true, "goes": "caret" },
+    { "name": "up on the first of several lines", "key": "up", "first": true, "goes": "history" },
+    { "name": "up behind an input of several lines that was just shown", "key": "up", "shown": true, "last": true, "end": true, "goes": "history" },
+    { "name": "up in it once the caret was moved", "key": "up", "shown": true, "last": true, "goes": "caret" },
+    { "name": "down on the last line", "key": "down", "last": true, "end": true, "goes": "history" },
+    { "name": "down on the first of several lines", "key": "down", "shown": true, "first": true, "goes": "caret" },
+    { "name": "up with words selected", "key": "up", "first": true, "last": true, "selected": true, "goes": "caret" },
+    { "name": "up with Shift, Option, Control or Command", "key": "up", "first": true, "last": true, "end": true, "modified": true, "goes": "caret" }
+  ],
+  "walks": [
+    {
+      "name": "up goes back one at a time and stays at the oldest",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "",
+      "steps": [
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "older", "used": true, "field": "修复登录页\n然后跑一遍测试" },
+        { "do": "older", "used": true, "field": "fix the flaky test" },
+        { "do": "older", "used": true, "field": "fix the flaky test" }
+      ]
+    },
+    {
+      "name": "down comes forward again and ends at the empty field",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "",
+      "steps": [
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "older", "used": true, "field": "修复登录页\n然后跑一遍测试" },
+        { "do": "newer", "used": true, "field": "/compact" },
+        { "do": "newer", "used": true, "field": "" },
+        { "do": "newer", "field": "" }
+      ]
+    },
+    {
+      "name": "what was being written comes back behind the newest",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "half a thou",
+      "steps": [
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "older", "used": true, "field": "修复登录页\n然后跑一遍测试" },
+        { "do": "newer", "used": true, "field": "/compact" },
+        { "do": "newer", "used": true, "field": "half a thou" }
+      ]
+    },
+    {
+      "name": "the same words sent twice in a row are one step, both ways",
+      "inputs": [
+        { "id": "m1", "text": "run the tests" },
+        { "id": "m2", "text": "continue" },
+        { "id": "m3", "text": "continue" },
+        { "id": "m4", "text": "ship it" }
+      ],
+      "field": "",
+      "steps": [
+        { "do": "older", "used": true, "field": "ship it" },
+        { "do": "older", "used": true, "field": "continue" },
+        { "do": "older", "used": true, "field": "run the tests" },
+        { "do": "newer", "used": true, "field": "continue" },
+        { "do": "newer", "used": true, "field": "ship it" },
+        { "do": "newer", "used": true, "field": "" }
+      ]
+    },
+    {
+      "name": "a change stays at its place until something is sent",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "",
+      "steps": [
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "older", "used": true, "field": "修复登录页\n然后跑一遍测试" },
+        { "do": "write", "words": "修复登录页", "field": "修复登录页" },
+        { "do": "older", "used": true, "field": "fix the flaky test" },
+        { "do": "newer", "used": true, "field": "修复登录页" },
+        { "do": "newer", "used": true, "field": "/compact" },
+        { "do": "newer", "used": true, "field": "" },
+        { "do": "older", "used": true, "field": "/compact" }
+      ]
+    },
+    {
+      "name": "each place keeps its own change, and the draft its words",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "mine",
+      "steps": [
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "write", "words": "/compact keep the API", "field": "/compact keep the API" },
+        { "do": "older", "used": true, "field": "修复登录页\n然后跑一遍测试" },
+        { "do": "write", "words": "only the tests", "field": "only the tests" },
+        { "do": "newer", "used": true, "field": "/compact keep the API" },
+        { "do": "newer", "used": true, "field": "mine" },
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "older", "used": true, "field": "修复登录页\n然后跑一遍测试" }
+      ]
+    },
+    {
+      "name": "an emptied field starts again from the newest, and its place forgets the emptying",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "",
+      "steps": [
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "older", "used": true, "field": "修复登录页\n然后跑一遍测试" },
+        { "do": "write", "words": "", "field": "" },
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "older", "used": true, "field": "修复登录页\n然后跑一遍测试" }
+      ]
+    },
+    {
+      "name": "down in an emptied field goes to the draft",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "mine",
+      "steps": [
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "older", "used": true, "field": "修复登录页\n然后跑一遍测试" },
+        { "do": "write", "words": " ", "field": " " },
+        { "do": "newer", "used": true, "field": "mine" }
+      ]
+    },
+    {
+      "name": "sending what was shown empties the field",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "",
+      "steps": [{ "do": "older", "used": true, "field": "/compact" }, { "do": "send", "field": "" }, { "do": "older", "used": true, "field": "/compact" }]
+    },
+    {
+      "name": "sending brings back what was being written",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "half a thou",
+      "steps": [
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "write", "words": "/compact now", "field": "/compact now" },
+        { "do": "send", "field": "half a thou" },
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "newer", "used": true, "field": "half a thou" }
+      ]
+    },
+    {
+      "name": "leaving an unchanged input keeps the draft",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "half a thou",
+      "steps": [
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "older", "used": true, "field": "修复登录页\n然后跑一遍测试" },
+        { "do": "leave", "field": "half a thou" }
+      ]
+    },
+    {
+      "name": "leaving a changed one with no draft keeps the change",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "",
+      "steps": [
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "write", "words": "/compact now", "field": "/compact now" },
+        { "do": "leave", "field": "/compact now" }
+      ]
+    },
+    {
+      "name": "leaving a changed one over a draft keeps both",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "half a thou",
+      "steps": [
+        { "do": "older", "used": true, "field": "/compact" },
+        { "do": "write", "words": "/compact now", "field": "/compact now" },
+        { "do": "leave", "field": "half a thou\n\n/compact now" }
+      ]
+    },
+    {
+      "name": "a row of the list is a place like any other",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "half a thou",
+      "steps": [
+        { "do": "take", "id": "m1", "field": "fix the flaky test" },
+        { "do": "newer", "used": true, "field": "修复登录页\n然后跑一遍测试" },
+        { "do": "newer", "used": true, "field": "/compact" },
+        { "do": "newer", "used": true, "field": "half a thou" }
+      ]
+    },
+    {
+      "name": "up in a conversation without inputs is the caret's",
+      "inputs": [],
+      "field": "words",
+      "steps": [{ "do": "older", "field": "words" }, { "do": "newer", "field": "words" }]
+    },
+    {
+      "name": "down while nothing is shown is the caret's",
+      "inputs": [{ "id": "m1", "text": "fix the flaky test" }, { "id": "m2", "text": "修复登录页\n然后跑一遍测试" }, { "id": "m3", "text": "/compact" }],
+      "field": "words",
+      "steps": [{ "do": "newer", "field": "words" }]
+    }
+  ]
+}

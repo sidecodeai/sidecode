@@ -235,7 +235,12 @@ interface ChatState {
   open: (deviceId: string, sessionId: string, options?: { fresh?: boolean }) => void;
   close: (deviceId: string, sessionId: string) => void;
   ingestEvent: (sessionId: string, event: SessionEvent, deviceId?: string) => void;
-  loadOlder: (key: string) => Promise<void>;
+  /**
+   * Read the page before the oldest event held, the newest one if none is. Resolves to whether that
+   * was read: nothing is asked while another page is on its way, and a failure is told to nobody else
+   * unless it is the newest page's (`ChatSession.error`).
+   */
+  loadOlder: (key: string) => Promise<boolean>;
   /**
    * Fill what the transcript is missing: ask the device for everything after the
    * last contiguous event (`session.history` with `after_seq`, A9) and merge it
@@ -408,7 +413,7 @@ export const useChat = create<ChatState>((set, get) => ({
 
   loadOlder: async (key) => {
     const chat = get().sessions[key];
-    if (!chat || chat.historyLoading || !chat.historyHasMore) return;
+    if (!chat || chat.historyLoading || !chat.historyHasMore) return false;
     const sent = epoch;
     // The rows this page is for: if they are started again before it answers,
     // it has nothing to join and is dropped.
@@ -430,7 +435,7 @@ export const useChat = create<ChatState>((set, get) => ({
         ...historyPage(chat.sessionId),
         ...(oldest === null ? {} : { before_seq: oldest }),
       });
-      if (sent !== epoch) return;
+      if (sent !== epoch) return false;
       patch(set, key, (c) => {
         if (c.generation !== generation) return c;
         const folded = foldPage(c, result.events, isNewestPage && c.timeline.lastSeq === requestedSeq);
@@ -452,8 +457,9 @@ export const useChat = create<ChatState>((set, get) => ({
       useOutbox.getState().forgetArrived(result.events);
       // A hole noticed while the failure held the repair back is asked for now.
       repairIfOpen(get, key);
+      return true;
     } catch (err) {
-      if (sent !== epoch) return;
+      if (sent !== epoch) return false;
       const told = first && !unconnected();
       patch(set, key, (c) =>
         c.generation !== generation
@@ -464,6 +470,7 @@ export const useChat = create<ChatState>((set, get) => ({
               error: told ? errorText(err, strings.errors.historyFailed) : c.error,
             },
       );
+      return false;
     }
   },
 

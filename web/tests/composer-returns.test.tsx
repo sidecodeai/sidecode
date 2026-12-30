@@ -11,6 +11,7 @@ import { RequestError } from '../src/lib/ws';
 import type { Session } from '../src/protocol/types';
 import { useDictationJobs, type TranscriptSink } from '../src/stores/dictationJobs';
 import { draftOf, useDrafts } from '../src/stores/drafts';
+import { stepTo } from '../src/stores/inputHistory';
 import { sessionKey } from '../src/stores/sessions';
 import { strings } from '../src/strings';
 import type * as ReactModule from 'react';
@@ -338,6 +339,17 @@ describe('a message that comes back while words are dictated', () => {
     unmount();
     await nextTask();
     expect(draft().text).toBe(`${SENT}\n\nPlease`);
+  });
+
+  it('finds the draft of a person who leaves while they say more to an earlier message', async () => {
+    useDrafts.getState().setText(KEY, NEWER);
+    useDrafts.getState().setWalked(KEY, stepTo(draft(), { id: 'm1', text: SENT }));
+    const { unmount } = open();
+    await press(strings.compose.dictate);
+    say('and the slow one');
+    expect(field()).toHaveValue(`${SENT} and the slow one`);
+    unmount();
+    expect(draft()).toMatchObject({ text: NEWER, walk: null });
   });
 
   describe('that come all at once, and were not waited for', () => {

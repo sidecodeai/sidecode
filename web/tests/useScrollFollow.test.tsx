@@ -57,6 +57,8 @@ interface Props {
   firstKey: string | null;
   /** The detail level: the same blocks drawn differently. */
   redraw?: string;
+  /** The line over the rows. */
+  over?: string | null;
   onReachTop?: () => void;
 }
 
@@ -65,6 +67,7 @@ function Harness(props: Props) {
     revision: props.revision,
     redraw: props.redraw ?? 'detailed',
     firstKey: props.firstKey,
+    over: props.over ?? null,
     onReachTop: props.onReachTop ?? (() => {}),
   });
   return (
@@ -169,6 +172,37 @@ describe('useScrollFollow', () => {
     h.update({ revision: 5, firstKey: 'a' }, 1600);
 
     expect(h.el.scrollTop).toBe(700);
+  });
+
+  // Up in the composer has older pages read wherever the reader is.
+  describe('when the line over the rows comes and goes', () => {
+    const LINE = 40;
+
+    it('holds the anchor, and holds it again as the page comes in its place', () => {
+      const h = setup({ revision: 5, firstKey: 'c' });
+      h.scrollTo(300);
+
+      h.update({ revision: 5, firstKey: 'c', over: 'loading' }, 1000 + LINE);
+      expect(h.el.scrollTop).toBe(300 + LINE);
+
+      h.update({ revision: 5, firstKey: 'a' }, 1600);
+      expect(h.el.scrollTop).toBe(900);
+    });
+
+    it('holds it when the page could not be read', () => {
+      const h = setup({ revision: 5, firstKey: 'c' });
+      h.scrollTo(300);
+      h.update({ revision: 5, firstKey: 'c', over: 'loading' }, 1000 + LINE);
+      h.update({ revision: 5, firstKey: 'c' }, 1000);
+      expect(h.el.scrollTop).toBe(300);
+    });
+
+    it('is shown to a reader at the very top', () => {
+      const h = setup({ revision: 5, firstKey: 'c' });
+      h.scrollTo(0);
+      h.update({ revision: 5, firstKey: 'c', over: 'loading' }, 1000 + LINE);
+      expect(h.el.scrollTop).toBe(0);
+    });
   });
 
   it('follows the tail while attached, and again on return', () => {

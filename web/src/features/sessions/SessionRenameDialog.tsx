@@ -95,7 +95,7 @@ export function SessionRenameDialog({ session, onClose }: Props) {
       e.stopPropagation();
       return;
     }
-    if (e.key !== 'Enter' || ime.ownsEnter(e)) return;
+    if (e.key !== 'Enter' || ime.ownsKey(e)) return;
     e.preventDefault();
     if (canSave) ime.sendUnlessComposing(() => void save());
   };

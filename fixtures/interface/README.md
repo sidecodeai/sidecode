@@ -89,6 +89,40 @@ for letter: a test that has only the text of its own can fill in the parts and c
 | `lead?` | `{ "tone": String, "text": Words }` | What comes first, in the colour of `tone`: `waiting` or `failed`. Missing: nothing does. |
 | `text` | Words | The line itself. Empty in both languages where the lead says everything. |
 
+## `input-history.json`
+
+`web/src/stores/inputHistory.ts`: the inputs of a conversation, walked with Up and Down or picked from a list.
+
+`lists`: which messages are inputs.
+
+| Field | Type | |
+| --- | --- | --- |
+| `messages` | list of `{ "id", "text", "source" }` | The `user_message` blocks of the conversation itself, oldest first. |
+| `queue` | list of `{ "id", "text" }` | What waits in its line, in its order. |
+| `inputs` | list of String | The ids of the inputs, oldest first. |
+
+`keys`: whether a press of Up or Down is the history's or the caret's.
+
+| Field | Type | |
+| --- | --- | --- |
+| `key` | String | `up` or `down`. |
+| `shown?` | Bool | The field holds an input exactly as the walk put it there. |
+| `first?`, `last?` | Bool | The caret is on the first, on the last line as it is drawn, wrapped lines counted. |
+| `end?` | Bool | It is behind the last letter. |
+| `selected?` | Bool | Words are selected. |
+| `modified?` | Bool | Shift, Option, Control or Command is held. |
+| `goes` | String | `history` or `caret`. |
+
+`walks`: what the field holds after each step. The history has a key by the rule above in every one of them.
+
+| Field | Type | |
+| --- | --- | --- |
+| `inputs` | list of `{ "id", "text" }` | Oldest first; there are no older ones to load. |
+| `field` | String | What it holds before the first step. |
+| `steps[].do` | String | `older` (Up), `newer` (Down), `write` (the person changes the field to `words`), `take` (the input `id` is picked from the list), `send`, or `leave` (the conversation is left). |
+| `steps[].used?` | Bool | The key was the history's. Missing: it goes on to the caret. |
+| `steps[].field` | String | What the field holds then. |
+
 ## `words.json`
 
 `web/src/strings.ts` and `web/src/strings.zh-Hans.ts`: every key of the groups `list`, `quota`, `steps`,

@@ -212,6 +212,9 @@ The checks every change has to pass, and a smoke flow for a release, are in
   turn markers and usage.
 - **Turn control** — stop, queue while a turn runs, steer a Codex turn mid-flight, or interrupt and
   send. Queued messages are visible, editable and removable.
+- **Input history** — Up and Down in the message field walk through what you sent in the
+  conversation, from a terminal too, and come back to your draft; on a touch screen the plus lists
+  the same.
 - **Terminal sessions** — a `claude`, `codex`, `grok` or `pi` you started in a terminal is
   discovered and shown in the same timeline, and attached where the agent allows it: you send into
   the live CLI, its permission prompts arrive as approval cards, and whichever side answers first

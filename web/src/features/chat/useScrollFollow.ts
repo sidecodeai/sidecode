@@ -35,6 +35,8 @@ interface Options {
   redraw: string | number;
   /** Key of the first drawn row, so a prepended history page can be told from a tail append. */
   firstKey: string | null;
+  /** What the line over the rows says, or nothing: it comes and goes while an older page is read. */
+  over?: string | null;
   onReachTop: () => void;
   /** Where the transcript opens; the tail when nothing says otherwise. */
   opening?: Opening;
@@ -88,6 +90,7 @@ export function useScrollFollow({
   revision,
   redraw,
   firstKey,
+  over = null,
   onReachTop,
   opening = TAIL,
 }: Options) {
@@ -98,6 +101,7 @@ export function useScrollFollow({
   const previousHeight = useRef(0);
   const previousTop = useRef(0);
   const previousFirstKey = useRef(firstKey);
+  const previousOver = useRef(over);
   const previousRedraw = useRef(redraw);
   // Written only from event handlers and effects, never during render.
   const followingRef = useRef(true);
@@ -209,19 +213,22 @@ export function useScrollFollow({
     settleTimer.current = window.setTimeout(settle, SETTLE_MS);
   }, [place, scrollToBottom, settle]);
 
-  // Only a prepended history page moves the anchor. Content appended below the
-  // viewport must not drag the reader down, and neither must a redraw: the rows
-  // around the reader changed because the reader asked for it.
+  // Only a prepended history page moves the anchor, and the line over the rows, which
+  // is there while one is read: somebody who walks through what they sent has it read
+  // from anywhere in the transcript. Whoever is at the very top came to see that line.
+  // Content appended below the viewport must not drag the reader down, and neither
+  // must a redraw: the rows around the reader changed because the reader asked for it.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const redrawn = redraw !== previousRedraw.current;
     const prepended = firstKey !== null && firstKey !== previousFirstKey.current;
-    if (prepended && !redrawn && !followingRef.current) {
+    const relined = over !== previousOver.current && previousTop.current > 0;
+    if ((prepended || relined) && !redrawn && !followingRef.current) {
       const delta = rowsHeight(el) - previousHeight.current;
       // From where the reader was: a browser that anchors the scroll itself has
       // held the rows on screen by now, unless the reader was at the very top.
-      if (delta > 0) {
+      if (prepended ? delta > 0 : delta !== 0) {
         el.scrollTop = previousTop.current + delta;
         // Which stops a browser that was taking the reader down.
         if (landing.current !== null) goDown();
@@ -229,9 +236,10 @@ export function useScrollFollow({
     }
     previousRedraw.current = redraw;
     previousFirstKey.current = firstKey;
+    previousOver.current = over;
     previousHeight.current = rowsHeight(el);
     previousTop.current = el.scrollTop;
-  }, [firstKey, revision, redraw, landing, goDown]);
+  }, [firstKey, over, revision, redraw, landing, goDown]);
 
   // The opening, placed once it is decided and again with every change
   // to the rows while it is held. The caller keeps `opening` the same object

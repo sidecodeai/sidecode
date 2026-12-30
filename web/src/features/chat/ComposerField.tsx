@@ -1,6 +1,7 @@
 import type { KeyboardEvent, Ref } from 'react';
 import type { CommandPanel } from './useCommandPanel';
 import type { useImeGuard } from './useImeGuard';
+import type { InputHistory } from './useInputHistory';
 
 interface Props {
   ref: Ref<HTMLTextAreaElement>;
@@ -14,6 +15,8 @@ interface Props {
   ime: ReturnType<typeof useImeGuard>;
   /** The command panel over the field, which its keys drive while it is open. */
   panel?: Pick<CommandPanel, 'rows' | 'highlight' | 'listId' | 'optionId' | 'onKeyDown'>;
+  /** Up and Down walk through what was sent; true when the key was used for that. */
+  onHistoryKey?: InputHistory['onKeyDown'];
   /** A pointer went down on the field, unless it is disabled: the person reaches for the words. */
   onReach: () => void;
   onEdit: (text: string) => void;
@@ -33,6 +36,7 @@ export function ComposerField({
   readOnly,
   ime,
   panel,
+  onHistoryKey,
   onReach,
   onEdit,
   onFiles,
@@ -41,8 +45,8 @@ export function ComposerField({
   const open = panel !== undefined && panel.rows.length > 0;
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (panel?.onKeyDown(e)) return;
-    if (e.key !== 'Enter' || e.shiftKey || ime.ownsEnter(e)) return;
+    if (ime.ownsKey(e) || panel?.onKeyDown(e) || onHistoryKey?.(e)) return;
+    if (e.key !== 'Enter' || e.shiftKey) return;
     e.preventDefault();
     // A key still held was pressed for something else, the page that has just opened maybe.
     if (!e.repeat) ime.sendUnlessComposing(onSubmit);

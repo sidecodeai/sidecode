@@ -20,12 +20,12 @@ import type {
 import { draftOf as answerDraftOf, useAnswers } from '../../stores/answers';
 import { takesAnyFile, useDevices } from '../../stores/devices';
 import { draftOf, useDrafts } from '../../stores/drafts';
+import { showsPastInput } from '../../stores/inputHistory';
 import { letIn } from '../../stores/returning';
 import { sessionKey } from '../../stores/sessions';
 import { VoiceMeter } from '../voice/VoiceMeter';
 import { composeAnswer } from './answering';
 import { attachHint } from './attach';
-import { AttachButton } from './AttachButton';
 import { isRead } from './attachments';
 import { CommandHint, CommandMenu } from './CommandMenu';
 import { commandQuery } from './commands';
@@ -33,6 +33,7 @@ import { ComposerActions } from './ComposerActions';
 import { ComposerField } from './ComposerField';
 import { ComposerFiles } from './ComposerFiles';
 import { ComposerNotices } from './ComposerNotices';
+import { ComposerPlus } from './ComposerPlus';
 import {
   canStop,
   canTakeOver,
@@ -54,6 +55,7 @@ import { useComposerErrors } from './useComposerErrors';
 import { useComposerSend } from './useComposerSend';
 import { useComposerVoice } from './useComposerVoice';
 import { useImeGuard } from './useImeGuard';
+import { useInputHistory } from './useInputHistory';
 import { useSendGuard } from './usePressGuard';
 import { useQueuedEdit, type Send } from './useQueuedEdit';
 import { useReturns } from './useReturns';
@@ -175,6 +177,8 @@ export function Composer({
   // question is waiting for it, nor while it holds a queued message (A43).
   const commandable = !answering && !disabled && editing === null;
   const offered = commandable ? commands : NO_COMMANDS;
+  // A command that was sent before opens no list while it is only looked at.
+  const showsPast = showsPastInput(draft);
   const panel = useCommandPanel({
     commands: offered,
     text,
@@ -182,7 +186,7 @@ export function Composer({
       useDrafts.getState().setText(key, completion);
       field.current?.focus();
     },
-    ownsEnter: ime.ownsEnter,
+    shut: showsPast,
   });
 
   const voice = useComposerVoice({
@@ -233,6 +237,7 @@ export function Composer({
     onSend,
     onAnswer,
     onRunCommand,
+    holdSend,
     onErrors: wrong.say,
     onRefused: wrong.takeBack,
   });
@@ -290,7 +295,7 @@ export function Composer({
     dropPolish();
     // A27: the list is asked for again on the keystroke that opens the panel, so
     // it is current the moment it is on screen.
-    if (commandable && commandQuery(next) !== null && commandQuery(text) === null) {
+    if (commandable && commandQuery(next) !== null && (showsPast || commandQuery(text) === null)) {
       onCommandsNeeded?.();
     }
     useDrafts.getState().setText(key, next);
@@ -305,6 +310,17 @@ export function Composer({
     text,
     placeholder,
     followTailRef: followTail,
+  });
+  const history = useInputHistory({
+    draftKey: key,
+    fieldRef: field,
+    walk: draft.walk,
+    free: !disabled && editing === null && !voice.writing,
+    isComposing: ime.isComposing,
+    isSending: ime.isSending,
+    // A29: other words in the field, as after an edit.
+    onStep: dropPolish,
+    holdSend,
   });
   useReturns({
     draftKey: key,
@@ -351,9 +367,15 @@ export function Composer({
             </>
           }
           leading={
-            files ? (
-              <AttachButton disabled={disabled || voice.busy || returning} onFiles={attach} />
-            ) : null
+            <ComposerPlus
+              sessionKey={key}
+              fieldRef={field}
+              disabled={disabled || voice.busy || returning}
+              onFiles={files ? attach : null}
+              history={history}
+              taken={disabled || editing !== null}
+              writing={voice.writing}
+            />
           }
           field={
             <ComposerField
@@ -365,6 +387,7 @@ export function Composer({
               readOnly={returning}
               ime={ime}
               panel={panel}
+              onHistoryKey={history.onKeyDown}
               onReach={voice.reachForField}
               onEdit={onEdit}
               onFiles={files && !returning ? attach : null}

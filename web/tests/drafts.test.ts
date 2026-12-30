@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_CARRIED, type AttachmentDraft } from '../src/features/chat/attachments';
 import { saysNoConnection, saysOffline } from '../src/lib/errors';
 import { draftOf, EMPTY_DRAFT, useDrafts } from '../src/stores/drafts';
+import { stepTo } from '../src/stores/inputHistory';
 import { strings, stringTables } from '../src/strings';
 
 const KEY = 'dev-1/ses-1';
@@ -35,6 +36,7 @@ describe('a refused send', () => {
       returnedCommand: null,
       returnedFiles: [file('trace.log')],
       editing: null,
+      walk: null,
       refused: ['The device is offline.'],
     });
   });
@@ -98,6 +100,7 @@ describe('a send taken back', () => {
       returnedCommand: null,
       returnedFiles: [file('trace.log')],
       editing: null,
+      walk: null,
       refused: [REASON],
     });
   });
@@ -381,6 +384,7 @@ describe('the reason a send came back', () => {
       returnedCommand: null,
       returnedFiles: [file('trace.log')],
       editing: null,
+      walk: null,
       refused: [],
     });
   });
@@ -450,5 +454,118 @@ describe('what else failed in a conversation', () => {
     drafts().setFailure(ELSEWHERE, { reason: strings.errors.deviceOffline });
     drafts().forgetRefusals((reason, key) => saysOffline(reason) && key === KEY);
     expect(drafts().failures).toEqual({ [ELSEWHERE]: { reason: strings.errors.deviceOffline } });
+  });
+});
+
+// Which words the walk shows is in `fixtures/interface/input-history.json`; this is what becomes of it
+// once something other than the walk takes the field.
+describe('a walk through what was sent', () => {
+  const PAST = { id: 'm1', text: 'run the tests' };
+  const walkFrom = (words: string): void => {
+    drafts().setText(KEY, words);
+    drafts().setWalked(KEY, stepTo(draft(), PAST));
+  };
+
+  it('is a part of its draft, which is there also when nothing was being written', () => {
+    walkFrom('');
+    expect(draft()).toMatchObject({ text: PAST.text, walk: { at: 'm1', shown: PAST.text, draft: '' } });
+
+    drafts().setText(KEY, '');
+    expect(draft().walk).not.toBeNull();
+    expect(draftOf('dev-1/ses-2')(drafts()).walk).toBeNull();
+  });
+
+  it('is over once the conversation is left, and the draft is what it is without one', () => {
+    walkFrom('half a thought');
+    drafts().endWalk(KEY);
+    expect(draft()).toEqual({ ...EMPTY_DRAFT, text: 'half a thought' });
+
+    const { drafts: before } = drafts();
+    drafts().endWalk(KEY);
+    expect(drafts().drafts).toBe(before);
+
+    walkFrom('');
+    drafts().endWalk(KEY);
+    expect(drafts().drafts).toEqual({});
+  });
+
+  it('is gone when the account signs out', () => {
+    walkFrom('half a thought');
+    drafts().reset();
+    expect(draft()).toEqual(EMPTY_DRAFT);
+  });
+
+  it('leaves what was being written in the field once a message has left, without its files', () => {
+    walkFrom('half a thought');
+    drafts().addAttachments(KEY, [file('trace.log')]);
+    drafts().clear(KEY);
+    expect(draft()).toEqual({ ...EMPTY_DRAFT, text: 'half a thought' });
+  });
+
+  it('leaves the files as well where an answer or a command has left', () => {
+    walkFrom('half a thought');
+    drafts().addAttachments(KEY, [file('trace.log')]);
+    drafts().clearText(KEY);
+    expect(draft()).toMatchObject({ text: 'half a thought', walk: null, attachments: [file('trace.log')] });
+  });
+
+  it('leaves nothing behind where nothing was being written', () => {
+    walkFrom('');
+    drafts().clear(KEY);
+    expect(drafts().drafts).toEqual({});
+  });
+
+  it.each<[string, () => void]>([
+    ['a message', () => drafts().clear(KEY)],
+    ['a command', () => drafts().clearText(KEY)],
+  ])('keeps why the draft came back until its words are changed, also once %s has left', (_, leaves) => {
+    refuse('fix the flaky test');
+    drafts().setWalked(KEY, stepTo(draft(), PAST));
+    drafts().setText(KEY, 'run the slow tests');
+    expect(draft().refused).toEqual(['The device is offline.']);
+
+    leaves();
+    expect(draft()).toMatchObject({ text: 'fix the flaky test', refused: ['The device is offline.'] });
+    drafts().setText(KEY, 'fix the test');
+    expect(draft().refused).toEqual([]);
+  });
+
+  it('is left with what there was to say of anything else', () => {
+    refuse('');
+    drafts().setWalked(KEY, stepTo(draft(), PAST));
+    drafts().clear(KEY);
+    expect(drafts().drafts).toEqual({});
+  });
+
+  it('is over before a queued message is edited, which sets the draft itself aside', () => {
+    walkFrom('half a thought');
+    drafts().beginEdit(KEY, { ts: 7, text: 'a queued message' });
+    expect(draft()).toMatchObject({
+      text: 'a queued message',
+      walk: null,
+      editing: { aside: { text: 'half a thought' } },
+    });
+
+    drafts().endEdit(KEY);
+    expect(draft()).toMatchObject({ text: 'half a thought', walk: null });
+  });
+
+  it('is over before words come back, which go in front of the draft', () => {
+    walkFrom('half a thought');
+    refuse('fix the flaky test');
+    expect(draft()).toMatchObject({ text: 'fix the flaky test\n\nhalf a thought', walk: null });
+  });
+
+  it('goes on when a refused send has nothing to give back', () => {
+    walkFrom('half a thought');
+    refuse('');
+    expect(draft()).toMatchObject({ text: PAST.text, walk: { draft: 'half a thought' } });
+  });
+
+  it('keeps a changed input behind the draft when something ends it', () => {
+    walkFrom('half a thought');
+    drafts().setText(KEY, 'run the slow tests');
+    refuse('fix the flaky test');
+    expect(draft().text).toBe('fix the flaky test\n\nhalf a thought\n\nrun the slow tests');
   });
 });

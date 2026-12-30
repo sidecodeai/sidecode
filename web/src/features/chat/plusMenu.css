@@ -1,0 +1,62 @@
+/*
+ * The plus where it opens a menu (`PlusMenu.tsx`): as large as the one that goes straight to the files
+ * (`composerBox.css`), so nothing moves when one takes the other's place.
+ */
+.composer-plus.pill {
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+}
+
+.composer-plus.pill > svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.7;
+}
+
+.composer-plus.pill:hover:not(:disabled) {
+  background: transparent;
+}
+
+.composer-plus.pill[aria-expanded='true'],
+.composer-plus.pill[aria-expanded='true']:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.composer-plus.pill:disabled {
+  background: transparent;
+  color: var(--chevron);
+  opacity: 1;
+}
+
+/* What the menu is placed by is as tall as the row (`composerWord.css`). */
+.composer > .composer-box-lead:has(> .composer-anchor) {
+  align-self: stretch;
+}
+
+/* An icon and a word a row, each as tall as a finger needs. */
+.plus-menu .menu-item {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--sp-3);
+  min-height: 44px;
+}
+
+.plus-menu .menu-item > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.7;
+  color: var(--icon);
+}
+
+/* A word of the row reaches under the plus and takes none of it. */
+@media (max-width: 640px) {
+  .composer > .composer-box-lead > .composer-anchor {
+    z-index: 1;
+  }
+}

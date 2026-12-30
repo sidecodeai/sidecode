@@ -7,7 +7,8 @@ import { useIsOver } from './useIsOver';
  * What went wrong, as the lines over the composer's field say it: the last
  * message, command, answer or file. They are about one attempt, so whatever is
  * said next replaces all of them, and a send or a dismissal leaves none. One that
- * is over goes by itself (`useIsOver`).
+ * is over goes by itself (`useIsOver`). What is sent out of a walk takes nothing of
+ * the draft along that waits behind it, why that came back included.
  *
  * Why a send came back, or a file could not be read, waits in the store with the
  * draft, as the person may have left the page by then, until they change what came
@@ -20,9 +21,9 @@ export function useComposerErrors(draftKey: string, refused: readonly string[], 
   if (errors.some(isOver)) setErrors(errors.filter((sentence) => !isOver(sentence)));
 
   const say = useCallback(
-    (messages: string[]) => {
+    (messages: string[], overDraft = false) => {
       setErrors(messages);
-      useDrafts.getState().forgetRefusal(draftKey);
+      if (!overDraft) useDrafts.getState().forgetRefusal(draftKey);
     },
     [draftKey],
   );

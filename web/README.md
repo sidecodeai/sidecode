@@ -118,6 +118,12 @@ table beside it is `src/strings.zh-Hans.ts`.
   which. "Interrupt and send now" is a separate, explicit action. The one exception is a queued
   message taken back from the Up next list to be edited, which goes back with `mode:"queue"` and
   its `queue_ts` (amendment A43).
+- **Earlier messages** — Up on the first line of the field and Down on the last walk through what
+  was sent in the conversation (`src/stores/inputHistory.ts`). The walk is a part of the draft, so
+  what was being written waits behind it and is back once a message has left or the conversation
+  was, with why it came back if it had. Older pages are read as the walk needs them, ten at the most
+  for one press, and what they bring into the field holds Send for a moment. A touch screen has the
+  same as a list behind the plus.
 - **Uncertain delivery** — a `session.send` whose outcome is unknown is never resent
   automatically. The composer shows "Delivery unconfirmed" with a Retry that reuses the same
   request id.
@@ -152,7 +158,8 @@ lands after Done. The mic is hidden when the gateway reports `stt.enabled: false
 
 The timeline auto-follows the bottom until the reader scrolls away. From then on it counts new
 blocks (not streaming deltas) behind a "Back to latest" button, and only a prepended history
-page moves the scroll anchor, so content appended below never drags the viewport down.
+page, with the line that says it is being read, moves the scroll anchor, so content appended below
+never drags the viewport down.
 
 ## PWA
 

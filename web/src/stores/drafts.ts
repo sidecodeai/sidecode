@@ -25,6 +25,7 @@ import {
   type FileToCome,
 } from '../features/chat/attachments';
 import { strings } from '../strings';
+import { draftBack, waitingDraft, walkEnded, type InputWalk, type WalkedField } from './inputHistory';
 import { bringsNothing, bringsTooMany, changesReturned, refill, type Held, type RefusedSend } from './returned';
 import { comeBack, dropWaiting, fieldOf, forgetWaiting, letAllIn } from './returning';
 
@@ -50,11 +51,18 @@ export interface Draft extends Held {
   /** A43: the queued message the field is editing, when it is editing one. */
   editing: QueuedEdit | null;
   /**
+   * The walk through what was sent, while one is under way (`stores/inputHistory.ts`): `text` is then
+   * the input the field shows, and the person's own words wait in here. Never while `editing`, and
+   * never in a conversation that is not open.
+   */
+  walk: InputWalk | null;
+  /**
    * Why what was sent came back, or a file did not come, as the sentences the
    * person reads over the field. They wait with the draft, not in the composer:
    * its page may be left by then, as the new-session page always is after a
    * send, and whichever composer opens the session says why. They go with the
-   * first change to what came back, which they are no longer about then.
+   * first change to what came back, which they are no longer about then. A walk
+   * past it changes nothing of it, nor does what is sent out of the walk.
    */
   refused: readonly string[];
 }
@@ -74,6 +82,7 @@ export const EMPTY_DRAFT: Draft = {
   returnedCommand: null,
   returnedFiles: [],
   editing: null,
+  walk: null,
   refused: [],
 };
 
@@ -94,6 +103,10 @@ interface DraftsState {
   /** What failed last in each conversation, by the same key as its draft. */
   failures: Record<string, Failure>;
   setText: (key: string, text: string) => void;
+  /** A step of the walk through what was sent, the one that ends it included. */
+  setWalked: (key: string, field: WalkedField) => void;
+  /** The conversation is left: its draft is what the person wrote, not what they were looking at. */
+  endWalk: (key: string) => void;
   /**
    * Append files to a draft, never past the contract's cap, which counts those
    * still being read as well. Returns how many were dropped, from the end.
@@ -136,7 +149,7 @@ interface DraftsState {
    * A43: the device has let go of a queued message, so the field takes its
    * words and sets aside what it held, with what still waited to go into it.
    * One edit at a time: the list offers no second one while a message is being
-   * edited.
+   * edited. A walk through what was sent is over with it.
    */
   beginEdit: (key: string, entry: { ts: number; text: string }) => void;
   /** A43: the edited words left for the device, or came back refused. */
@@ -147,7 +160,10 @@ interface DraftsState {
   setAside: (key: string, text: string) => void;
   /** The words have left and the files stay: an answer and a command carry none. */
   clearText: (key: string) => void;
-  /** All of it has left. What waited to go in is the draft from now on, and so it is with the words alone. */
+  /**
+   * All of it has left. What waited to go in is the draft from now on, and so it is with the words
+   * alone. If it was an input of the past that left, what was being written before it was shown is back.
+   */
   clear: (key: string) => void;
   reset: () => void;
 }
@@ -158,6 +174,7 @@ function isEmpty(draft: Draft): boolean {
     draft.text.length === 0 &&
     draft.attachments.length === 0 &&
     draft.editing === null &&
+    draft.walk === null &&
     draft.refused.length === 0
   );
 }
@@ -207,6 +224,35 @@ function forget(draft: Draft, isOver: (reason: string) => boolean): Draft {
   return refused.length === draft.refused.length ? draft : { ...draft, refused };
 }
 
+/** The draft with these words in the field. Those that came back are not there to be changed while they wait behind a walk. */
+function withText(draft: Draft, text: string): Draft {
+  if (draft.text === text) return draft;
+  const isOver = draft.walk === null && changesReturned(draft, text);
+  return { ...draft, text, refused: isOver ? [] : draft.refused };
+}
+
+const withWalked = (draft: Draft, { text, walk }: WalkedField): Draft => ({ ...draft, text, walk });
+
+/** The draft without the walk that is under way in it. */
+const offTheWalk = (draft: Draft): Draft =>
+  draft.walk === null ? draft : withWalked(draft, walkEnded(draft));
+
+/**
+ * The draft once what the field shows has left: what was being written before an input of the past was
+ * shown is back in it, with why that came back, if it had.
+ */
+function withoutWords(draft: Draft): Draft {
+  const cameBack = draft.returned !== null || draft.returnedCommand !== null;
+  const refused = waitingDraft(draft) !== null && cameBack ? draft.refused : [];
+  return { ...withWalked(draft, draftBack(draft)), refused };
+}
+
+/** The same once the files have left as well. */
+function withoutAny(draft: Draft): Draft {
+  const { text, returned, returnedCommand, refused } = withoutWords(draft);
+  return { ...EMPTY_DRAFT, text, returned, returnedCommand, refused };
+}
+
 function write(
   state: DraftsState,
   key: string,
@@ -233,9 +279,13 @@ let epoch = 0;
  */
 export const draftsEpoch = (): number => epoch;
 
-/** Puts what a send took back into its draft, with the reason if it is to wait there. Returns what there is to say. */
+/**
+ * Puts what a send took back into its draft, with the reason if it is to wait there. Returns what there is to say.
+ * It joins the person's own words, so a walk through what was sent is over first.
+ */
 function land(key: string, send: RefusedSend, keeps: boolean): string[] {
-  const draft = draftOf(key)(useDrafts.getState());
+  const now = draftOf(key)(useDrafts.getState());
+  const draft = bringsNothing(send) ? now : offTheWalk(now);
   const before = takerOf(draft);
   const after = refill(before, send);
   const reasons = reasonsOf(before, send);
@@ -257,13 +307,13 @@ export const useDrafts = create<DraftsState>((set, get) => ({
   drafts: {},
   failures: {},
 
-  setText: (key, text) =>
-    set((state) =>
-      write(state, key, (draft) => {
-        if (draft.text === text) return draft;
-        return { ...draft, text, refused: changesReturned(draft, text) ? [] : draft.refused };
-      }),
-    ),
+  setText: (key, text) => set((state) => write(state, key, (draft) => withText(draft, text))),
+
+  setWalked: (key, field) => set((state) => write(state, key, (draft) => withWalked(draft, field))),
+
+  endWalk: (key) => {
+    if (draftOf(key)(get()).walk !== null) set((state) => write(state, key, offTheWalk));
+  },
 
   addAttachments: (key, files) => {
     if (files.length === 0) return 0;
@@ -331,7 +381,8 @@ export const useDrafts = create<DraftsState>((set, get) => ({
   beginEdit: (key, entry) => {
     letAllIn(key);
     set((state) =>
-      write(state, key, (draft) => {
+      write(state, key, (before) => {
+        const draft = offTheWalk(before);
         const { text, attachments, returned, returnedCommand, returnedFiles } = draft;
         return {
           ...draft,
@@ -380,17 +431,12 @@ export const useDrafts = create<DraftsState>((set, get) => ({
     ),
 
   clearText: (key) => {
-    get().setText(key, '');
+    set((state) => write(state, key, withoutWords));
     letAllIn(key);
   },
 
   clear: (key) => {
-    set((state) => {
-      if (!state.drafts[key]) return {};
-      const drafts = { ...state.drafts };
-      delete drafts[key];
-      return { drafts };
-    });
+    set((state) => write(state, key, withoutAny));
     letAllIn(key);
   },
 
