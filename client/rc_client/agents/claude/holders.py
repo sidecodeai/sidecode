@@ -29,6 +29,7 @@ from ...procscan import (
     scan_processes,
     terminate,
 )
+from ...rounds import own_thread
 from . import live
 
 _RESUME_FLAGS = {"--resume", "-r", "--session-id"}
@@ -315,7 +316,7 @@ async def scan_holders(exclude_pids: set[int] | None = None, *, cwds: bool = Tru
     # whole daemon subtree rather than just this process.
     excluded = set(exclude_pids or set()) | descendants(scan.procs, os.getpid())
     claudes = [proc for proc in scan.procs if proc.pid not in excluded and runs_claude(proc)]
-    records = await asyncio.to_thread(live.read_records) if claudes else {}
+    records = await own_thread("claude-records", live.read_records) if claudes else {}
     background = {proc.pid for proc in claudes if _in_background(proc, scan.procs, records)}
     candidates = [
         proc for proc in claudes if proc.pid in background or not _is_background(proc.argv)

@@ -26,6 +26,7 @@ from ..registry import CloseSpec
 from . import rollouts
 from .daemon import terminals, threads
 from .daemon.session import CodexDaemonSession
+from .holding import in_terminals
 
 # How long the interrupted turn may take to settle before the TUI is ended anyway.
 INTERRUPT_WAIT = 3.0
@@ -85,7 +86,9 @@ async def _the_writer(spec: CloseSpec) -> Proc | None:
     writers = await procscan.file_writers(rollouts.WRITERS)
     if not writers.complete:
         raise RcError("conflict", ending.UNREADABLE)
-    procs = writers.of(entry.transcript)
+    procs, daemon = writers.of(entry.transcript), spec.codex_daemon
+    if daemon is not None and daemon.ready:
+        procs = in_terminals(procs)
     if not procs:
         return None
     if len(procs) > 1:

@@ -206,21 +206,31 @@ class PastSessions:
         if opened is None or not self._is_blank(entry):
             return
         registry, session_id = self.hub.registry, entry.session.session_id
-        if opened.offset is not None:
-            registry.set_kv(offsets.offset_key(session_id), str(opened.offset))
-        if opened.cursor is not None:
-            grok_cursor.write(registry, session_id, opened.cursor)
-        if opened.last_item is not None:
-            item_mark.write(registry, session_id, opened.last_item)
+        marks = _marks(session_id, opened)
+        before = {key: registry.get_kv(key) for key in marks}
+        for key, mark in marks.items():
+            registry.set_kv(key, mark)
         for event in opened.events:
             if event.kind == TODOS:
                 entry.session.todos = todo_counts(event.fields["items"])
         try:
             await entry.channel.restore(opened.events)
         except BaseException:
-            # A part of a history would pass for all of it the next time.
+            # A part of a history would pass for all of it the next time, and a mark for its end.
             registry.forget_events(session_id)
+            for key, value in before.items():
+                registry.put_back_kv(key, value)
             raise
+
+
+def _marks(session_id: str, opened: OpenedSession) -> dict[str, str]:
+    """How far the history goes, for each of those who read on from it, by the mark's key."""
+    marks = {
+        offsets.offset_key(session_id): opened.offset,
+        grok_cursor.key(session_id): opened.cursor,
+        item_mark.key(session_id): opened.last_item,
+    }
+    return {key: str(mark) for key, mark in marks.items() if mark is not None}
 
 
 # ------------------------------------------------------------- the parameters

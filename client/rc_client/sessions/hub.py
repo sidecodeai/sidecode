@@ -24,6 +24,7 @@ from ..agents.codex.models import catalog_cache
 from ..agents.command_report import report
 from ..agents.grok.adapter import GrokRunner
 from ..agents.grok.service import GrokLeaderService
+from ..agents.holding import Holding
 from ..agents.pi.adapter import PiRunner
 from ..agents.pi.service import PiExtensionService
 from ..agents.registry import (
@@ -89,12 +90,37 @@ BRIDGE_WAIT = 5.0
 BRIDGE_POLL = 0.05
 BRIDGE_PENDING = "the terminal for this session has not reconnected yet; try again in a moment"
 SCAN_FAILED = "could not tell whether a terminal holds this session; try again in a moment"
+# How long an app's request waits for a look at who holds its session, which has the session's lock.
+LOOK_LIMIT = 3.0
 # How long the device watches a CLI whose bridge has gone for the CLI to end as well: a CLI
 # that quits writes its last rows and runs its own hooks after its bridge has closed.
 EXIT_WATCH = 10.0
 # How long a terminal proxy has to be found without its window before the device ends it (A72). One
 # that goes by itself first gives a CLI that stays up to 16 s, and the signals only it would send.
 ABANDONED_FOR = 30.0
+
+
+async def _promptly[T](look: Awaitable[T]) -> T | None:
+    """What a look at the processes found, or None when it took longer than `LOOK_LIMIT`.
+
+    What hangs in it, a read of a process stuck in the kernel say, is left to its own thread.
+    """
+    try:
+        async with asyncio.timeout(LOOK_LIMIT):
+            return await look
+    except TimeoutError:
+        return None
+
+
+def _untold() -> TerminalNotReady:
+    log.warning("the process table could not be read to tell who holds a session")
+    return TerminalNotReady(SCAN_FAILED)
+
+
+def _note_terminal(entry: SessionEntry, found: Holding) -> None:
+    entry.transcript = entry.transcript or found.path
+    entry.holder_pid = found.proc.pid if found.proc is not None else None
+    entry.holder_identity = found.proc.identity if found.proc is not None else None
 
 
 def _as_int(value: Any, field: str) -> int | None:
@@ -105,17 +131,6 @@ def _as_int(value: Any, field: str) -> int | None:
         return int(value)
     except (TypeError, ValueError) as exc:
         raise RcError("bad_request", f"{field} must be an integer") from exc
-
-
-class HeldByTerminal(RcError):
-    """A session was not resumed because a terminal has it open."""
-
-
-def _on_a_service(runner: SessionRunner) -> bool:
-    """Whether a runner joins the process terminals talk to as well and starts none (A11, A28)."""
-    return isinstance(runner, CodexDaemonSession) or (
-        isinstance(runner, GrokRunner) and runner.attached
-    )
 
 
 class Steerable(Protocol):
@@ -315,13 +330,11 @@ class SessionHub:
     async def _hold(self, entry: SessionEntry) -> None:
         """An app's message reached a session nothing holds: it is the device's from now on (A58).
 
-        A session the device drives through somebody else's process, a Codex
-        thread on the shared daemon or a Grok session on the leader, says so at
-        once; one with no process of the device's says so as its process starts.
+        This is one the device drives through somebody else's process, a Codex thread on the shared
+        daemon or a Grok session on the leader; one it does not drive is taken as it is resumed.
         """
         entry.session.held = True
-        if entry.runner is not None:
-            await self._settle_control(entry)
+        await self._settle_control(entry)
 
     async def _settle_control(self, entry: SessionEntry) -> None:
         """Say who holds a session the device now drives.
@@ -819,16 +832,11 @@ class SessionHub:
                 if request_id:
                     self.registry.remember_request(session_id, request_id, result)
                 return result
-            was_held = entry.session.held
-            if entry.session.control == "none":
-                await self._hold(entry)
+            taking = entry.session.control == "none"
             if entry.runner is None:
-                try:
-                    await self._resume(entry)
-                except HeldByTerminal:
-                    # The message did not reach the session, so it did not make it the device's.
-                    entry.session.held = was_held
-                    raise
+                await self._resume(entry, taking=taking)
+            elif taking:
+                await self._hold(entry)
             runner = entry.runner
             assert runner is not None
             # Amendment A15: the send is going through, so the session is not
@@ -1112,18 +1120,24 @@ class SessionHub:
         except RcError as exc:
             await entry.channel.error(exc.message, code=exc.code)
 
-    async def _resume(self, entry: SessionEntry) -> None:
-        """Reconnect a `control: "none"` session before sending to it."""
+    async def _resume(self, entry: SessionEntry, *, taking: bool = False) -> None:
+        """Reconnect a `control: "none"` session before sending to it.
+
+        `taking` makes it the device's (A58), once no terminal was found in it: a message that is
+        refused, or whose agent does not start, has not reached the session, and takes nothing.
+        """
         info = self.agent_info(entry.session.agent)
         if not info.available:
             raise RcError("agent_unavailable", f"{entry.session.agent} is not installed")
         runner = await self._build_runner(entry, info, resume=entry.session.session_id)
-        if not _on_a_service(runner) and await self._terminal_found(entry):
-            if entry.session.origin != "remote":
-                await self.terminal_holds(entry, True)
-            # The mirror follows no session an app started, so nothing would say that the terminal
-            # has let go of one: it stays as it is, and the next message asks again.
-            raise HeldByTerminal("conflict", self._terminal_conflict_message(entry))
+        if not (isinstance(runner, GrokRunner) and runner.attached):
+            await self._refuse_held(entry)
+        held = entry.session.held
+        entry.session.held = held or taking
+        if entry.runner is not None:
+            # Codex's daemon loaded the thread while the look went on, and its service joined it.
+            await self._settle_control(entry)
+            return
         # A Codex thread speaks the moment it is resumed, and the daemon service
         # finds the session for its words through the entry: the runner goes
         # there first, as the service's own attach puts it, or a word in that
@@ -1136,6 +1150,7 @@ class SessionHub:
         except Exception as exc:
             if filed_first and entry.runner is runner:
                 entry.runner = None
+            entry.session.held = held
             raise RcError("agent_unavailable", f"could not resume the session: {exc}") from exc
         entry.runner = runner
         entry.active_at = time.monotonic()
@@ -1148,12 +1163,10 @@ class SessionHub:
 
         The scans follow the newest sessions alone, and a terminal can sit in one for weeks that
         nobody has said a word in; from here on the mirror follows it until the terminal lets go.
-        What the shared daemon or the leader serves has its own table. The caller publishes it.
+        What the leader serves has its own table. The caller publishes it.
         """
-        session = entry.session
-        if entry.runner is not None or entry.shared is not None or session.control == "terminal":
-            return
-        if session.agent == "codex" and self.codex_daemon is not None and self.codex_daemon.ready:
+        session, control = entry.session, entry.session.control
+        if entry.runner is not None or entry.shared is not None or control == "terminal":
             return
         if session.agent == "grok" and self.grok_leader is not None:
             leader = self.grok_leader
@@ -1161,24 +1174,52 @@ class SessionHub:
                 return
         # Nothing starts here, so one that cannot be told now is looked at again before it does.
         with contextlib.suppress(TerminalNotReady):
-            if await self._terminal_found(entry) and session.origin != "remote":
+            found = await self._terminal_found(entry)
+            if not found.held or session.origin == "remote":
+                return
+            # A message can have started a process of the device's while the look went on.
+            if entry.runner is None and entry.shared is None and session.control == control:
+                _note_terminal(entry, found)
                 session.control, session.state = "terminal", "readonly"
 
-    async def _terminal_found(self, entry: SessionEntry) -> bool:
-        """Whether a terminal has a session open that nothing here follows, as its agent tells it.
+    async def _refuse_held(self, entry: SessionEntry) -> None:
+        """Refuse what would resume a session that a terminal turns out to have open (A81)."""
+        found = await self._terminal_found(entry)
+        if not found.held:
+            return
+        # The mirror follows no session an app started, so nothing would say that the terminal has
+        # let go of one: it stays as it is, and the next message asks again.
+        if entry.session.origin != "remote":
+            _note_terminal(entry, found)
+            await self.terminal_holds(entry, True)
+        raise RcError("conflict", self._terminal_conflict_message(entry))
+
+    async def _terminal_found(self, entry: SessionEntry) -> Holding:
+        """The terminal that has a session open which nothing here follows, as its agent tells it.
 
         `TerminalNotReady` when nobody can tell.
         """
-        session = entry.session
-        found = await terminal_holding(session.agent, session.session_id, entry.transcript)
-        if found.held is None:
-            log.warning("the process table could not be read to tell who holds a session")
-            raise TerminalNotReady(SCAN_FAILED)
-        if found.held:
-            entry.transcript = entry.transcript or found.path
-            entry.holder_pid = found.proc.pid if found.proc is not None else None
-            entry.holder_identity = found.proc.identity if found.proc is not None else None
-        return found.held
+        session, daemon = entry.session, self.codex_daemon
+        if session.agent == "codex" and daemon is not None and daemon.ready:
+            look = daemon.terminal_holding(session.session_id, entry.transcript)
+        else:
+            look = terminal_holding(session.agent, session.session_id, entry.transcript)
+        found = await _promptly(look)
+        if found is None or found.held is None:
+            raise _untold()
+        return found
+
+    def in_a_terminal_of_its_own(self, entry: SessionEntry) -> bool:
+        """Whether a terminal has the session that no service of its agent's knows of (A81).
+
+        The mirror found it by who writes the session's file, and lets go of it the same way.
+        """
+        return (
+            entry.session.control == "terminal"
+            and entry.session.origin != "remote"
+            and entry.runner is None
+            and entry.transcript is not None
+        )
 
     async def _await_terminal(self, entry: SessionEntry, arrived: float) -> None:
         """Never resume a session a live terminal CLI holds: wait for its bridge, or refuse.
@@ -1218,12 +1259,12 @@ class SessionHub:
         """
         from ..agents.claude.holders import scan_holders
 
-        scan = self.bindings.refine(await scan_holders(cwds=False))
-        if not scan.complete:
+        found = await _promptly(scan_holders(cwds=False))
+        scan = self.bindings.refine(found) if found is not None else None
+        if scan is None or not scan.complete:
             # Not being able to read the process table is not the same as nobody holding the
             # session, and resuming on a guess is what this exists to prevent.
-            log.warning("the process table could not be read to tell who holds a session")
-            raise TerminalNotReady(SCAN_FAILED)
+            raise _untold()
         return next((holder for holder in scan.holders if holder.session_id == session_id), None)
 
     @staticmethod

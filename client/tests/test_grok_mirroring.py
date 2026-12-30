@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import urllib.parse
 from pathlib import Path
 from typing import Any
@@ -135,6 +136,13 @@ def test_the_live_registry_is_read_when_it_is_there(home: Path) -> None:
     ids, known = grok_sessions.active_ids()
     assert known is True
     assert ids == {SESSION, "other"}
+
+
+def test_a_row_a_tui_left_behind_names_nobody(home: Path) -> None:
+    home.mkdir(parents=True, exist_ok=True)
+    rows = [{"session_id": "dead", "pid": 2**22 + 1}, {"session_id": SESSION, "pid": os.getpid()}]
+    (home / "active_sessions.json").write_text(json.dumps(rows), encoding="utf-8")
+    assert grok_sessions.active_ids() == ({SESSION}, True)
 
 
 # ------------------------------------------------------------------ tailing

@@ -13,16 +13,12 @@ from typing import Any
 from ...registry import Registry
 
 
-def _key(thread_id: str) -> str:
+def key(thread_id: str) -> str:
     return f"codex-item:{thread_id}"
 
 
 def read(registry: Registry, thread_id: str) -> str | None:
-    return registry.get_kv(_key(thread_id))
-
-
-def write(registry: Registry, thread_id: str, item_id: str) -> None:
-    registry.set_kv(_key(thread_id), item_id)
+    return registry.get_kv(key(thread_id))
 
 
 def last_finished(items: Iterable[dict[str, Any]]) -> str | None:

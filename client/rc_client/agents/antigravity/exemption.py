@@ -2,10 +2,10 @@
 
 A session the device created with `session.create` and still holds is held by an `agy` naming it
 on its command line alone, so the person's terminals in its directory leave it alone. The hold A58
-gives a conversation a message continued — a hand-off from `agy`'s list, a message `agy`'s list or a
-holder refused, a session continued after the person closed it — grants none of that: such a
-conversation goes through every rule on every send. So the device records a creation when `agy`
-names the new conversation, and forgets it for good once the person closes the session or the
+gives a conversation a message continued — a hand-off from `agy`'s list, a session continued after
+the person closed it — grants none of that: such a conversation goes through every rule on every
+send, and a message a holder refuses gives no hold at all. So the device records a creation when
+`agy` names the new conversation, and forgets it for good once the person closes the session or the
 session is found no longer held.
 """
 

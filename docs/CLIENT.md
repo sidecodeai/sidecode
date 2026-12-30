@@ -772,9 +772,11 @@ A session an app sent a message to went back to the Archive as soon as nothing e
 Codex daemon and the Grok leader returned a thread nobody else was in to `none` when the device's
 turn ended, and every restart, an update's included, restored every session as `none`. A session
 an app launches or continues is now the device's until the person closes it. `Session.held` says
-so: `hub.create` sets it on a session an app launches, and a `session.send` sets it
-(`SessionHub._hold`) on a session whose `control` is `none`, archived or not, before it resumes the
-session; `session.command` and `session.takeover` do not. The flag is stored with the session
+so: `hub.create` sets it on a session an app launches, and a `session.send` sets it on a session whose
+`control` is `none`, archived or not, once it has found no terminal in it (`SessionHub._resume`, or
+`_hold` where the device is in it through the daemon or the leader already); `session.command` and
+`session.takeover` do not. A message that is refused takes nothing, nor does one whose agent does not
+start. The flag is stored with the session
 (`Session.record`, the registry's JSON) and is never on the wire: `to_dict` leaves it out.
 `archived` keeps A15's meaning.
 
@@ -912,7 +914,7 @@ because it goes on with the conversation and the CLI must be able to finish writ
 | Agent | How the CLI is ended |
 | --- | --- |
 | Claude Code (`agents/claude/ending.py`) | The pid the bridge registered, or for a `terminal` session the CLI a fresh holder scan finds in it: the one its record or its hook puts there, or the one the last scan paired with it, unless that is in another session by now. One that nothing but its directory ties to the session (no record, no hook, no `--resume`, not started by the shim) is in the session used last there: when that is another one, in no CLI the device knows and not in the Archive, the close is `unsupported` (`_used_since`, A72). A terminal that lets go of that other one moves it in the list as well, which does not count as use (`SessionEntry.let_go_at`). A CLI that the later word of its record and its hook puts in another session is not ended for this one (`_moved_on`, A72), not even when that hook is heard while the close is under way: this one is filed, and the bridge, let go of with it, dials again and is attached to the session the CLI is in. A complete scan that finds none is a terminal that is gone, except for a session whose process the device never knew: a CLI in its directory that names no session, and is no other session's, may be the one, which is `unsupported`. So is a CLI an IDE runs: one whose Claude Code record (`~/.claude/sessions/<pid>.json`, verified for that process) names an `entrypoint` other than `cli`, or, without a record to go by, one that has no terminal and does not carry the shim's channel flag. One that was started at a terminal is ended whether or not that terminal is still there. Attached through the shim's pseudo-terminal, a CLI that is idle — no turn, no dialog — with an empty prompt box gets `/exit` typed (`Typist.exit`) and is waited for; any other gets Escape for a running turn (`Typist.interrupt`, A42; a dialog on screen is not escaped) and then SIGTERM. A session Claude Code runs in the background is stopped with `claude stop` instead: see "Sessions Claude Code keeps in the background" |
-| Codex (`agents/codex/ending.py`) | On the shared daemon, for a thread whose `origin` is `terminal`, a TUI that is certainly in it, or none (`_a_terminal_thread_s`, A61, A72). The Codex TUI whose command line resumes the thread by its id (`codex resume <id>`) is the one, wherever it runs; two of them are `unsupported`. `codex fork <id>` does not count, since it opens a copy. Where none names the thread, it is the only Codex TUI running in the thread's real directory (`TerminalScan.only`), if it opened the thread as it started (`_opened`): it was not started with `resume`, `fork` or `agents`, nor with an option that can give it an app-server of its own (`FOR_AN_OWN_SERVER`), and the thread was opened (`threads.opened_at`, the time a UUIDv7 begins with) between the start of the process (`procscan.started_at`) and ten seconds later. Either must also have stayed (`_stayed`): no other thread of the thread's directory, or of the one the TUI runs in, was opened, resumed or used since it was started (`CodexDaemonService.another_since`). That counts every thread the daemon has loaded for such a directory or for a Git worktree of it under `$CODEX_HOME/worktrees`, where `/new` can put a thread, the empty ones too, by the time in its id, its last `updatedAt`, whoever used it, and the time another client last resumed it, and one the device created only once a terminal was seen in it or another client resumed it. A resume is heard by what the daemon tells every client right behind the reply, the state of the thread's goal: `thread/goal/cleared`, or `thread/goal/updated` without a `turnId`. `DaemonClient` leaves out the one that each of its own resumes brings (`_notice_of_own_resume`). One in which a terminal was seen and still is counts whatever its times say. A time that cannot be read counts as since, and so does everything while the daemon is not connected, its index has not been read yet or its listing fails. In every other case no TUI is there or nobody can tell which it is, so nothing is ended, the thread is filed and stays in `codex resume`, and the next message typed in it takes it out of the Archive. For a thread whose `origin` is `remote` (one the device created, A70): a TUI only while the runner's `terminal_holds` is true and exactly one TUI's command line names the thread, which must have stayed as well (`_stayed`); otherwise the hook ends nothing and answers that the CLI is gone, so the session is filed as A39 closes one and the runner's `shutdown` archives the thread in Codex. Either way a process table that cannot be read is `conflict`, and a running turn is interrupted first (`turn/interrupt`, up to 3 s), TUI or none, while the runner is still on the entry and hears the turn end; then SIGTERM to the TUI there is. A launched thread reopened through the `codex resume` picker is archived while its TUI runs on, and so is one whose TUI could have gone on but has not. A TUI with its own app-server: the one process writing the rollout, by a fresh look at the writers (`procscan.file_writers`); several writers is `unsupported`, none is a TUI that is gone, and a look that could not be completed is `conflict` (A72) |
+| Codex (`agents/codex/ending.py`) | On the shared daemon, for a thread whose `origin` is `terminal`, a TUI that is certainly in it, or none (`_a_terminal_thread_s`, A61, A72). The Codex TUI whose command line resumes the thread by its id (`codex resume <id>`) is the one, wherever it runs; two of them are `unsupported`. `codex fork <id>` does not count, since it opens a copy. Where none names the thread, it is the only Codex TUI running in the thread's real directory (`TerminalScan.only`), if it opened the thread as it started (`_opened`): it was not started with `resume`, `fork` or `agents`, nor with an option that can give it an app-server of its own (`FOR_AN_OWN_SERVER`), and the thread was opened (`threads.opened_at`, the time a UUIDv7 begins with) between the start of the process (`procscan.started_at`) and ten seconds later. Either must also have stayed (`_stayed`): no other thread of the thread's directory, or of the one the TUI runs in, was opened, resumed or used since it was started (`CodexDaemonService.another_since`). That counts every thread the daemon has loaded for such a directory or for a Git worktree of it under `$CODEX_HOME/worktrees`, where `/new` can put a thread, the empty ones too, by the time in its id, its last `updatedAt`, whoever used it, and the time another client last resumed it, and one the device created only once a terminal was seen in it or another client resumed it. A resume is heard by what the daemon tells every client right behind the reply, the state of the thread's goal: `thread/goal/cleared`, or `thread/goal/updated` without a `turnId`. `DaemonClient` leaves out the one that each of its own resumes brings (`_notice_of_own_resume`). One in which a terminal was seen and still is counts whatever its times say. A time that cannot be read counts as since, and so does everything while the daemon is not connected, its index has not been read yet or its listing fails. In every other case no TUI is there or nobody can tell which it is, so nothing is ended, the thread is filed and stays in `codex resume`, and the next message typed in it takes it out of the Archive. For a thread whose `origin` is `remote` (one the device created, A70): a TUI only while the runner's `terminal_holds` is true and exactly one TUI's command line names the thread, which must have stayed as well (`_stayed`); otherwise the hook ends nothing and answers that the CLI is gone, so the session is filed as A39 closes one and the runner's `shutdown` archives the thread in Codex. Either way a process table that cannot be read is `conflict`, and a running turn is interrupted first (`turn/interrupt`, up to 3 s), TUI or none, while the runner is still on the entry and hears the turn end; then SIGTERM to the TUI there is. A launched thread reopened through the `codex resume` picker is archived while its TUI runs on, and so is one whose TUI could have gone on but has not. A TUI with its own app-server: the one process writing the rollout, by a fresh look at the writers (`procscan.file_writers`), without the shared daemon's own when that runs; several writers is `unsupported`, none is a TUI that is gone, and a look that could not be completed is `conflict` (A72) |
 | Grok Build (`agents/grok/ending.py`) | The pid `~/.grok/active_sessions.json` names for the session, when it names exactly one that runs; several is `unsupported`. A registry that was read and does not list the session, or lists it only for processes that have ended, is a TUI that is gone, and one that cannot be read is `conflict` (A72). A running turn on the leader gets `session/cancel` (up to 3 s), then the TUI gets SIGTERM; once it is gone, the leader runner's `shutdown` sends `session/close` |
 | pi (`agents/pi/ending.py`) | The extension's `shutdown` command, which answers and then calls `ctx.abort()` and `ctx.shutdown()`; the device waits for the pid the `hello` gave. An extension from before A61 answers `unknown command shutdown`, or nothing within 3 s, and the device sends SIGTERM to that pid, as it does when pi said yes and stays (A72); a link that drops while it asks counts as pi going. A pi whose extension let go while an earlier close was waiting for it is ended by that pid, and with neither a link nor a pid nothing is left to end (A72) |
 
@@ -1603,8 +1605,9 @@ second is `agent_unavailable`, and the app begins again.
 **An opened session** is a session like any other, with `control: "none"`, its own `updated_at` and the
 history that was read: the last 4 MiB of a file (`HISTORY_BYTES`), the last 400 items of a Codex thread,
 the last 4 MiB of a pi session's current branch, which its model and thinking level are looked for beyond,
-and for Antigravity a notice that the earlier messages come with the next one. Each block is stored once with the time its row was written (`agents/past_rows.py`),
-and a tool call without a result is `cancelled`. None of it is sent; an app asks with `session.history`.
+and for Antigravity a notice that the earlier messages come with the next one. Each block is stored once
+with the time its row was written (`agents/past_rows.py`), and a tool call without a result is
+`cancelled`. None of it is sent; an app asks with `session.history`.
 `session.updated` goes out before the reply, because the gateway knows a session by that frame. Opening a
 session that is in the list already changes only two things: it leaves the archive, and it gets its history
 if it had none.
@@ -1617,16 +1620,32 @@ items again; the opening leaves the id of the last one it read (`agents/codex/it
 came after it is published.
 
 A terminal can sit in a session for weeks without a word said in it, and its file is then too old for
-the scan to follow. So the opening looks for one where the agent's own service has no answer: for a Codex
-thread without the shared daemon among the processes that write its rollout, for a Grok session the
-leader does not have in Grok's registry (`terminal_holding` in the two plugins). A session a terminal has
-open is opened as `control: "terminal"`, and the mirror follows its file until the terminal lets go. A look
-that could not be finished opens it as `none`; the look before a resume, below, comes again. A TUI with
-an app-server of its own beside a running daemon is not found: its thread is in the daemon's index, which
-says nothing of it.
+the scan to follow. So the opening looks for one (`terminal_holding` in the two plugins), and the look
+before a resume, below, is the same:
+
+- For a Codex thread, among the processes that write its rollout. A thread the shared daemon has loaded is
+  the daemon's, and nothing is looked for. One it only knows can be open in a TUI with an app-server of
+  its own, which the daemon says nothing of (`CodexDaemonService.terminal_holding`). The daemon writes
+  rollouts too, so with it running every `codex` that was started as an app-server is left out
+  (`codex/holding.in_terminals`): one without a terminal whose command line has the word, and on a
+  terminal one whose subcommand it is, since macOS gives a prompt's words like any others. One run by
+  hand with options in front of the word is taken for a TUI. A thread the daemon has loaded by the end
+  of the look is its own.
+- For a Grok session the leader does not have, in Grok's registry, and where that does not name it among
+  the processes that write its log, because the registry can miss a TUI. A row whose process has ended is
+  no terminal.
+
+A session a terminal has open is opened as `control: "terminal"`, and the mirror follows its file until
+the terminal lets go. It does not read the rollout of a thread the daemon knows, whose rows the daemon
+gives when the thread is resumed: such a thread is only looked at on every scan until its terminal lets
+go, and what is said there meanwhile is seen after the next message. A look gets three seconds
+(`hub.LOOK_LIMIT`), since a process on a dead mount can hold one for good; what hangs in a thread is one
+look at a time (`rounds.own_thread`). One that could not be finished opens the session as `none`, and the
+look before a resume comes again.
 
 An opening that fails leaves nothing behind: the session is not in the list, or is in it without its
-history as before, and the next opening reads all of it again.
+history as before, the marks a reader goes on from are what they were, and the next opening reads all of
+it again.
 
 ### What counts as the person's words
 
@@ -2175,14 +2194,14 @@ refused at once unless the bridge has registered by then. And a message the pers
 resume pending for the session as it arrives, before it waits at the gate, so a resume that falls
 due while the message is held up behind another request is not sent after it.
 
-Codex and Grok need the same guard where the device would start a process of its own: without the shared
-daemon, or without the leader. A session the scan follows says who has it, but one that is older than it
-looks for says nothing. So before such a process is started for a session, whether for a message, a
-command or a queued message, the device looks for the terminal as it does when an older session is opened.
-Where there is one the request is the `conflict` of a session a terminal holds, which it is from then on,
-and a message that was refused does not make the session the device's (A58). A session an app started
-keeps its `control`, because the mirror follows none of those and would not notice the terminal leaving;
-the next message looks again. A look that could not be finished is the same `timeout`.
+Codex and Grok need the same guard. A session the scan follows says who has it, but one that is older
+than it looks for says nothing, and neither does the daemon of a thread it has not loaded. So before a
+process is started for a session or the daemon resumes its thread, whether for a message, a command or a
+queued message, the device looks for the terminal as it does when an older session is opened. Where there
+is one the request is the `conflict` of a session a terminal holds, which it is from then on. A session an
+app started keeps its `control`, because the mirror follows none of those and would not notice the
+terminal leaving; the next message looks again. A look that could not be finished within three seconds is
+the same `timeout`, and lets the session's lock go. Neither refusal makes the session the device's (A58).
 
 ### Sessions Claude Code keeps in the background (A72)
 
@@ -4214,6 +4233,9 @@ and Codex out of step.
   word is `mcp`, `daemon` or `app-server` is taken for a helper process of Claude Code's for as long
   as it runs. Its bridge attaches and messages reach it, but the terminal scan does not see it, and
   Close is `unsupported`.
+- For the same reason a Codex TUI on the shared daemon is not counted on macOS when its prompt has a
+  word such as `app-server`, `exec` or `daemon` in it (`terminals.NOT_A_TUI`): its thread can read as
+  held by nobody while the TUI is in it. One that writes its own rollout is known (`holding.in_terminals`).
 - On Codex 0.154.0 the daemon's originator and user agent are set globally by whichever client
   connects first, so with the device first, terminal threads read `remote-control`; newer releases
   may assign provenance differently. On Codex 0.160.0 a terminal thread reads

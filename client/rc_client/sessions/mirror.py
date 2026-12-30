@@ -25,6 +25,7 @@ from ..agents.claude.calls import LOOKBACK, read_calls
 from ..agents.claude.holders import Holder, HolderScan, SessionRef, scan_holders
 from ..agents.codex import rollouts
 from ..agents.codex.daemon.service import CodexDaemonService
+from ..agents.codex.holding import in_terminals
 from ..agents.codex.runtime import resolve_binary as resolve_codex
 from ..agents.grok import cursor as grok_cursor
 from ..agents.grok import sessions as grok_sessions
@@ -569,8 +570,17 @@ class MirrorService:
             entry.transcript = info.path
             self._follow_codex(info.thread_id, info.path, info.cwd)
         for entry, path in self._held_beyond("codex", self._codex):
-            if not self._codex_is_daemons(entry.session.session_id):
+            if self._reads_on(entry.session.session_id):
                 self._follow_codex(entry.session.session_id, path, entry.session.cwd)
+
+    def _reads_on(self, thread_id: str) -> bool:
+        """Whether what the device has of a thread was read from its rollout, up to a mark.
+
+        One without a mark has its history from the daemon, which gives what comes after it as
+        well once the thread is resumed. Read from the rollout, all of it would come twice.
+        """
+        marked = self.hub.registry.get_kv(self._offset_key(thread_id)) is not None
+        return marked and not self._codex_is_daemons(thread_id)
 
     def _follow_codex(self, thread_id: str, path: str, cwd: str) -> None:
         tailer = rollouts.RolloutTailer(path=path, cwd=cwd)
@@ -655,15 +665,15 @@ class MirrorService:
             if entry is not None:
                 tracked.append((session_id, entry, mirror))
         seen = {session_id: _seen(entry) for session_id, entry, _ in tracked}
-        active, known = await asyncio.to_thread(grok_sessions.active_ids)
-        unanswered = [item for item in tracked if not (known and item[0] in active)]
+        active, _ = await asyncio.to_thread(grok_sessions.active_ids)
+        unanswered = [item for item in tracked if item[0] not in active]
         writers = await file_writers(grok_sessions.WRITERS) if unanswered else None
         if writers is not None and not writers.complete:
             log.warning("the grok log writers could not be read; control is left as it was")
         for session_id, entry, mirror in tracked:
             if not self._as_looked_at(session_id, entry, seen[session_id]):
                 continue
-            if known and session_id in active:
+            if session_id in active:
                 owned = True
             elif writers is None or not writers.complete:
                 continue
@@ -856,29 +866,40 @@ class MirrorService:
 
         Every rollout's writers come from one look at the Codex processes there
         are. A rollout exactly one process writes names the terminal's process,
-        which is what a close from an app ends (A61).
+        which is what a close from an app ends (A61). A thread a terminal was
+        found in is asked about as well when its rollout is not read here,
+        until nobody writes it: the shared daemon, which knows such a thread,
+        says nothing of a TUI with an app-server of its own (A81).
         """
-        tracked: list[tuple[str, SessionEntry, CodexMirror]] = []
+        tracked: list[tuple[str, SessionEntry, CodexMirror | None, str]] = []
         for session_id, mirror in list(self._codex.items()):
             if self._codex_is_daemons(session_id):
                 self._codex.pop(session_id, None)
                 continue
             entry = self._live_entry(session_id, self._codex)
             if entry is not None:
-                tracked.append((session_id, entry, mirror))
+                tracked.append((session_id, entry, mirror, mirror.tailer.path))
+        daemon = self.codex_daemon if self.codex_daemon and self.codex_daemon.ready else None
+        for entry, path in self._held_beyond("codex", self._codex):
+            session_id = entry.session.session_id
+            if daemon is None or not daemon.has_loaded(session_id):
+                tracked.append((session_id, entry, None, path))
         if not tracked:
             return
-        seen = {session_id: _seen(entry) for session_id, entry, _ in tracked}
+        seen = {session_id: _seen(entry) for session_id, entry, _, _ in tracked}
         writers = await file_writers(rollouts.WRITERS)
         if not writers.complete:
             log.warning("the codex rollout writers could not be read; control is left as it was")
             return
-        for session_id, entry, mirror in tracked:
+        for session_id, entry, followed, path in tracked:
             if not self._as_looked_at(session_id, entry, seen[session_id]):
                 continue
-            procs = writers.of(mirror.tailer.path)
+            procs = writers.of(path)
+            if followed is None and daemon is not None:
+                procs = in_terminals(procs)
             self._note_writer(entry, procs)
-            await self.hub.terminal_holds(entry, bool(procs), mirror.tailer.running)
+            running = followed is not None and followed.tailer.running
+            await self.hub.terminal_holds(entry, bool(procs), running)
 
     @staticmethod
     def _note_writer(entry: SessionEntry, procs: tuple[Proc, ...]) -> None:

@@ -69,4 +69,4 @@ def _registered(session_id: str) -> list[int]:
     if not mine and session_id in listed:
         # A row can be the id alone.
         return [0]
-    return [entry.pid for entry in mine if entry.live or entry.pid <= 0]
+    return [entry.pid for entry in mine if not entry.gone]

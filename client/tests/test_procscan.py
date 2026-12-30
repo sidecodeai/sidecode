@@ -5,13 +5,17 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 
-from rc_client import procscan
-from rc_client.procscan import Proc
+from rc_client import procscan, rounds
+from rc_client.procscan import Proc, Scan
+from tests.process_helpers import promptly
 
 # A real `lsof -n -P -w -p … -F pftn` report from a Mac, trimmed: a Codex TUI
 # with its working directory, a mapped executable, its terminal and a rollout it
@@ -110,3 +114,41 @@ def test_a_start_time_is_counted_from_the_boot_on_linux(monkeypatch: pytest.Monk
     assert procscan.started_at(Proc(pid=7, ppid=1, start="", command="codex")) is None
     monkeypatch.setattr(procscan, "_linux_boot", lambda: None)
     assert procscan.started_at(proc) is None
+
+
+CODEX = Proc(pid=2**22 + 1, ppid=1, start="1", command="codex")
+
+
+@pytest.mark.parametrize(
+    ("hangs", "look"),
+    [
+        ("_linux_scan", procscan.scan_processes),
+        ("_linux_open_paths", lambda: procscan.process_open_paths([1])),
+        ("_linux_written_paths", lambda: procscan.file_writers(frozenset({"codex"}))),
+        ("_by_real_path", lambda: procscan.file_writers(frozenset({"codex"}))),
+    ],
+)
+async def test_a_look_that_hangs_on_linux_is_given_up_like_a_helper(
+    monkeypatch: pytest.MonkeyPatch, hangs: str, look: Callable[[], Awaitable[Any]]
+) -> None:
+    """A file of a process can lie on a mount that is gone, and a read of it never comes back."""
+    over = threading.Event()
+    reading: list[int] = []
+
+    def never_returns(*args: Any) -> None:
+        reading.append(threading.get_ident())
+        over.wait()
+
+    monkeypatch.setattr(rounds, "_THREADS", {})
+    monkeypatch.setattr(procscan, "IS_LINUX", True)
+    monkeypatch.setattr(procscan, "SCAN_TIMEOUT", 0.05)
+    monkeypatch.setattr(procscan, "_linux_scan", lambda: Scan([CODEX], True))
+    monkeypatch.setattr(procscan, "_linux_written_paths", lambda pids: {})
+    monkeypatch.setattr(procscan, hangs, never_returns)
+    try:
+        for _ in range(3):
+            found = await promptly(look())
+            assert not (found[1] if isinstance(found, tuple) else found.complete)
+        assert len(reading) == 1, "one thread, however many looks were given up"
+    finally:
+        over.set()

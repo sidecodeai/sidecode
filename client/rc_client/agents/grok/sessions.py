@@ -185,6 +185,14 @@ class RegisteredSession:
             return False
         return True
 
+    @property
+    def gone(self) -> bool:
+        """Whether the process that registered the session has ended and left its row behind.
+
+        A row can name no process, and then says only that there is one.
+        """
+        return self.pid > 0 and not self.live
+
 
 def _registry_rows() -> tuple[list[Any], bool]:
     """The registry as a list of entries, whichever shape Grok wrote it in.
@@ -217,8 +225,10 @@ def active_entries() -> tuple[list[RegisteredSession], bool]:
     sitting in a session (A28).
     """
     rows, known = _registry_rows()
-    if not known:
-        return [], False
+    return _entries(rows), known
+
+
+def _entries(rows: list[Any]) -> list[RegisteredSession]:
     found: list[RegisteredSession] = []
     for row in rows:
         if not isinstance(row, dict):
@@ -240,29 +250,22 @@ def active_entries() -> tuple[list[RegisteredSession], bool]:
                 cwd=cwd if isinstance(cwd, str) else "",
             )
         )
-    return found, True
+    return found
 
 
 def active_ids() -> tuple[set[str], bool]:
-    """The sessions Grok's cross-process registry lists, and whether it answered.
+    """The sessions Grok's cross-process registry has a TUI in, and whether it answered.
 
     `~/.grok/active_sessions.json` is written only when `[cli] session_registry`
-    is on, so a device that cannot read it falls back to asking the operating
-    system who holds the log open.
+    is on, and a TUI that crashed leaves its row in it. So the registry only ever
+    says that somebody is in a session: whoever does not find one here asks the
+    operating system who holds the log open.
     """
     rows, known = _registry_rows()
     if not known:
         return set(), False
-    ids: set[str] = set()
-    for row in rows:
-        if isinstance(row, str) and row:
-            ids.add(row)
-        elif isinstance(row, dict):
-            for key in ("session_id", "sessionId", "id"):
-                value = row.get(key)
-                if isinstance(value, str) and value:
-                    ids.add(value)
-                    break
+    ids = {row for row in rows if isinstance(row, str) and row}
+    ids.update(entry.session_id for entry in _entries(rows) if not entry.gone)
     return ids, True
 
 

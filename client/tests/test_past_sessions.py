@@ -16,7 +16,9 @@ from rc_client.daemon import AGENT_REQUESTS, Daemon
 from rc_client.errors import RcError
 from rc_client.models import Session, now_ms
 from rc_client.sessions import titles
+from rc_client.sessions.channel import SessionChannel
 from rc_client.sessions.mirror import MirrorService
+from rc_client.sessions.offsets import offset_key
 from tests.helpers import load_fixture, object_validator
 from tests.past_helpers import (
     AGENTS,
@@ -306,6 +308,33 @@ async def test_an_opened_file_is_not_followed_until_somebody_writes_to_it(tmp_pa
     await scan(mirror)
     said = [event["text"] for event in await device.history("s1")]
     assert said == ["Fix the auth test", "Go on", "Going."], "nothing twice, nothing lost"
+
+
+@pytest.mark.parametrize("before", [None, "7"], ids=["not in the list", "listed and read so far"])
+async def test_an_opening_that_fails_leaves_no_mark(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: str | None
+) -> None:
+    """A mark at the end of the file would keep the next reader from all that is before it."""
+
+    async def fails(self: SessionChannel, events: Any) -> None:
+        raise OSError("disk is full")
+
+    three_sessions()
+    device = Device(tmp_path)
+    if before is not None:
+        device.hub.register_mirrored(Session("s1", DEVICE, "claude", "/work/app"))
+        device.registry.set_kv(offset_key("s1"), before)
+    with monkeypatch.context() as patch:
+        patch.setattr(SessionChannel, "restore", fails)
+        with pytest.raises(OSError):
+            await device.open("s1")
+    assert ("s1" in device.hub.entries) == (before is not None)
+    assert device.registry.get_kv(offset_key("s1")) == before
+
+    transcript("s1", [user("Go on", now_ms(), "u9")], at=now_ms())
+    await device.open("s1")
+    said = [event["text"] for event in await device.history("s1")]
+    assert said == ["Fix the auth test", "Go on"]
 
 
 # ----------------------------------------------------------------- the daemon

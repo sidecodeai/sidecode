@@ -21,8 +21,10 @@ from ....errors import RcError
 from ....logging_setup import logger
 from ....models import Session, now_ms
 from ....sessions import titles
+from ...holding import NOBODY, Holding
 from .. import rollouts
 from ..account import RATE_LIMITS
+from ..holding import terminal_holding
 from ..models import ModelCatalog, catalog_cache
 from . import dialogs, terminals, threads
 from .children import ChildIndex, started_child
@@ -235,6 +237,22 @@ class CodexDaemonService:
     def knows(self, thread_id: str) -> bool:
         """Whether this thread is the daemon's, so the rollout mirror leaves it alone."""
         return thread_id in self._known
+
+    def has_loaded(self, thread_id: str) -> bool:
+        """Whether the thread runs in the daemon, by its last word, and not only in its index."""
+        return thread_id in self._loaded
+
+    async def terminal_holding(self, thread_id: str, path: str | None) -> Holding:
+        """Whether a terminal has a thread open that the daemon has not loaded (A81).
+
+        A TUI with an app-server of its own is a client of nobody's, and the daemon lists its
+        thread like any other without a word of it. A thread the daemon has loaded is the
+        daemon's, and so is one it loads while the look goes on.
+        """
+        if self.has_loaded(thread_id):
+            return NOBODY
+        found = await terminal_holding(thread_id, path, beside_daemon=True)
+        return NOBODY if self.has_loaded(thread_id) else found
 
     def another_since(self, thread_id: str, cwd: str, moment: int) -> bool:
         """Whether a TUI of this directory may have gone on to another thread since then.
@@ -994,7 +1012,9 @@ class CodexDaemonService:
         A live subscription is proof the daemon has the thread, as speaking is:
         a session reopened after a close (A39) resumed the thread itself, and
         the index does not hear of it again until the next scan. A thread the
-        device created or holds stays `remote` when its turn ends (A58).
+        device created or holds stays `remote` when its turn ends (A58). One in
+        a TUI with an app-server of its own is nothing the daemon can speak of:
+        the mirror asks who writes its rollout, and says when nobody does.
         """
         if entry.ending:
             # A close from an app is ending the terminal's TUI (A61); it says what happened.
@@ -1003,6 +1023,8 @@ class CodexDaemonService:
         loaded = entry.session.session_id in self._loaded or (
             runner is not None and runner.subscribed
         )
+        if not loaded and self.hub.in_a_terminal_of_its_own(entry):
+            return
         origin, control = threads.resolve(
             self._created_here(entry),
             loaded=loaded,

@@ -475,6 +475,13 @@ class Registry:
     def set_kv(self, key: str, value: str) -> None:
         self._defer("INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)", (key, value))
 
+    def put_back_kv(self, key: str, value: str | None) -> None:
+        """Undo a `set_kv`: `value` is what `get_kv` said before it, None for nothing."""
+        if value is None:
+            self._defer("DELETE FROM kv WHERE key = ?", (key,))
+        else:
+            self.set_kv(key, value)
+
     # ------------------------------------------------------------ idempotency
 
     def remember_request(self, session_id: str, request_id: str, result: dict[str, Any]) -> None:

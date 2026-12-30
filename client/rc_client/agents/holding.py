@@ -20,5 +20,7 @@ class Holding:
     proc: Proc | None = None
 
 
+# The one thread the files that name a terminal are read in (`own_thread`).
+THREAD = "terminal-look"
 NOBODY = Holding(False)
 UNKNOWN = Holding(None)

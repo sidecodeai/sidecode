@@ -91,6 +91,21 @@ async def _run(
     return done.code, done.out.decode("utf-8", "replace")
 
 
+async def _in_time[**P, T](
+    kind: str, work: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+) -> T | None:
+    """What a look at the files of the processes found; None after `SCAN_TIMEOUT`.
+
+    A read of a process stuck in the kernel, or of a file on a dead mount, may never come back.
+    It costs its own thread and no more: the next look of the kind waits for it, just as long.
+    """
+    try:
+        async with asyncio.timeout(SCAN_TIMEOUT):
+            return await own_thread(kind, work, *args, **kwargs)
+    except TimeoutError:
+        return None
+
+
 def _linux_scan() -> Scan:
     procs: list[Proc] = []
     for entry in os.listdir("/proc"):
@@ -175,7 +190,8 @@ async def process_start(pid: int) -> str | None:
 async def scan_processes() -> Scan:
     """Every visible process with its pid, ppid, start marker and command line."""
     if IS_LINUX:
-        return await own_thread("processes", _linux_scan)
+        found = await _in_time("processes", _linux_scan)
+        return found if found is not None else Scan(procs=[], complete=False)
     code, out = await _run("ps", "-axww", "-o", "pid=,ppid=,lstart=,tty=,command=", env=START_ENV)
     if code != 0:
         return Scan(procs=[], complete=False)
@@ -240,6 +256,17 @@ async def process_cwds(pids: list[int]) -> tuple[dict[int, str], bool]:
     return cwds, True
 
 
+def _linux_open_paths(pids: list[int]) -> dict[int, OpenPaths]:
+    found: dict[int, OpenPaths] = {}
+    for pid in pids:
+        try:
+            cwd = os.readlink(f"/proc/{pid}/cwd")
+        except OSError:
+            cwd = ""
+        found[pid] = OpenPaths(cwd=cwd, files=_linux_fd_paths(pid))
+    return found
+
+
 def _linux_fd_paths(pid: int) -> tuple[str, ...]:
     """Every regular file this process has open, read from `/proc/<pid>/fd`."""
     fd_dir = f"/proc/{pid}/fd"
@@ -298,14 +325,8 @@ async def process_open_paths(pids: list[int]) -> tuple[dict[int, OpenPaths], boo
     if not pids:
         return {}, True
     if IS_LINUX:
-        found: dict[int, OpenPaths] = {}
-        for pid in pids:
-            try:
-                cwd = os.readlink(f"/proc/{pid}/cwd")
-            except OSError:
-                cwd = ""
-            found[pid] = OpenPaths(cwd=cwd, files=_linux_fd_paths(pid))
-        return found, True
+        found = await _in_time("open-files", _linux_open_paths, pids)
+        return (found, True) if found is not None else ({}, False)
     code, out = await _run(
         LSOF, "-n", "-P", "-w", "-p", ",".join(str(pid) for pid in pids), "-F", "pftn"
     )
@@ -356,22 +377,28 @@ async def file_writers(names: frozenset[str]) -> Writers:
     if not candidates:
         return Writers(by_path={}, complete=True)
     written, complete = await _written_paths(sorted(candidates))
-    if not complete:
-        return Writers(by_path={}, complete=False)
+    by_path = await _in_time("open-files", _by_real_path, written, candidates) if complete else None
+    return Writers(by_path=by_path or {}, complete=by_path is not None)
+
+
+def _by_real_path(
+    written: dict[int, list[str]], procs: dict[int, Proc]
+) -> dict[str, tuple[Proc, ...]]:
     by_path: dict[str, list[Proc]] = {}
     for pid, paths in written.items():
-        proc = candidates.get(pid)
+        proc = procs.get(pid)
         if proc is None:
             continue
         for path in set(paths):
             by_path.setdefault(os.path.realpath(path), []).append(proc)
-    return Writers(by_path={path: tuple(procs) for path, procs in by_path.items()}, complete=True)
+    return {path: tuple(writers) for path, writers in by_path.items()}
 
 
 async def _written_paths(pids: list[int]) -> tuple[dict[int, list[str]], bool]:
     """The regular files each pid holds open for writing. The bool is False when unknown."""
     if IS_LINUX:
-        return await own_thread("open-files", _linux_written_paths, pids), True
+        found = await _in_time("open-files", _linux_written_paths, pids)
+        return (found, True) if found is not None else ({}, False)
     code, out = await _run(
         LSOF, "-n", "-P", "-w", "-p", ",".join(str(pid) for pid in pids), "-F", "pfatn"
     )

@@ -15,7 +15,8 @@ import signal
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -23,6 +24,7 @@ from rc_client import procscan
 from rc_client.agents.claude import holders, transcripts
 from rc_client.agents.claude.holders import Holder, HolderScan
 from rc_client.agents.codex.daemon import service as service_module
+from rc_client.agents.codex.daemon.service import CodexDaemonService
 from rc_client.agents.codex.daemon.session import CodexDaemonSession
 from rc_client.channel.shim import CHANNEL_FLAG, CHANNEL_VALUE
 from rc_client.errors import RcError
@@ -499,6 +501,20 @@ async def test_the_codex_that_writes_the_rollout_now_is_the_one_ended(
     row(built, agent="codex").transcript = ROLLOUT
     tui = standing_in(process, "codex")
     writers(monkeypatch, tui)
+    machine(monkeypatch, [tui])
+    sent = signals_sent(monkeypatch)
+    assert state_of((await built.hub.archive(CLOSE))["session"]) == FILED
+    assert sent == [(process.pid, signal.SIGTERM)]
+
+
+async def test_the_shared_daemon_is_no_second_writer(
+    built: Built, process: asyncio.subprocess.Process, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It can have the rollout open as well as the TUI whose own app-server the thread is in."""
+    built.hub.codex_daemon = cast(CodexDaemonService, SimpleNamespace(ready=True))
+    row(built, agent="codex").transcript = ROLLOUT
+    tui = standing_in(process, "codex")
+    writers(monkeypatch, tui, Proc(90, 1, "s", "codex app-server --listen unix://", has_tty=False))
     machine(monkeypatch, [tui])
     sent = signals_sent(monkeypatch)
     assert state_of((await built.hub.archive(CLOSE))["session"]) == FILED

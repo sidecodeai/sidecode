@@ -1,8 +1,8 @@
 """Rule 3 of 4.4 belongs to sessions the device created and has held ever since (A64, A58).
 
-The hold A58 gives a conversation a message reached — a hand-off from `agy`'s list, a message a
-holder refused, a session continued after the person closed it — never exempts it from rules 4 and
-5: an `agy` in its directory holds it on every send.
+The hold A58 gives a conversation a message took — a hand-off from `agy`'s list, a session continued
+after the person closed it — never exempts it from rules 4 and 5: an `agy` in its directory holds it
+on every send. A message a holder refused takes nothing.
 """
 
 from __future__ import annotations
@@ -112,16 +112,16 @@ async def test_a_refused_send_grants_no_exemption(
         first = await refused(bench.hub, "Go on.")
         assert (first.code, first.message) == ("conflict", errors.HELD)
         entry = bench.entry()
-        assert entry.session.held, "A58 held it as the message reached it"
-        assert not exemption.exempt(entry), "and that hold exempts it from nothing"
+        assert not entry.session.held, "a refused message has not reached it (A58)"
+        assert not exemption.exempt(entry)
         assert control(entry) == "terminal"
         # The terminal stays in the project: every send is refused, as the first was.
         again = await refused(bench.hub, "Go on, please.")
         assert (again.code, again.message) == ("conflict", errors.HELD)
-        # It quits, so the conversation is the device's again; another comes back.
+        # It quits, so the conversation is nobody's, as it was; another comes back.
         bench.terminal_gone()
         await bench.scan()
-        assert control(entry) == "remote"
+        assert control(entry) == "none"
         bench.terminal_in_the_project()
         await bench.scan()
         assert control(entry) == "terminal", "rule 4 holds it again"

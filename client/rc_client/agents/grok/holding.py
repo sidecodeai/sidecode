@@ -1,44 +1,29 @@
 """Whether a terminal has a Grok session open, for one the update-log mirror does not follow (A81).
 
-Grok's registry lists a session for as long as a TUI is in it. Without a registry the processes that
-write the session's log are asked for, as the mirror does.
+Grok's registry has a session for as long as a TUI is in it, but not every TUI writes one, and one
+that crashed leaves its row. So it is believed when it says that somebody is there, and otherwise
+the processes that write the session's log are asked for, as the mirror does.
 """
 
 from __future__ import annotations
 
-import asyncio
-
 from ...procscan import file_writers
-from ..holding import NOBODY, UNKNOWN, Holding
+from ...rounds import own_thread
+from ..holding import NOBODY, THREAD, UNKNOWN, Holding
 from . import runtime, sessions
 
 
 async def terminal_holding(session_id: str, path: str | None) -> Holding:
-    log = path or await asyncio.to_thread(_log_of, session_id)
-    registered = await asyncio.to_thread(_registered, session_id)
-    if registered is not None:
-        return Holding(True, log) if registered else NOBODY
+    log = path or await own_thread(THREAD, _log_of, session_id)
+    active, _ = await own_thread(THREAD, sessions.active_ids)
+    if session_id in active:
+        return Holding(True, log)
     if log is None:
         return NOBODY
     writers = await file_writers(sessions.WRITERS)
     if not writers.complete:
         return UNKNOWN
     return Holding(True, log) if writers.of(log) else NOBODY
-
-
-def _registered(session_id: str) -> bool | None:
-    """Whether the registry has a TUI in this session that still runs; None without a registry.
-
-    A row can name no process, and then says only that there is one.
-    """
-    entries, read = sessions.active_entries()
-    listed, read_again = sessions.active_ids()
-    if not (read and read_again):
-        return None
-    mine = [entry for entry in entries if entry.session_id == session_id]
-    if not mine:
-        return session_id in listed
-    return any(entry.live or entry.pid <= 0 for entry in mine)
 
 
 def _log_of(session_id: str) -> str | None:
