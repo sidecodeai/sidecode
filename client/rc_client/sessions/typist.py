@@ -62,7 +62,7 @@ import os
 import re
 import time
 import unicodedata
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING
@@ -310,7 +310,8 @@ class TypedCommand:
     or `None` when the CLI said something else or the script gave up. A rename
     is `by_title`: what it waits for is the CLI's `custom-title` row, and `done`
     gets the name that row carries (A55). `bubble` shows an app the command it
-    sent, once, when the first of its row and its script tells that it ran (A80).
+    sent, once, when the first of its row and its script tells that it ran, and
+    `aliases` are the other names its row may have (A80).
     """
 
     command: str
@@ -319,6 +320,7 @@ class TypedCommand:
     seen: bool = False
     by_title: bool = False
     bubble: Callable[[], Awaitable[object]] | None = None
+    aliases: Sequence[str] = ()
     expires_at: float = field(default_factory=lambda: time.monotonic() + ECHO_WINDOW)
 
     @property
@@ -327,7 +329,8 @@ class TypedCommand:
 
     def echoed_by(self, command: str) -> bool:
         """Whether a row of `command` is this one's own (A80)."""
-        return command == self.command and time.monotonic() < self.expires_at + LATE_ECHO
+        ours = command in (self.command, *self.aliases)
+        return ours and time.monotonic() < self.expires_at + LATE_ECHO
 
     async def show(self) -> None:
         bubble, self.bubble = self.bubble, None
@@ -772,12 +775,14 @@ class Typist:
             raise
         await self.entry.channel.set_meta(effort=taken)
 
-    async def command(self, line: str, block_id: str) -> None:
+    async def command(self, line: str, block_id: str, aliases: Sequence[str] = ()) -> None:
         """A command of the session's, with what follows it: its row in the transcript is our echo.
 
-        What it does is the CLI's to show, so nothing is waited for (A80).
+        What it does is the CLI's to show, so nothing is waited for (A80). `aliases` are its other
+        names: the CLI may complete it to one of them, and records it by that one.
         """
         name = line.partition(" ")[0]
+        names = [name, *(f"/{alias}" for alias in aliases)]
         reason = untypeable(line)
         if reason is not None:
             raise RcError("bad_request", reason)
@@ -789,9 +794,9 @@ class Typist:
             raise RcError("unsupported", TOO_OLD)
         emit = self.entry.channel.emit
         bubble = partial(emit, "user_message", block_id=block_id, text=line, source="remote")
-        pending = self.control.expect_echo(self.entry, name, bubble)
+        pending = self.control.expect_echo(self.entry, names, bubble)
         try:
-            await self._enter(line, bare=line == name)
+            await self._enter(line, names if line == name else ())
         except RcError:
             self.control.unclaim(self.entry, pending)
             raise
@@ -981,12 +986,12 @@ class Typist:
             held = prompt_box((await self.link.screen()).text)
         return held
 
-    async def _enter(self, command: str, bare: bool = False) -> None:
+    async def _enter(self, command: str, names: Sequence[str] = ()) -> None:
         """Run a command, once the prompt box is seen to hold its line and nothing else (A79).
 
         The redraw shows the box as it is, so words of the person's, however they
         came there, are never sent with the command: its letters are taken back.
-        `bare` is a command of the session's that may take words and came without (A80).
+        `names` are those of a command of the session's that may take words and came without (A80).
         """
         if not self._checkable:
             self._ran = True
@@ -994,8 +999,8 @@ class Typist:
             return
         try:
             await self._enter_checked(command)
-            if bare:
-                await self._enter_completed(command)
+            if names:
+                await self._enter_completed(names)
         except TerminalSilent:
             self._leave(command, None)
             raise
@@ -1027,26 +1032,32 @@ class Typist:
         theirs = held and _letters(held) != _letters(command)
         raise RcError("conflict", UNSENT if theirs else BUSY)
 
-    async def _enter_completed(self, command: str) -> None:
+    async def _enter_completed(self, names: Sequence[str]) -> None:
         """Press Enter once more where the first only completed the command (A80).
 
         Claude Code does that to one whose head names its words (`arguments: [issue]`) and that
-        came without any. The box held the command alone before, so what stands behind it now is
-        the CLI's hint, unless the person has used the keyboard since. A command that stays in the
-        box all the same is taken back, and refused.
+        came without any, and may give it another of its `names` then. The box held the command
+        alone before, so what stands behind it now is the CLI's hint, unless the person has used the
+        keyboard since. A command that stays in the box all the same is taken back, and refused, and
+        so is one of a name nobody asked for.
         """
         for once_more in (True, False):
-            held = await self._after_enter(command)
-            if held is None or not still_there(held, command):
+            held = await self._after_enter(names[0])
+            if held is None or not held.startswith("/"):
                 return
+            name = max((name for name in names if still_there(held, name)), key=len, default=None)
             if self._disturbed(await self.link.state()):
-                self._leave(command, held)
+                if name is None:
+                    return
+                self._leave(name, held)
                 raise RcError("conflict", UNSENT)
-            if not once_more or not completed(held, command) or self._asking:
-                break
-            await self.link.keys(ENTER, clear=True)
-        await self._take_back(f"{command} ", held)
-        raise RcError("conflict", ANSWER_FIRST if self._asking else BUSY)
+            if once_more and name and completed(held, name) and not self._asking:
+                await self.link.keys(ENTER, clear=True)
+                continue
+            # The name in the box may go on where ours ends; a Backspace too many finds it empty.
+            stays = max(name or "", held.split()[0], key=len)
+            await self._take_back(f"{stays} ", held)
+            raise RcError("conflict", ANSWER_FIRST if self._asking else BUSY)
 
     async def _after_enter(self, command: str) -> str | None:
         """What the box holds once Enter was pressed; the bare command may only be not gone yet."""

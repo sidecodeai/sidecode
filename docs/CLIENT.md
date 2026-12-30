@@ -2571,6 +2571,13 @@ there all the same after that, or whose hint a narrow window draws into the midd
 taken back and refused as `conflict`. The app's `user_message` waits for that look, or for the
 command's row where that is read first. Seen on Claude Code 2.1.358.
 
+A skill whose head has a `name` other than its folder's is listed by that name, with the folder's among
+its `aliases`, and the CLI turns the one into the other: the hint stands behind `/folder-name` in the
+box, and the row says `/folder-name`, with words or without. So the script and the claim on the row take
+any name of the command (`commands.other_names`). A box that holds a command of another name after Enter,
+though nobody has touched the keyboard, is taken back and refused as well, so an app is never told that
+a command ran which still stands there.
+
 A CLI older than 2.1.339, or of a version that cannot be read, has no box to look at. Its session offers
 `/compact` alone (`SharedControl.takes`). Another command, sent from a list an app has kept, is
 `unsupported`, "this Claude Code is too old to be sent this command; update it on the computer", and a

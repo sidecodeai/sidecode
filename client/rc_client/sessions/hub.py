@@ -1512,8 +1512,10 @@ class SessionHub:
         if entry.shared is not None:
             # A40: a Claude channel carries no commands, so the device types
             # this one into the terminal instead, under the same lock.
-            line = slash.line(await self._agents_commands(entry), name, argument)
-            await self.shared.run_command(entry, line, request_id or str(uuid.uuid4()))
+            listed = await self._agents_commands(entry)
+            line = slash.line(listed, name, argument)
+            block_id = request_id or str(uuid.uuid4())
+            await self.shared.run_command(entry, line, block_id, slash.other_names(listed, name))
             typed: dict[str, Any] = {}
             if request_id:
                 self.registry.remember_request(session_id, request_id, typed)

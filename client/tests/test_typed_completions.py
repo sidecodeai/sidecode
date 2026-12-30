@@ -1,7 +1,8 @@
 """A command with named words that is sent without any (A80), as Claude Code 2.1.358 takes it.
 
 The first Enter only completes it: the box then holds the command, a space and a hint of its words,
-no row is written and nothing goes to the model. The next Enter runs it.
+no row is written and nothing goes to the model. The next Enter runs it. A skill whose head has a
+`name` of its own is completed, and recorded, by the name of its folder instead.
 """
 
 from __future__ import annotations
@@ -10,9 +11,11 @@ from typing import Any
 
 import pytest
 
+from rc_client.agents.claude import initialize
 from rc_client.sessions import typist
 from rc_client.sessions.shared import SharedState
-from tests.test_typed_commands import harness, refusal, run
+from tests.test_claude_command_lists import answered
+from tests.test_typed_commands import TIDY, harness, refusal, run
 from tests.test_typist import Harness
 from tests.test_typist_in_turn import BoxTerminal
 
@@ -22,30 +25,46 @@ ENTER_AND_LOOK = [typist.ENTER, typist.REDRAW]
 
 
 class Completing(BoxTerminal):
-    """Takes `needed` Enters for a command without words, and shows the hint after the first."""
+    """Takes `needed` Enters for `/tidy` without words, and shows the hint after the first.
 
-    def __init__(self, hint: str = "[issue] [priority]", needed: int = 2, **known: Any) -> None:
+    `name` is the one the first completes it to.
+    """
+
+    def __init__(
+        self, hint: str = "[issue] [priority]", needed: int = 2, name: str = "/tidy", **known: Any
+    ) -> None:
         super().__init__(in_turn=False, **known)
         self.hint = hint
         self.needed = needed
+        self.name = name
         self.entered = 0
 
     def _press(self, data: str) -> None:
         whole = self.box
-        if data == typist.ENTER and whole.rstrip() == "/tidy":
+        if data == typist.ENTER and whole in ("/tidy", f"{self.name} "):
             self.entered += 1
             if self.entered < self.needed:
-                self.box = "/tidy "
+                self.box = f"{self.name} "
                 return
-            self.box = "/tidy"
-        if data == typist.REDRAW and whole == "/tidy ":
+            self.box = self.name
+        if data == typist.REDRAW and whole == f"{self.name} ":
             self.box = self.shown()
         super()._press(data)
         if data == typist.REDRAW:
             self.box = whole
 
     def shown(self) -> str:
-        return f"/tidy  {self.hint}"
+        return f"{self.name}  {self.hint}"
+
+
+@pytest.fixture
+def neat(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The names of `/tidy` where its head gives it that one, and its folder others."""
+
+    async def asked(*argv: str, **how: Any) -> Any:
+        return answered({**TIDY, "aliases": ["neat", "tidy-up"]})
+
+    monkeypatch.setattr(initialize, "run_helper", asked)
 
 
 @pytest.mark.parametrize("hint", ["[issue] [priority]", "<what>", "[issue]\n  [priority]"])
@@ -61,6 +80,33 @@ async def test_a_command_enter_only_completed_is_entered_once_more(
     assert (terminal.box, terminal.sent) == ("", ["/tidy"])
     assert [event["text"] for event in harness.events("user_message")] == ["/tidy"]
     assert await harness.hub.shared.typed_command(entry, "/tidy") is True
+
+
+@pytest.mark.usefixtures("neat")
+@pytest.mark.parametrize("name", ["/neat", "/tidy-up"])
+async def test_a_command_completed_to_its_other_name_is_entered_once_more(
+    harness: Harness, name: str
+) -> None:
+    terminal = Completing(name=name)
+    entry = await harness.attach(terminal)
+
+    await run(harness, "tidy")
+
+    assert (terminal.box, terminal.sent, terminal.entered) == ("", [name], 2)
+    assert [event["text"] for event in harness.events("user_message")] == ["/tidy"]
+    assert await harness.hub.shared.typed_command(entry, name) is True
+
+
+@pytest.mark.usefixtures("neat")
+async def test_the_row_of_a_command_may_have_its_other_name(harness: Harness) -> None:
+    """Seen with and without words. The session takes the next command once the row is read."""
+    entry = await harness.attach(BoxTerminal(in_turn=False))
+
+    await run(harness, "tidy", "notes.md")
+
+    assert await harness.hub.shared.typed_command(entry, "/neat notes.md") is True
+    assert entry.shared is not None and entry.shared.injectable
+    assert await harness.hub.shared.typed_command(entry, "/neat notes.md") is False
 
 
 @pytest.mark.parametrize("words", [None, "notes.md"])
@@ -106,6 +152,27 @@ async def test_a_command_that_stays_all_the_same_is_taken_back_and_refused(
     terminal = Completing(needed=9)
     await refused_and_gone(harness, terminal)
     assert terminal.entered == 2
+
+
+async def test_a_command_completed_to_a_name_nobody_asked_for_is_not_run(harness: Harness) -> None:
+    terminal = Completing(name="/tidy-everything")
+    await refused_and_gone(harness, terminal)
+    assert terminal.entered == 1
+
+
+async def test_a_command_the_person_begins_after_ours_ran_is_theirs(harness: Harness) -> None:
+    class Next(BoxTerminal):
+        def _press(self, data: str) -> None:
+            super()._press(data)
+            if data == typist.ENTER:
+                self.box, self.idle_for = "/mo", 0.0
+
+    terminal = Next(in_turn=False)
+    await harness.attach(terminal)
+
+    await run(harness, "tidy")
+
+    assert (terminal.box, terminal.sent) == ("/mo", ["/tidy"])
 
 
 @pytest.mark.parametrize("shown", ["/tidy", "/ti[iss\ndy"])

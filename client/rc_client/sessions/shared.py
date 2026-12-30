@@ -69,7 +69,7 @@ import math
 import re
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -1805,10 +1805,14 @@ class SharedControl:
             pending.resolve(None)
 
     def expect_echo(
-        self, entry: SessionEntry, command: str, bubble: Callable[[], Awaitable[object]]
+        self, entry: SessionEntry, names: Sequence[str], bubble: Callable[[], Awaitable[object]]
     ) -> TypedCommand:
-        """Claim the row of a command typed for an app, and the turn it may begin (A80)."""
-        pending = self.expect(entry, command)
+        """Claim the row of a command typed for an app, and the turn it may begin (A80).
+
+        `names` begins with the one typed; the row may have any of them.
+        """
+        pending = self.expect(entry, names[0])
+        pending.aliases = tuple(names[1:])
         pending.bubble = bubble
         state = entry.shared
         assert state is not None
@@ -1934,10 +1938,12 @@ class SharedControl:
             return listed
         return [command for command in listed if f"/{command.name}" == COMPACT_COMMAND]
 
-    async def run_command(self, entry: SessionEntry, line: str, block_id: str) -> None:
+    async def run_command(
+        self, entry: SessionEntry, line: str, block_id: str, aliases: Sequence[str]
+    ) -> None:
         """Run one slash command the session offers by typing its line (A40, A80)."""
         async with entry.lock:
-            await Typist(entry, self.terminal(entry), self).command(line, block_id)
+            await Typist(entry, self.terminal(entry), self).command(line, block_id, aliases)
 
     async def typed_command(self, entry: SessionEntry, text: str) -> bool:
         """A `<command-name>` row: ours, or the person's own keystrokes (A32).
