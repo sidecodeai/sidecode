@@ -157,6 +157,7 @@ describe('the list', () => {
   it.each([
     ['a press', () => press(strings.files.again)],
     ['Enter', () => user.keyboard('{Enter}')],
+    ['Send', send],
   ])('says that it could not be read, and tries again with %s', async (_, retry) => {
     page = async () => Promise.reject(new Error('gone'));
     render(composer());

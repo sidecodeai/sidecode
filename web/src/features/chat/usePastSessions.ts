@@ -39,7 +39,7 @@ export interface PastList extends FieldList, Shown {
   open: (row: PastSession) => void;
   loadMore: () => void;
   retry: () => void;
-  /** `/resume` was sent: the marked session opens, or the list does where there is none to see. */
+  /** `/resume` was sent: the marked session opens. Without one the list does, and is read again if it could not be. */
   onSend: () => void;
 }
 
@@ -135,10 +135,13 @@ export function usePastSessions({
     onKeyDown,
     onSend: () => {
       if (words === null) onAsk();
-      else if (isAway) {
+      else if (marked) open(marked);
+      else {
         setIsAway(false);
+        if (state === 'failed') retry();
+        // The press took the focus along, and the keys of the list are the field's.
         fieldRef.current?.focus();
-      } else if (marked) open(marked);
+      }
     },
   };
 }
