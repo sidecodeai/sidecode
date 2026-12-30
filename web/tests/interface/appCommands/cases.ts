@@ -78,6 +78,7 @@ export const sends: readonly Question[] = [
   { name: 'a path', can: ALL, device: DEVICE, draft: '/usr/bin/env is missing' },
   { name: 'a slash inside a message', can: ALL, device: DEVICE, draft: 'run /compact' },
   { name: 'a slash alone', can: ALL, device: DEVICE, draft: '/' },
+  { name: 'a line break behind the name', can: ALL, device: DEVICE, draft: '/compact\nkeep the plan' },
   {
     name: 'not possible here, with words behind it',
     can: [],

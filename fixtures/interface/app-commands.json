@@ -311,6 +311,13 @@
       "goes": "message"
     },
     {
+      "name": "a line break behind the name",
+      "can": ["resume", "new", "model", "effort", "speed", "permissions", "rename"],
+      "device": ["compact", "status", "skills", "skill:pdf-tables"],
+      "draft": "/compact\nkeep the plan",
+      "goes": "message"
+    },
+    {
       "name": "not possible here, with words behind it",
       "can": [],
       "device": ["compact", "status", "skills", "skill:pdf-tables"],
