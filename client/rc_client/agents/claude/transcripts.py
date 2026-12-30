@@ -568,7 +568,8 @@ class TranscriptTailer:
         """Where the context was compacted, or a command only the person hears of.
 
         Amendment A32: the summary that follows a compaction is not a block, so
-        this line is all an app hears about it, exactly as it does for Codex.
+        this line is all an app hears about it, exactly as it does for Codex. Where
+        a `/compact` failed there is no such line, and the CLI's reason stands for it.
         """
         if markers.is_compact_boundary(row):
             return [Emit("notice", {"level": "info", "text": COMPACTION_NOTICE})]
@@ -581,7 +582,13 @@ class TranscriptTailer:
         if markers.is_command_output(said):
             # No turn is over with it: a command of this kind may be answered in the middle of one.
             self.last_message = ""
-            return [Emit(COMMAND_OUTPUT, {"text": said})]
+            reported = [Emit(COMMAND_OUTPUT, {"text": said})]
+            nothing = markers.uncompacted(row)
+            if nothing is not None:
+                level, reason = nothing
+                shown = {"level": level, "text": reason[:MAX_ERROR_CHARS]}
+                reported.append(Emit("notice", shown))
+            return reported
         command = markers.typed_command(said)
         return self._command(row, command) if command is not None else []
 
@@ -710,7 +717,23 @@ class TranscriptTailer:
         command = markers.typed_command(said)
         if command is not None:
             return self._command(row, command)
+        if not markers.is_from_someone(row):
+            command = markers.shell_command(said)
+            if command is not None:
+                return self._publish(row, command, "terminal")
+            if markers.is_shell_output(said):
+                return self._shell_output(row)
         return self._words(row, said)
+
+    def _shell_output(self, row: dict[str, Any]) -> list[Emit]:
+        """What a command of the prompt's shell mode printed, which is no message.
+
+        The CLI writes it with the command, once that has ended, and then has the model answer,
+        unless the person has set that off (`respondToBashCommands`): the row of a turn names it.
+        """
+        if row.get("turnOrigin"):
+            self._begin_turn("terminal")
+        return []
 
     def _hidden_turn(self, row: dict[str, Any], text: str, expanding: bool) -> list[Emit]:
         """A row the CLI hides that starts a turn all the same, or sends one on (A51).

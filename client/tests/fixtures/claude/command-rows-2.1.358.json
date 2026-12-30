@@ -361,6 +361,177 @@
         "rowSource": "local",
         "uuid": "row-2"
       }
+    ],
+    "compact failed": [
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"
+        },
+        "rowSource": "local",
+        "uuid": "row-0"
+      },
+      {
+        "type": "system",
+        "subtype": "local_command",
+        "isMeta": false,
+        "content": "<local-command-stderr>Error during compaction: API Error: 400 the stand-in refuses to summarise</local-command-stderr>",
+        "commandRun": {
+          "command": "compact",
+          "args": ""
+        },
+        "level": "info",
+        "uuid": "row-1"
+      }
+    ],
+    "compact blocked": [
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"
+        },
+        "rowSource": "local",
+        "uuid": "row-0"
+      },
+      {
+        "type": "system",
+        "subtype": "local_command",
+        "isMeta": false,
+        "content": "<local-command-stderr>Compaction blocked by PreCompact hook: [echo not now >&2; exit 2]: not now</local-command-stderr>",
+        "commandRun": {
+          "command": "compact",
+          "args": ""
+        },
+        "level": "info",
+        "uuid": "row-1"
+      }
+    ],
+    "nothing to compact": [
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"
+        },
+        "rowSource": "local",
+        "uuid": "row-0"
+      },
+      {
+        "type": "system",
+        "subtype": "local_command",
+        "isMeta": false,
+        "content": "<local-command-stdout>Not enough messages to compact.</local-command-stdout>",
+        "commandRun": {
+          "command": "compact",
+          "args": ""
+        },
+        "level": "info",
+        "uuid": "row-1"
+      }
+    ],
+    "shell": [
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<bash-input>echo hi</bash-input>"
+        },
+        "rowSource": "local",
+        "uuid": "row-0"
+      },
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>"
+        },
+        "rowSource": "local",
+        "turnOrigin": "human",
+        "uuid": "row-1"
+      },
+      {
+        "type": "assistant",
+        "message": {
+          "role": "assistant",
+          "model": "claude-opus-5-6",
+          "content": [
+            {
+              "type": "text",
+              "text": "ok"
+            }
+          ],
+          "stop_reason": "end_turn"
+        },
+        "uuid": "row-2"
+      }
+    ],
+    "shell with an error": [
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<bash-input>ls /nowhere-at-all; echo a <b> & c</bash-input>"
+        },
+        "rowSource": "local",
+        "uuid": "row-0"
+      },
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<bash-stdout></bash-stdout><bash-stderr>(eval):1: parse error near `&amp;'\n</bash-stderr>"
+        },
+        "rowSource": "local",
+        "turnOrigin": "human",
+        "uuid": "row-1"
+      },
+      {
+        "type": "assistant",
+        "message": {
+          "role": "assistant",
+          "model": "claude-opus-5-6",
+          "content": [
+            {
+              "type": "text",
+              "text": "ok"
+            }
+          ],
+          "stop_reason": "end_turn"
+        },
+        "uuid": "row-2"
+      }
+    ],
+    "shell unanswered": [
+      {
+        "type": "user",
+        "isMeta": true,
+        "message": {
+          "role": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>"
+        },
+        "rowSource": "harness",
+        "uuid": "row-0"
+      },
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<bash-input>echo hi</bash-input>"
+        },
+        "rowSource": "local",
+        "uuid": "row-1"
+      },
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>"
+        },
+        "rowSource": "local",
+        "uuid": "row-2"
+      }
     ]
   }
 }

@@ -53,6 +53,12 @@ _RENAMES = frozenset({"rename", "name"})
 # like the other tags a command leaves behind.
 _OUTPUT = "<local-command-"
 _CAVEAT = "<local-command-caveat>"
+_ANSWER = re.compile(r"<local-command-(stdout|stderr)>(.*?)</local-command-\1>", re.DOTALL)
+_STYLES = re.compile(r"\x1b\[[0-9;]*m")
+
+# What the prompt's shell mode leaves: the command, and what that printed.
+_SHELL_COMMAND = re.compile(r"\s*<bash-input>(.*)</bash-input>\s*", re.DOTALL)
+_SHELL_OUTPUT = ("<bash-stdout>", "<bash-stderr>")
 
 
 def is_compaction_summary(row: Mapping[str, Any]) -> bool:
@@ -114,6 +120,20 @@ def local_command(row: Mapping[str, Any]) -> str | None:
     return content if isinstance(content, str) else None
 
 
+def uncompacted(row: Mapping[str, Any]) -> tuple[str, str] | None:
+    """Why a `/compact` compacted nothing, in the CLI's words behind the level of the notice.
+
+    It failed or was blocked, or there was nothing to compact. `None` for any other row: a
+    compaction that was done is answered in a `user` row. Asked only of `system` rows, as above.
+    """
+    run = row.get("commandRun")
+    found = _ANSWER.search(local_command(row) or "")
+    if found is None or not isinstance(run, Mapping) or run.get("command") != "compact":
+        return None
+    reason = _STYLES.sub("", found.group(2)).strip()
+    return ("error" if found.group(1) == "stderr" else "info", reason) if reason else None
+
+
 def informational(row: Mapping[str, Any]) -> str | None:
     """A line the CLI put into the conversation in its own name, or `None`.
 
@@ -143,6 +163,17 @@ def typed_command(text: str) -> str | None:
     found = _ARGS.search(body)
     args = found.group(1).strip() if found else ""
     return f"{name} {args}" if args else name
+
+
+def shell_command(text: str) -> str | None:
+    """The command the person ran in the prompt's shell mode, as they typed it, or `None`."""
+    match = _SHELL_COMMAND.fullmatch(text)
+    return f"! {match.group(1).strip()}" if match is not None else None
+
+
+def is_shell_output(text: str) -> bool:
+    """Whether the text is what a command of the shell mode printed, which nobody said."""
+    return text.lstrip().startswith(_SHELL_OUTPUT)
 
 
 def is_rename(text: str) -> bool:

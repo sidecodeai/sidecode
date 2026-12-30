@@ -1733,8 +1733,17 @@ them: whose words a row holds is a different question from whether it holds any.
 - **The CLI's reply to a command.** `<local-command-stdout>` carries terminal escapes and is no
   block, but it is the end of what the command did, so it ends a turn that was running as `completed`
   and clears the memory above, which is what lets the same command typed twice be published twice.
-  In a `system` row it ends no turn, as such a command may be answered in the middle of one.
+  In a `system` row it ends no turn, as such a command may be answered in the middle of one. The
+  reason a `/compact` failed for, or was blocked by a hook of the person's, is one of those, in
+  `<local-command-stderr>`. No compaction follows to tell of, so it is a `notice` of level `error`, in
+  the CLI's words. "Not enough messages to compact." comes in a `<local-command-stdout>` of the same
+  kind of row and is one of level `info`.
   `<local-command-caveat>`, `<command-message>` and `<command-args>` on their own stay hidden.
+- **A command of the prompt's shell mode.** Once it has ended, the CLI writes `<bash-input>` and, in a
+  row of its own, `<bash-stdout>` with `<bash-stderr>`. The first is the person's keystrokes,
+  `! echo hi`; what the command printed is nobody's message and has no event of ours, so it is left
+  out. The model then answers, and the output's row names that turn (`turnOrigin`). It does not when
+  the person has set `respondToBashCommands` off, and then no turn begins. Seen on 2.1.358.
 
 ### What the terminal chose
 

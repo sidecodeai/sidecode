@@ -3250,7 +3250,8 @@ A queue holding two messages, the second with two files, which can be removed bu
 System lines: context compaction, takeover, reconnect. A Claude compaction reaches the apps this
 way too: the device emits this line for the `compact_boundary` row a transcript records, or for
 the `compact_boundary` system message the SDK streams, and the summary itself is never a block
-(A32).
+(A32). A `/compact` that compacted nothing records no such row, and the line then gives the CLI's
+own reason: `error` where it failed or was blocked, `info` where there was nothing to compact (A80).
 
 `fixtures/events/notice.json`
 
@@ -7027,8 +7028,8 @@ the `compact_boundary` row the `notice` of 5.13, as a Codex compaction already d
 interruption produces no block and ends the turn with `stop_reason: "interrupted"`; and the slash
 command is the person's, `user_message {source: "terminal"}` with the command and its argument as
 typed, once, though the CLI records `/compact` twice, and it starts no turn. The CLI's own reply to
-a command (`<local-command-stdout>`) stays out of the timeline and ends a running turn. See 5.2,
-5.13 and 9.2.
+a command (`<local-command-stdout>`) stays out of the timeline and ends a running turn; since A80
+the reason a `/compact` compacted nothing is a `notice`. See 5.2, 5.13 and 9.2.
 
 **2026-09-15 A33 — how an agent is signed in, and what is left of its quota.** A person with
 several machines could not tell from a phone which of them ran Claude Code on the Max account and
