@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import os
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from ...tailing import FileTail
@@ -72,6 +74,11 @@ def discover(limit: int = MAX_ROLLOUTS, max_age_days: int = MAX_AGE_DAYS) -> lis
             RolloutInfo(thread_id=head.thread_id, path=path, cwd=head.cwd, size=size, mtime=mtime)
         )
     return found
+
+
+def session_paths() -> Iterator[Path]:
+    """Every rollout there is that Codex has neither packed away nor archived."""
+    return SESSIONS_DIR.glob("*/*/*/rollout-*.jsonl")
 
 
 def rollout_paths(thread_ids: set[str]) -> dict[str, list[str]]:

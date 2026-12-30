@@ -69,7 +69,7 @@ def find(session_id: str) -> Path | None:
         return None
     candidates: list[tuple[float, Path]] = []
     for path in runtime.sessions_dir().glob(f"*/*_{session_id}.jsonl"):
-        header = _header(path)
+        header = read_header(path)
         if header is None or header.get("id") != session_id:
             continue
         try:
@@ -129,7 +129,7 @@ def branch(session_id: str, path: str | None) -> list[dict[str, Any]]:
     try:
         with file.open("rb") as handle:
             for raw in handle:
-                entry = _parse(raw)
+                entry = parse_entry(raw)
                 entry_id = entry.get("id") if entry is not None else None
                 if entry is None or entry.get("type") == "session" or not isinstance(entry_id, str):
                     continue
@@ -159,18 +159,18 @@ def _session_path(session_id: str, path: str | None) -> Path | None:
         return None
     if root not in file.parents or not file.is_file():
         return None
-    header = _header(file)
+    header = read_header(file)
     return file if header is not None and header.get("id") == session_id else None
 
 
-def _header(path: Path) -> dict[str, Any] | None:
+def read_header(path: Path) -> dict[str, Any] | None:
     """The first line of the file when it is a session header."""
     try:
         with path.open("rb") as handle:
             first = handle.readline(MAX_HEADER_BYTES)
     except OSError:
         return None
-    entry = _parse(first)
+    entry = parse_entry(first)
     return entry if entry is not None and entry.get("type") == "session" else None
 
 
@@ -182,7 +182,7 @@ def _leaf(path: Path) -> Leaf:
     try:
         with path.open("rb") as handle:
             for raw in handle:
-                entry = _parse(raw)
+                entry = parse_entry(raw)
                 if entry is None:
                     continue
                 if header is None:
@@ -208,7 +208,7 @@ def _leaf(path: Path) -> Leaf:
     return Leaf(parent, ids, terminated)
 
 
-def _parse(raw: bytes) -> dict[str, Any] | None:
+def parse_entry(raw: bytes) -> dict[str, Any] | None:
     """One line as an object, or `None` for a blank or unreadable one."""
     line = raw.strip()
     if not line:

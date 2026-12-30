@@ -24,6 +24,8 @@ from ..errors import RcError
 from ..models import AgentInfo, Command, Session
 from .base import SessionRunner
 from .detection import Detections
+from .holding import NOBODY, Holding
+from .past import OpenedSession, PastPage, PastQuery
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
     from ..config import MirrorConfig
@@ -104,6 +106,26 @@ class CommandsSpec:
     # As in `DetectContext`.
     claude_sources: Sequence[str] = DEFAULT_CLAUDE_SETTING_SOURCES
     codex_daemon: CodexDaemonService | None = None
+
+
+@dataclass(slots=True)
+class PastSpec:
+    """What an adapter reads its agent's older sessions with (A81)."""
+
+    # The agent's executable, where there is one.
+    path: str | None = None
+    codex_daemon: CodexDaemonService | None = None
+
+
+# `async def past_sessions(spec, query) -> PastPage` and `async def open_past(spec, session_id) ->
+# OpenedSession | None` on a plugin module whose agent lists `past_sessions`: a page of what the
+# agent has on this computer, and one session of it, None when there is no such session. Neither
+# starts the agent or tells it anything.
+PastHook = Callable[[PastSpec, PastQuery], Awaitable[PastPage]]
+OpenHook = Callable[[PastSpec, str], Awaitable[OpenedSession | None]]
+# `async def terminal_holding(session_id, path) -> Holding` on a plugin module, when a terminal can
+# have one of the agent's sessions open without any scan of the device's following it.
+HoldingHook = Callable[[str, str | None], Awaitable[Holding]]
 
 
 # `async def commands(spec) -> list[Command]` on a plugin module, for the list it knows without
@@ -285,6 +307,28 @@ async def offline_skills(agent: str, spec: CommandsSpec) -> str | None:
     """What `/skills` says in a session with no live process (A82); None to go by its commands."""
     hook = cast("SkillsHook | None", getattr(await load(agent), "skills", None))
     return await hook(spec) if hook is not None else None
+
+
+async def past_sessions(agent: str, spec: PastSpec, query: PastQuery) -> PastPage:
+    """One page of the sessions `agent` has on this computer (A81)."""
+    hook = cast("PastHook | None", getattr(await load(agent), "past_sessions", None))
+    if hook is None:
+        raise RcError("unsupported", f"the older {agent} sessions cannot be listed from here")
+    return await hook(spec, query)
+
+
+async def open_past(agent: str, spec: PastSpec, session_id: str) -> OpenedSession | None:
+    """One of those sessions with its history, or None when the agent has no such session (A81)."""
+    hook = cast("OpenHook | None", getattr(await load(agent), "open_past", None))
+    if hook is None:
+        raise RcError("unsupported", f"the older {agent} sessions cannot be opened from here")
+    return await hook(spec, session_id)
+
+
+async def terminal_holding(agent: str, session_id: str, path: str | None) -> Holding:
+    """Whether a terminal has a session open, whose file is `path` where that is known (A81)."""
+    hook = cast("HoldingHook | None", getattr(await load(agent), "terminal_holding", None))
+    return await hook(session_id, path) if hook is not None else NOBODY
 
 
 async def close_terminal_in_agent(agent: str, spec: CloseSpec) -> bool:

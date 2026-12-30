@@ -64,7 +64,8 @@
     "attachments",
     "effort",
     "history",
-    "commands"
+    "commands",
+    "past_sessions"
   ],
   "attach": null,
   "accounts": [

@@ -7,9 +7,11 @@ import asyncio
 from ...channel import shim
 from ...channel.versions import runs_tool_batch_hooks
 from ...models import AgentInfo, Choice, Command
+from ...rounds import own_thread
 from ..base import SessionRunner
-from ..registry import CloseSpec, CommandsSpec, DetectContext, RenameSpec, RunnerSpec
-from . import account, command_lists, ending, model_names, personal, renaming, runtime
+from ..past import OpenedSession, PastPage, PastQuery
+from ..registry import CloseSpec, CommandsSpec, DetectContext, PastSpec, RenameSpec, RunnerSpec
+from . import account, command_lists, ending, model_names, past, personal, renaming, runtime
 from .adapter import ClaudeRunner
 from .commands import offered
 
@@ -47,6 +49,8 @@ CAPABILITIES = [
     # A command is the text of a turn on a session the device runs, and typed into the
     # terminal of a shared one (A40, A80).
     "commands",
+    # A81: the transcripts, however old.
+    "past_sessions",
     # A55: the SDK's `rename_session` request, `/rename` typed into a terminal, or
     # the transcript's own rows.
     "rename",
@@ -62,6 +66,8 @@ SHARED_SETTINGS_KEYS = ["model", "effort"]
 # `default` means "do not pass a model"; the real id arrives from the SDK init
 # message and is reported later as `meta.model`.
 DEFAULT_MODEL = "default"
+# The thread the transcripts are read on for a page of older sessions (`own_thread`).
+PAST_THREAD = "past-claude"
 
 
 async def detect(context: DetectContext) -> AgentInfo:
@@ -130,6 +136,15 @@ async def rename(spec: RenameSpec) -> str:
 async def close_terminal(spec: CloseSpec) -> bool:
     """A61: quit the CLI a terminal runs the session in (`ending.py`)."""
     return await ending.close_terminal(spec)
+
+
+async def past_sessions(spec: PastSpec, query: PastQuery) -> PastPage:
+    """A81: the sessions Claude Code has a transcript of (`past.py`)."""
+    return await own_thread(PAST_THREAD, past.page, query)
+
+
+async def open_past(spec: PastSpec, session_id: str) -> OpenedSession | None:
+    return await own_thread(PAST_THREAD, past.open_session, session_id)
 
 
 async def build_runner(spec: RunnerSpec) -> SessionRunner:

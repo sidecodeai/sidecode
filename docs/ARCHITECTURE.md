@@ -47,6 +47,13 @@ The voice assistant, the task board, the MCP connector, the project summaries an
 replies read conversations for what they do, and dictation polish is given messages by the app; each
 has its section below.
 
+A page of the sessions an agent has on a computer (`device.sessions`, A81) passes in the same way:
+it goes to the one connection that asked, and the gateway neither indexes the titles and folders in
+it nor writes them to a log. `session.open` brings one of those sessions into the list. Like
+`session.create` it names its device, because the gateway need not know the session yet. The gateway
+learns of it from the `session.updated` the device publishes, and lists it under the time it was
+last used, not the time it was opened.
+
 ### What one process is allowed to hold
 
 The container has 2 GiB (`mem_limit` in `docker-compose.yml`), and two kinds of frame are large. A

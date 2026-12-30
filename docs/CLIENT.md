@@ -371,7 +371,7 @@ What each agent advertises:
 | Permission modes | `default` (Ask before edits), `acceptEdits` (Auto-accept edits), `plan` (Plan mode), `bypassPermissions` (Bypass permissions) | `untrusted` (Ask for everything), `on-request` (Ask when needed), `never` (Never ask) | `default` (Ask when needed), `acceptEdits` (Auto-accept edits), `auto` (Auto mode), `dontAsk` (Deny unless allowed), `plan` (Plan mode), `bypassPermissions` (Bypass permissions) | `untrusted` (Ask for everything), `on-request` (Ask when needed, the default), `never` (Never ask). pi has none of its own; these are the device's, enforced by the extension it loads into every pi session (A26) |
 | Efforts | `low`, `medium`, `high`, `xhigh`, `max` | Whatever the catalogue reports, clamped per model, from `minimal` to `ultra` | The union of the models' `reasoning_efforts`, weakest first, clamped per model when a session runs | pi's thinking levels: `off`, `low`, `medium`, `high`. `minimal`, `xhigh` and `max` exist too, but pi only says which of them a model exposes once a session is running, so they are advertised only when one of them is the person's own saved default |
 | Speeds | none | The `serviceTiers` the catalogue lists, in catalogue order and with their own labels: `priority` ("Fast") today. `AgentInfo.speeds` is the union over every model; a model that lists none can run at no tier | none | none |
-| Capabilities | `takeover`, `interrupt`, `queue`, `attachments`, `effort`, `history`, `worktree`, `commands`, `rename`, `close_terminal` | `interrupt`, `queue`, `steer`, `history`, `worktree`, `attachments`, `effort`, `commands`, `rename`, `close_terminal` | `worktree`, `interrupt`, `queue`, `attachments`, `effort`, `history`, `commands`, and `rename` and `close_terminal` only while leader mode is ready, because both go through the leader (A55, A61). `attachments` although Grok takes no image in a prompt: the files are written to disk and the prompt names them (A49) | `worktree`, `interrupt`, `queue`, `steer`, `attachments`, `effort`, `history`, `commands`, `rename`, `close_terminal`. `attachments` is images alone: pi takes them as base64 content on the prompt and refuses everything else |
+| Capabilities | `takeover`, `interrupt`, `queue`, `attachments`, `effort`, `history`, `worktree`, `commands`, `past_sessions`, `rename`, `close_terminal` | `interrupt`, `queue`, `steer`, `history`, `worktree`, `attachments`, `effort`, `commands`, `past_sessions`, `rename`, `close_terminal` | `worktree`, `interrupt`, `queue`, `attachments`, `effort`, `history`, `commands`, `past_sessions`, and `rename` and `close_terminal` only while leader mode is ready, because both go through the leader (A55, A61). `attachments` although Grok takes no image in a prompt: the files are written to disk and the prompt names them (A49) | `worktree`, `interrupt`, `queue`, `steer`, `attachments`, `effort`, `history`, `commands`, `past_sessions`, `rename`, `close_terminal`. `attachments` is images alone: pi takes them as base64 content on the prompt and refuses everything else |
 | Attachment | `attach: "channel"`, `attach_ready` when the shim is installed and first on `PATH`; `shared_interrupt` and `shared_settings` follow `attach_ready`, because the device stops a turn and changes `model` and `effort` (`shared_settings_keys`) by typing into the terminal through the shim (A40, A42); `shared_attachments` follows it too, because the channel the shim loads carries the paths of a message's files (A49); `shared_steer` follows it for Claude Code 2.1.291 and later, which runs the `PostToolBatch` hook (A51) | `attach: "daemon"`, `attach_ready` from a real handshake on the daemon socket, `shared_interrupt`, `shared_settings` and `shared_attachments` all true | `attach: "leader"`, `attach_ready` when Grok's own configuration has `[cli] use_leader` on and no sandbox (`rc-client grok setup` turns it on), so the next `grok` joins the machine's leader (A28); `shared_interrupt`, `shared_settings` and `shared_attachments` all true: a prompt names its files on the leader as anywhere else (A49) | `attach: "extension"`, `attach_ready` when the device's extension is installed in pi's global extension directory at this build, `shared_interrupt`, `shared_settings` and `shared_attachments` all true: the extension runs inside the pi process and can do all three |
 
 Defaults follow the person's own configuration where there is one: pi's `default_model` and
@@ -1290,8 +1290,9 @@ never, because the answer is part of the conversation.
 
 `/skills` is the session's command list without the agent's own commands: the groups `Skills`,
 `Personal` (the person's own, which only Claude Code tells apart) and `Plugins`. Antigravity does not
-tell its skills from its commands, so it has one list of both. A Codex session with no process asks the shared daemon for `skills/list`, which needs no thread, and says so when the daemon is
-not connected. Codex's other reports, `/diff`, `/usage`, `/hooks` and `/mcp`, need no turn either and carry
+tell its skills from its commands, so it has one list of both. A Codex session with no process asks
+the shared daemon for `skills/list`, which needs no thread, and says so when the daemon is not
+connected. Codex's other reports, `/diff`, `/usage`, `/hooks` and `/mcp`, need no turn either and carry
 `anytime` while the session has a process; without one they open the session first, so there they do not.
 
 ### Claude Code's commands (A80)
@@ -1384,8 +1385,8 @@ with the session. Every step is also a `resume` event, which `session.history` r
 
 Every ten seconds the daemon scans for agent sessions it did not create:
 
-- **Claude** — transcripts under `~/.claude/projects`, at most 200 files and nothing older than 14
-  days. Growth is detected by file size, never mtime, because `claude --resume` touches mtime
+- **Claude** — transcripts under `~/.claude/projects`, the 50 newest files and nothing older than 14
+  days unless configured otherwise (`[mirror]` in "Configuration"). Growth is detected by file size, never mtime, because `claude --resume` touches mtime
   without appending a byte.
 - **Codex** — rollout files under `~/.codex/sessions`, identified by the `session_meta` record that
   starts each one. That record also says whose thread it is, and only this device's own threads and
@@ -1543,6 +1544,57 @@ Two environment notes. A `claude` started from inside another Claude Code sessio
 `CLAUDE_CODE_CHILD_SESSION`, which turns transcript saving off, and the transcript is the only thing
 the mirror can read. And a first run in a new directory shows a project-trust dialog that must be
 answered before anything is written.
+
+### Older sessions, listed and opened on request (A81)
+
+The scan brings in the newest sessions alone. The others stay with their agent, and an app finds them
+with `device.sessions` and brings one into the list with `session.open` (`sessions/past.py`). Both are
+answered from what the agent left on this computer: no agent process is started for a session, no model
+is asked, and the session itself is not touched. An agent with the `past_sessions` capability has two
+functions in its plugin for it, `past_sessions(spec, query)` and `open_past(spec, session_id)`.
+
+**A page** goes from the most recently used session to the oldest. Of the files only the names and dates
+are read for all of them, and a file is opened when its turn comes, until the page is full or four
+seconds are up (`PAGE_TIME`), so a page can be short, or empty, and still have a `next`. What a file said
+is kept in memory until the file changes. The cursor names the place in that order and a digest of the
+query, and neither holds a path; one that belongs to another query is `bad_request`. A name a person gave
+from an app counts as the title, for the search too (A55).
+
+| Agent | Where from | Left out | What is not there |
+| --- | --- | --- | --- |
+| Claude Code | every transcript under `~/.claude/projects`, its first 2 MiB and its last 64 KB | `agent-*.jsonl`, side chains, files nobody wrote in | a title that stands only between the two in a longer file |
+| Codex | the shared daemon's `thread/list`, its archived threads included; without the daemon the plain rollouts | threads of another application, subagents, `codex exec`, empty threads | without the daemon: rollouts Codex has compressed (`.jsonl.zst`) or archived, and names |
+| Grok Build | the folders under `~/.grok/sessions` | sessions a parent keeps a `subagents/<id>/meta.json` of, folders nobody wrote in | |
+| pi | the files under its `sessions` folder | files nobody wrote in | |
+| Antigravity | the list `agy` gave last, at most 30 seconds old | | the messages, until the session is resumed |
+
+A page and the one after it come from one source: when the Codex daemon starts or stops between them the
+second is `agent_unavailable`, and the app begins again.
+
+**An opened session** is a session like any other, with `control: "none"`, its own `updated_at` and the
+history that was read: the last 4 MiB of a file (`HISTORY_BYTES`), the last 400 items of a Codex thread,
+the whole current branch of a pi session, and for Antigravity a notice that the earlier messages come
+with the next one. Each block is stored once with the time its row was written (`agents/past_rows.py`),
+and a tool call without a result is `cancelled`. None of it is sent; an app asks with `session.history`.
+`session.updated` goes out before the reply, because the gateway knows a session by that frame. Opening a
+session that is in the list already changes only two things: it leaves the archive, and it gets its history
+if it had none.
+
+The file of an opened session is read that once and not followed. When somebody goes on with it in a
+terminal it is among the newest files again, and the scan reads on from the mark the opening left. So
+opening many sessions adds nothing to what a scan costs. The device is not told which session an app is
+looking at. A Codex thread is resumed by its first message, and the daemon then gives the thread's last
+items again; the opening leaves the id of the last one it read (`agents/codex/item_mark.py`), so only what
+came after it is published.
+
+A terminal can sit in a session for weeks without a word said in it, and its file is then too old for
+the scan to follow. So the opening looks for one where the agent's own service has no answer: for a Codex
+thread without the shared daemon among the processes that write its rollout, for a Grok session the
+leader does not have in Grok's registry (`terminal_holding` in the two plugins). A session a terminal has
+open is opened as `control: "terminal"`, and the mirror follows its file until the terminal lets go. A look
+that could not be finished opens it as `none`; the look before a resume, below, comes again. A TUI with
+an app-server of its own beside a running daemon is not found: its thread is in the daemon's index, which
+says nothing of it.
 
 ### What counts as the person's words
 
@@ -2061,7 +2113,7 @@ again in a moment", having done nothing, so the app can retry it under the same 
 background is waited for like one the shim started, since the bridge in it dials back too (A72,
 below). Any other CLI the shim did not start has no bridge to wait for, and the answer is the
 `conflict` every terminal session gets, "controlled by terminal; take over first". A session no CLI
-holds, one of another agent, one the device drives, one that is attached and one the scan already
+holds, one the device drives, one that is attached and one the scan already
 shows as `control: "terminal"` are not looked up at all, and nothing changes for them: that last one
 is refused at once, as it always was, and taking over a terminal session, which ends its CLI and
 resumes the session itself, is not part of any of this.
@@ -2090,6 +2142,15 @@ minute, past the gateway's own timeout; a request whose time ran out while it wa
 refused at once unless the bridge has registered by then. And a message the person sends cancels a
 resume pending for the session as it arrives, before it waits at the gate, so a resume that falls
 due while the message is held up behind another request is not sent after it.
+
+Codex and Grok need the same guard where the device would start a process of its own: without the shared
+daemon, or without the leader. A session the scan follows says who has it, but one that is older than it
+looks for says nothing. So before such a process is started for a session, whether for a message, a
+command or a queued message, the device looks for the terminal as it does when an older session is opened.
+Where there is one the request is the `conflict` of a session a terminal holds, which it is from then on,
+and a message that was refused does not make the session the device's (A58). A session an app started
+keeps its `control`, because the mirror follows none of those and would not notice the terminal leaving;
+the next message looks again. A look that could not be finished is the same `timeout`.
 
 ### Sessions Claude Code keeps in the background (A72)
 
@@ -2822,7 +2883,8 @@ carries `originator: "codex-tui"` and `source: "vscode"`. On top of the connecti
 - The connection reconnects with backoff, however an attempt fails: a daemon that exits while it
   answers one is dialled again like one that does not listen. On every reconnect each followed
   thread is resumed again and backfilled from the last item we published, so a daemon restart loses
-  nothing.
+  nothing. The backfill reads the items of `thread/items/list` bare: from a daemon that puts each in an
+  entry beside its `turnId`, which the older sessions (A81) do read, it publishes nothing.
 
 ### Renaming a session (A55)
 

@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from rc_gateway.frames import FORWARDED_TYPES
+from rc_gateway.frames import FORWARDED_BY_DEVICE, FORWARDED_TYPES
 from rc_gateway.push import build_payload
 from rc_gateway.replay import ReplayBuffer
 from rc_gateway.state import GatewayState
@@ -127,10 +127,11 @@ def test_every_forwarded_fixture_round_trips(
         device.receive_json()
         with client.websocket_connect("/ws/app", headers=auth) as app:
             drain_until(app, "hello")
-            if "device_id" in forwarded and "session_id" not in forwarded:
+            by_device = forwarded["type"] in FORWARDED_BY_DEVICE
+            if by_device:
                 request["device_id"] = enrolled["device_id"]
             session_id = forwarded.get("session_id")
-            if session_id is not None and session_id not in known:
+            if not by_device and session_id is not None and session_id not in known:
                 # A35's two requests name a session of their own, so the index has to know it
                 # before the gateway can route them to the device that owns it.
                 device.send_json(

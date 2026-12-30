@@ -6,21 +6,19 @@
  * so the rows are reached through `aria-activedescendant`.
  */
 import { useCallback, useId, useState, type KeyboardEvent } from 'react';
+import type { FieldList } from './ComposerField';
 import { commandNamed, commandRows, completionFor, type CommandRow, type Offer } from './commands';
 
-export interface CommandPanel {
+export interface CommandPanel extends FieldList {
   /** The commands the partial name leaves, in their order; none while the panel is shut. */
   rows: readonly CommandRow[];
   /** Index into `rows` of the row the keyboard is on. */
   highlight: number;
   onHighlight: (index: number) => void;
-  listId: string;
   optionId: (index: number) => string;
   /** The command a complete first word names, for the hint that takes the panel's place; none while that is shut. */
   named: CommandRow | null;
   take: (command: CommandRow) => void;
-  /** True when the key was the panel's. */
-  onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => boolean;
 }
 
 interface Options {
@@ -81,6 +79,7 @@ export function useCommandPanel({ offer, text, onTake, shut }: Options): Command
     onHighlight: setHighlight,
     listId,
     optionId,
+    activeId: rows.length > 0 ? optionId(at) : undefined,
     named: shut ? null : commandNamed(text, offer),
     take,
     onKeyDown,

@@ -1570,6 +1570,25 @@ same name does not stand beside it. The agent's commands follow under their grou
 under the agent's name when the app's stand before them, so that none looks like the app's. Enter or Send runs it, the field is empty again, and nothing goes to
 the agent or into the transcript. `/rename` with a name behind it renames at once.
 
+**`/resume` lists past sessions in the same place (A81, 2026-12-30).** It is the first of the app's own
+commands, where the agent has `past_sessions`. Taking it writes `/resume ` into the field, and in the
+panel's place, in its glass and at its width, stand the agent's sessions on that computer, the newest
+first: the title, or the word an untitled session has, and under it in the secondary colour the folder's
+name and when it was last used; about six of them before it scrolls. What is typed behind it filters
+them. ↑/↓ and Enter or a press work as in the panel and Send opens the marked one, Esc puts the list
+away until the words change. The row that was chosen has the small spinner until the session is there,
+and the list takes no other press meanwhile; then the conversation opens and the field left behind is
+empty. While the first page is read the list has the spinner alone, and it says in one line that there is
+no past session, that none matches the words, or that they could not be read, with Try again. The current
+conversation is left out. A screen reader hears it as the list of commands is heard. On the phones the
+keyboard stays up and the list stands over it.
+
+The keys never open one by mistake. Tab opens nothing. An Enter that is still held after it took the
+command chooses nothing in the list, and Enter chooses nothing while the rows are not yet those of the
+words in the field; where they could not be read it tries again. ↑ and ↓ go round the ends only once
+every row is there. Whoever has changed the words, put the list away or left the conversation before the
+session is there stays where they are.
+
 A command that only a terminal has, `/theme` or `/vim`, is not in the panel. Sent alone it goes nowhere:
 the words stay, and the line where a failed send reports says `/theme` works only in the terminal, since
 the agent would take it for a question and answer it. The same holds for one of the app's that this

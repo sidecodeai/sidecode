@@ -92,7 +92,8 @@
         "history",
         "commands",
         "rename",
-        "close_terminal"
+        "close_terminal",
+        "past_sessions"
       ]
     },
     "AttachMode": {
@@ -278,6 +279,50 @@
       "required": [
         "name",
         "description"
+      ]
+    },
+    "PastSession": {
+      "description": "A session an agent has on the computer, whether or not it is in the session list (6.3, A81).",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "agent": {
+          "$ref": "#/$defs/AgentId"
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "updated_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "listed": {
+          "type": "boolean"
+        },
+        "archived": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "session_id",
+        "agent",
+        "cwd",
+        "title",
+        "updated_at",
+        "listed"
       ]
     },
     "Usage": {

@@ -31,6 +31,7 @@ from ....models import UNSET, Command, SpeedSetting, now_ms
 from ....sessions.channel import SessionChannel
 from ....sessions.limits import LimitStop, codex_limit_windows
 from .. import commands as slash
+from .. import item_mark
 from ..account import LIMITS_TIMEOUT, RATE_LIMITS
 from ..echoes import Echo, EchoLog
 from ..models import ModelCatalog, tier_id
@@ -442,7 +443,8 @@ class CodexDaemonSession:
             return
         collected: list[dict[str, Any]] = []
         cursor: str | None = None
-        stop = self._last_item_id
+        # The first time, what the session was opened with is not news (A81).
+        stop = self._last_item_id or item_mark.read(self.channel.registry, thread_id)
         found = False
         while len(collected) < BACKFILL_ITEMS and not found:
             params: dict[str, Any] = {

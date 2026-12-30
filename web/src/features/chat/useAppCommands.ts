@@ -19,7 +19,12 @@ interface Options {
   fieldRef: RefObject<HTMLTextAreaElement | null>;
   /** Opens the new-session page for another one where this one is. */
   onStartLike: (() => void) | undefined;
+  /** The page can go to another conversation, one of the past included (`usePastSessions`). */
+  canLeave: boolean;
 }
+
+/** The controls that open or act as soon as their command is sent. `/resume` has its list behind it instead. */
+type Ready = Exclude<AppControl, 'resume'>;
 
 export interface AppCommands {
   /** What the conversation has a control for now. */
@@ -28,7 +33,7 @@ export interface AppCommands {
    * Opens the control, or does at once what the words behind the command say. Answers why not where they
    * cannot be used; `onRefused` is told of a refusal that comes later.
    */
-  run: (control: AppControl, argument: string | undefined, onRefused: (reason: string) => void) => string | null;
+  run: (control: Ready, argument: string | undefined, onRefused: (reason: string) => void) => string | null;
   /** The words of the row whose lists the commands open. */
   pickersRef: RefObject<PickersHandle | null>;
   /** The session as it was when its rename dialog was asked for; null while that is shut. */
@@ -45,15 +50,23 @@ export function controlsOf(session: Session, agent: AgentInfo | null, deviceOnli
     ['speed', offers(agent?.speeds) && canSetOption(session, agent, 'speed')],
     ['permissions', offers(agent?.permission_modes) && canSetOption(session, agent, 'permission_mode')],
     ['rename', canRename(agent, deviceOnline)],
+    ['resume', deviceOnline && agent?.capabilities.includes('past_sessions') === true],
   ];
   return has.filter(([, isThere]) => isThere).map(([control]) => control);
 }
 
-export function useAppCommands({ session, agent, deviceOnline, fieldRef, onStartLike }: Options): AppCommands {
+export function useAppCommands({
+  session,
+  agent,
+  deviceOnline,
+  fieldRef,
+  onStartLike,
+  canLeave,
+}: Options): AppCommands {
   const pickersRef = useRef<PickersHandle>(null);
   const [renaming, setRenaming] = useState<Session | null>(null);
 
-  const can = controlsOf(session, agent, deviceOnline);
+  const can = controlsOf(session, agent, deviceOnline).filter((control) => canLeave || control !== 'resume');
   if (onStartLike) can.push('new');
 
   const rename = (words: string, onRefused: (reason: string) => void): string | null => {
@@ -84,8 +97,6 @@ export function useAppCommands({ session, agent, deviceOnline, fieldRef, onStart
         return null;
       case 'new':
         onStartLike?.();
-        return null;
-      case 'resume':
         return null;
     }
   };

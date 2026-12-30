@@ -113,6 +113,12 @@
           "$ref": "#/$defs/DeviceDirs"
         },
         {
+          "$ref": "#/$defs/DeviceSessions"
+        },
+        {
+          "$ref": "#/$defs/SessionOpen"
+        },
+        {
           "$ref": "#/$defs/DeviceGit"
         },
         {
@@ -215,6 +221,12 @@
         },
         {
           "$ref": "#/$defs/DeviceDirs"
+        },
+        {
+          "$ref": "#/$defs/DeviceSessions"
+        },
+        {
+          "$ref": "#/$defs/SessionOpen"
         },
         {
           "$ref": "#/$defs/DeviceGit"
@@ -1206,6 +1218,81 @@
         "device_id"
       ]
     },
+    "DeviceSessions": {
+      "description": "A page of an agent's sessions on the computer, the newest first (6.3, A81).",
+      "allOf": [
+        {
+          "$ref": "#/$defs/RequestBase"
+        }
+      ],
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "device.sessions"
+        },
+        "device_id": {
+          "$ref": "objects.json#/$defs/Uuid"
+        },
+        "agent": {
+          "$ref": "objects.json#/$defs/AgentId"
+        },
+        "query": {
+          "description": "Words that all stand in the title or in the folder's path.",
+          "type": "string",
+          "maxLength": 200
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cursor": {
+          "description": "The `next` of the page before.",
+          "type": "string",
+          "minLength": 1
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "device_id",
+        "agent"
+      ]
+    },
+    "SessionOpen": {
+      "description": "Bring one of an agent's sessions on the computer into the session list (6.3, A81).",
+      "allOf": [
+        {
+          "$ref": "#/$defs/RequestBase"
+        }
+      ],
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "session.open"
+        },
+        "device_id": {
+          "$ref": "objects.json#/$defs/Uuid"
+        },
+        "agent": {
+          "$ref": "objects.json#/$defs/AgentId"
+        },
+        "session_id": {
+          "$ref": "objects.json#/$defs/Id"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "device_id",
+        "agent",
+        "session_id"
+      ]
+    },
     "DeviceGit": {
       "allOf": [
         {
@@ -1681,6 +1768,51 @@
       }
     },
     "ReplySessionArchive": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ReplyOk"
+        }
+      ],
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/$defs/ResultSession"
+        }
+      }
+    },
+    "ResultDeviceSessions": {
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "objects.json#/$defs/PastSession"
+          }
+        },
+        "next": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sessions"
+      ]
+    },
+    "ReplyDeviceSessions": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ReplyOk"
+        }
+      ],
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/$defs/ResultDeviceSessions"
+        }
+      }
+    },
+    "ReplySessionOpen": {
       "allOf": [
         {
           "$ref": "#/$defs/ReplyOk"

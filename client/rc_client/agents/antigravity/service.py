@@ -113,6 +113,12 @@ class AntigravityService:
             if self.signed_out:
                 catalog.remember_tier(None)
 
+    async def last_list(self, binary: str) -> dict[str, Listed]:
+        """`agy`'s list as the device last read it; read now when it has none that was answered."""
+        if self.lister.signed_out is False:
+            return self.lister.listed
+        return await self._list(binary)
+
     async def scan_once(self) -> None:
         await self.holding.scan(runtime.resolve_binary())
 

@@ -47,6 +47,7 @@ import {
   waitsForReply,
 } from './composerState';
 import { DictationDialogs } from './DictationDialogs';
+import { PastSessionList } from './PastSessionList';
 import { useFieldFit } from './fieldFit';
 import { fillField } from './fillField';
 import type { SessionOptions } from './sessionOptions';
@@ -60,6 +61,8 @@ import { useComposerSend } from './useComposerSend';
 import { useComposerVoice } from './useComposerVoice';
 import { useImeGuard } from './useImeGuard';
 import { useInputHistory } from './useInputHistory';
+import { useLeaveField } from './useLeaveField';
+import { usePastSessions } from './usePastSessions';
 import { useSendGuard } from './usePressGuard';
 import { useQueuedEdit, type Send } from './useQueuedEdit';
 import { useReturns } from './useReturns';
@@ -113,6 +116,8 @@ interface Props {
   onRunCommand?: (name: string, argument?: string) => Promise<void>;
   /** A82: open the new-session page for another one where this one is. */
   onStartLike?: () => void;
+  /** A81: go to another conversation of this computer. */
+  onOpenSession?: (sessionId: string) => void;
 }
 
 const NO_COMMANDS: Command[] = [];
@@ -139,6 +144,7 @@ export function Composer({
   onCommandsNeeded,
   onRunCommand,
   onStartLike,
+  onOpenSession,
 }: Props) {
   /**
    * `docs/DESIGN.md` § "The composer" — **A draft belongs to its session**. The
@@ -183,19 +189,22 @@ export function Composer({
   // A27: the field is a command's only while it can send one: neither while a
   // question is waiting for it, nor while it holds a queued message (A43).
   const commandable = !answering && !disabled && editing === null;
-  const own = useAppCommands({ session, agent, deviceOnline, fieldRef: field, onStartLike });
+  const own = useAppCommands({
+    session,
+    agent,
+    deviceOnline,
+    fieldRef: field,
+    onStartLike,
+    canLeave: onOpenSession !== undefined,
+  });
   const offer = commandable ? { can: own.can, commands } : null;
   // A command that was sent before opens no list while it is only looked at.
   const showsPast = showsPastInput(draft);
-  const panel = useCommandPanel({
-    offer,
-    text,
-    onTake: (completion) => {
-      useDrafts.getState().setText(key, completion);
-      field.current?.focus();
-    },
-    shut: showsPast,
-  });
+  const complete = (completion: string): void => {
+    useDrafts.getState().setText(key, completion);
+    field.current?.focus();
+  };
+  const panel = useCommandPanel({ offer, text, onTake: complete, shut: showsPast });
 
   const voice = useComposerVoice({
     draftKey: key,
@@ -232,21 +241,37 @@ export function Composer({
     onEnd: holdSend,
   });
 
+  const leaveField = useLeaveField({ draftKey: key, draft, forget, holdSend, onErrors: wrong.say });
+  const past = usePastSessions({
+    session,
+    offer,
+    text,
+    fieldRef: field,
+    shut: showsPast,
+    // The blank behind it is what the list opens for.
+    onAsk: () => complete(`${text.trim()} `),
+    onOpen: (sessionId) => {
+      leaveField('words');
+      onOpenSession?.(sessionId);
+    },
+    onFailed: (reason) => wrong.say([reason], draft.walk !== null),
+  });
+
   const { send, sendAnswer } = useComposerSend({
-    draftKey: key,
     draft,
     disabled,
     running,
     offer,
     runOwn: own.run,
+    onResume: past.onSend,
     question,
     answer,
     forget,
+    leaveField,
     putBack,
     onSend,
     onAnswer,
     onRunCommand,
-    holdSend,
     onErrors: wrong.say,
     onRefused: wrong.takeBack,
   });
@@ -347,7 +372,9 @@ export function Composer({
   return (
     <div className="composer-wrap">
       <div className="composer-bar">
-        {panel.rows.length > 0 ? (
+        {past.isOpen ? (
+          <PastSessionList past={past} />
+        ) : panel.rows.length > 0 ? (
           <CommandMenu
             rows={panel.rows}
             agent={agentLabel(session.agent)}
@@ -358,7 +385,7 @@ export function Composer({
             onHighlight={panel.onHighlight}
             onTake={panel.take}
           />
-        ) : panel.named ? (
+        ) : panel.named && past.words === null ? (
           <CommandHint command={panel.named} />
         ) : null}
         <ComposerBox
@@ -400,7 +427,7 @@ export function Composer({
               disabled={disabled}
               readOnly={returning}
               ime={ime}
-              panel={panel}
+              list={past.isOpen ? past : panel}
               onHistoryKey={history.onKeyDown}
               suggestion={
                 suggestion === null

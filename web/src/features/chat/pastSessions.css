@@ -1,0 +1,63 @@
+/*
+ * A81 — the past sessions behind `/resume` (`PastSessionList.tsx`), on the command list's panel and with its
+ * rows (`commandMenu.css`), each two lines high.
+ */
+.past-list {
+  /* The title, the folder under it, and the 7 px over and under the two. */
+  --row: calc(38em / 13 + 14px);
+  /* Six rows, then it scrolls. */
+  position: relative;
+  max-height: min(6 * var(--row), 45dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: var(--fs-13);
+}
+
+.past-list > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.past-row {
+  align-items: center;
+}
+
+.past-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.past-title,
+.past-place {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.past-title {
+  color: var(--text-name);
+  line-height: calc(20em / 13);
+}
+
+.past-place {
+  color: var(--text-verb);
+  font-size: var(--fs-12);
+  line-height: calc(18em / 12);
+}
+
+.past-row.active .past-place {
+  color: var(--text-object);
+}
+
+.past-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: calc(20em / 13 + 14px);
+  margin: 0;
+  padding: 7px 10px;
+  color: var(--text-verb);
+}

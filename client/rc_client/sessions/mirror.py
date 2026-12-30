@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
@@ -565,10 +565,32 @@ class MirrorService:
                     ),
                     transcript=info.path,
                 )
-            tailer = rollouts.RolloutTailer(path=info.path, cwd=info.cwd)
-            tailer.offset = self._initial_offset(info.thread_id, info.path)
             entry.transcript = info.path
-            self._codex[info.thread_id] = CodexMirror(tailer=tailer)
+            self._follow_codex(info.thread_id, info.path, info.cwd)
+        for entry, path in self._held_beyond("codex", self._codex):
+            if not self._codex_is_daemons(entry.session.session_id):
+                self._follow_codex(entry.session.session_id, path, entry.session.cwd)
+
+    def _follow_codex(self, thread_id: str, path: str, cwd: str) -> None:
+        tailer = rollouts.RolloutTailer(path=path, cwd=cwd)
+        tailer.offset = self._initial_offset(thread_id, path)
+        self._codex[thread_id] = CodexMirror(tailer=tailer)
+
+    def _held_beyond(
+        self, agent: str, mirrors: Mapping[str, Any]
+    ) -> Iterator[tuple[SessionEntry, str]]:
+        """The sessions a terminal has open whose files are too old for the scan (A81).
+
+        The hub finds the terminal when one of them is opened, or before it would resume one. It is
+        followed from then on like the others a terminal holds, so that its rows are read and
+        somebody notices when the terminal lets go.
+        """
+        for session_id, entry in list(self.hub.entries.items()):
+            session, path = entry.session, entry.transcript
+            if session.agent != agent or session.control != "terminal" or path is None:
+                continue
+            if session_id not in mirrors and self._adoptable(entry):
+                yield entry, path
 
     async def _adopt_grok(self, found: list[grok_sessions.GrokSessionInfo]) -> None:
         """Take on a Grok session from the update log it keeps for itself.
@@ -599,17 +621,23 @@ class MirrorService:
                     ),
                     transcript=info.path,
                 )
-            tailer = grok_sessions.GrokTailer(path=info.path, cwd=info.cwd)
-            tailer.offset = self._initial_offset(info.session_id, info.path)
-            tailer.resume_from = grok_cursor.read(self.hub.registry, info.session_id)
             entry.transcript = info.path
-            self._grok[info.session_id] = GrokMirror(tailer=tailer)
+            self._follow_grok(info.session_id, info.path, info.cwd)
             if info.settings:
                 await entry.channel.set_meta(**info.settings)
             if info.title:
                 # A title Grok marks as a manual `/rename` is the user's (A55).
                 named = titles.from_user if info.title_is_manual else titles.from_agent
                 await named(entry.channel, info.title)
+        for entry, path in self._held_beyond("grok", self._grok):
+            if not self._grok_is_leaders(entry.session.session_id):
+                self._follow_grok(entry.session.session_id, path, entry.session.cwd)
+
+    def _follow_grok(self, session_id: str, path: str, cwd: str) -> None:
+        tailer = grok_sessions.GrokTailer(path=path, cwd=cwd)
+        tailer.offset = self._initial_offset(session_id, path)
+        tailer.resume_from = grok_cursor.read(self.hub.registry, session_id)
+        self._grok[session_id] = GrokMirror(tailer=tailer)
 
     async def _refresh_grok_control(self) -> None:
         """Grok's own registry says who is live; the file's writers are the fallback.

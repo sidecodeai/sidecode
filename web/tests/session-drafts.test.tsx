@@ -110,7 +110,8 @@ const openFromSidebar = async (title: string): Promise<void> => {
 
 beforeEach(() => {
   rpcMock.mockReset();
-  rpcMock.mockResolvedValue({});
+  rpcMock.mockImplementation(async (type: string) => (type === 'session.commands' ? { commands: [] } : {}));
+  useCommands.getState().reset();
   useSessions.setState({
     sessions: { [keyA]: sessionA, [keyB]: sessionB },
     loaded: true,
@@ -222,6 +223,27 @@ describe('a draft belongs to its session', () => {
     const { device_id: deviceId, agent, cwd: folder } = sessionA;
     expect(useStart.getState().choices).toMatchObject({ deviceId, agent, folder, typed: false });
     expect(useDrafts.getState().drafts[keyA]?.text ?? '').toBe('');
+  });
+
+  it('goes to the session that was found with /resume, and leaves an empty field behind (A81)', async () => {
+    const able = { ...codexAgent, capabilities: [...codexAgent.capabilities, 'past_sessions'] };
+    useDevices.setState({ devices: [{ ...device, agents: [able] }] });
+    const { session_id, agent, cwd, title, updated_at } = sessionB;
+    const found = [{ session_id, agent, cwd, title, updated_at, listed: true }];
+    const answers: Record<string, object> = {
+      'device.sessions': { sessions: found },
+      'session.commands': { commands: [] },
+    };
+    rpcMock.mockImplementation(async (type: string) => answers[type] ?? {});
+    renderChat();
+    const user = userEvent.setup();
+    await user.click(field());
+    await user.keyboard('/resume ');
+    await screen.findByRole('option', { name: /^Session B/ });
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('heading', { name: 'Session B' })).toBeInTheDocument();
+    expect(field()).toHaveValue('');
+    expect(useDrafts.getState().drafts).toEqual({});
   });
 });
 

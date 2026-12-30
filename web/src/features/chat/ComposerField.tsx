@@ -1,8 +1,16 @@
 import { useId, type KeyboardEvent, type Ref } from 'react';
 import { SuggestedReply } from './SuggestedReply';
-import type { CommandPanel } from './useCommandPanel';
 import type { useImeGuard } from './useImeGuard';
 import type { InputHistory } from './useInputHistory';
+
+/** A list over the field, which its keys drive while it is open. The field keeps the focus. */
+export interface FieldList {
+  listId: string;
+  /** The row the keys are on; none while there is none to choose. */
+  activeId: string | undefined;
+  /** True when the key was the list's. */
+  onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => boolean;
+}
 
 interface Props {
   ref: Ref<HTMLTextAreaElement>;
@@ -14,8 +22,8 @@ interface Props {
   /** The words are on their way out and hold still until the answer comes. */
   readOnly: boolean;
   ime: ReturnType<typeof useImeGuard>;
-  /** The command panel over the field, which its keys drive while it is open. */
-  panel?: Pick<CommandPanel, 'rows' | 'highlight' | 'listId' | 'optionId' | 'onKeyDown'>;
+  /** What a slash opens over it, the commands or the past sessions. */
+  list?: FieldList;
   /** Up and Down walk through what was sent; true when the key was used for that. */
   onHistoryKey?: InputHistory['onKeyDown'];
   /** A83: a reply that stands in the empty field in the placeholder's place, and what taking it does. */
@@ -43,7 +51,7 @@ export function ComposerField({
   disabled = false,
   readOnly,
   ime,
-  panel,
+  list,
   onHistoryKey,
   suggestion = null,
   onReach,
@@ -51,11 +59,11 @@ export function ComposerField({
   onFiles,
   onSubmit,
 }: Props) {
-  const open = panel !== undefined && panel.rows.length > 0;
+  const open = list?.activeId !== undefined;
   const hintId = useId();
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (ime.ownsKey(e) || panel?.onKeyDown(e) || onHistoryKey?.(e)) return;
+    if (ime.ownsKey(e) || list?.onKeyDown(e) || onHistoryKey?.(e)) return;
     if (suggestion && takesSuggestion(e)) {
       e.preventDefault();
       suggestion.onTake();
@@ -88,9 +96,9 @@ export function ComposerField({
           readOnly={readOnly}
           aria-label={label}
           aria-describedby={suggestion ? hintId : undefined}
-          aria-expanded={panel ? open : undefined}
-          aria-controls={open ? panel.listId : undefined}
-          aria-activedescendant={open ? panel.optionId(panel.highlight) : undefined}
+          aria-expanded={list ? open : undefined}
+          aria-controls={open ? list?.listId : undefined}
+          aria-activedescendant={list?.activeId}
           onCompositionStart={ime.onCompositionStart}
           onCompositionEnd={ime.onCompositionEnd}
           onChange={(e) => onEdit(e.target.value)}

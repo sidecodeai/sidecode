@@ -23,15 +23,17 @@ from rc_client.agents.claude import holders as claude_holders
 from rc_client.agents.claude import keychain as claude_keychain
 from rc_client.agents.claude import runtime as claude_runtime
 from rc_client.agents.claude import transcripts as claude_transcripts
+from rc_client.agents.codex import holding as codex_holding
 from rc_client.agents.codex import rollouts as codex_rollouts
 from rc_client.agents.codex import runtime as codex_runtime
 from rc_client.agents.codex.daemon import setup as codex_setup
 from rc_client.agents.codex.heads import Heads
 from rc_client.agents.detection import Detections
+from rc_client.agents.grok import holding as grok_holding
 from rc_client.agents.grok import runtime as grok_runtime
 from rc_client.agents.pi import runtime as pi_runtime
 from rc_client.agents.usage_memory import UsageMemory
-from rc_client.procscan import Scan
+from rc_client.procscan import Scan, Writers
 from rc_client.sessions import mirror as mirror_module
 from tests import agent_guard
 
@@ -198,6 +200,17 @@ def no_claude_holders(monkeypatch: pytest.MonkeyPatch) -> None:
         return Scan(procs=[], complete=True)
 
     monkeypatch.setattr(claude_holders, "scan_processes", nobody)
+
+
+@pytest.fixture(autouse=True)
+def no_file_writers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hide the Codex and Grok processes of whoever runs the tests from a resume (A81)."""
+
+    async def nobody(names: frozenset[str]) -> Writers:
+        return Writers(by_path={}, complete=True)
+
+    monkeypatch.setattr(codex_holding, "file_writers", nobody)
+    monkeypatch.setattr(grok_holding, "file_writers", nobody)
 
 
 @pytest.fixture(autouse=True)

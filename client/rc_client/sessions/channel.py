@@ -10,9 +10,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
+from ..agents.base import Emit
 from ..agents.roster import all_over
 from ..attachments import without_paths
 from ..events import BLOCK_KINDS, DELTA_FLUSH_MS, bound_event, should_store
@@ -27,12 +28,20 @@ Publisher = Callable[[dict[str, Any]], Awaitable[None]]
 # belongs to, and the usage limit that ended it when one did (amendment A35).
 TurnEndHook = Callable[[Session, LimitStop | None], Awaitable[None]]
 FLUSH_INTERVAL = DELTA_FLUSH_MS / 1000.0
+# How many rows of an older session are stored at a time.
+RESTORE_BATCH = 100
 _TOKEN_COUNTS = ("input_tokens", "output_tokens", "total_tokens")
 
 
 def _has_counts(usage: dict[str, Any]) -> bool:
     """True when a usage payload actually measured something."""
     return any(int(usage.get(key) or 0) > 0 for key in _TOKEN_COUNTS)
+
+
+def todo_counts(items: list[dict[str, Any]]) -> dict[str, int] | None:
+    """`Session.todos` for the items of a list; none for an empty one."""
+    done = sum(1 for item in items if item.get("status") == "completed")
+    return {"total": len(items), "done": done} if items else None
 
 
 class SessionChannel:
@@ -137,7 +146,28 @@ class SessionChannel:
                 self._flusher = None
                 return
 
+    async def restore(self, events: Sequence[Emit]) -> None:
+        """Store the history an older session comes with, each row at its own time (A81).
+
+        Nobody is sent any of it: an app reads it with `session.history`, as it reads everything
+        from before it looked. The loop gets a turn between the batches, for there can be
+        thousands of rows.
+        """
+        async with self._lock:
+            for first in range(0, len(events), RESTORE_BATCH):
+                for event in events[first : first + RESTORE_BATCH]:
+                    self._record(event.kind, event.fields)
+                await asyncio.sleep(0)
+
     async def _write(self, kind: str, fields: dict[str, Any]) -> dict[str, Any]:
+        wire = self._record(kind, fields)
+        await self._publish(
+            {"type": "session.event", "session_id": self.session.session_id, "event": wire}
+        )
+        return wire
+
+    def _record(self, kind: str, fields: dict[str, Any]) -> dict[str, Any]:
+        """Number an event and store it, if history has it; what goes on the wire of it."""
         seq = self.registry.next_seq(self.session.session_id)
         payload = dict(fields)
         for key in ("block_id", "parent_block_id"):
@@ -156,9 +186,6 @@ class SessionChannel:
         self.session.last_seq = seq
         if should_store(wire):
             self.registry.store_event(self.session.session_id, wire, full)
-        await self._publish(
-            {"type": "session.event", "session_id": self.session.session_id, "event": wire}
-        )
         return wire
 
     # ------------------------------------------------------------ summaries
@@ -278,8 +305,7 @@ class SessionChannel:
 
     async def publish_todos(self, items: list[dict[str, Any]]) -> None:
         await self.emit("todos", items=items)
-        done = sum(1 for item in items if item.get("status") == "completed")
-        self.session.todos = {"total": len(items), "done": done} if items else None
+        self.session.todos = todo_counts(items)
         await self.publish_summary()
 
     async def publish_subagents(self, subagents: dict[str, Any] | None) -> None:

@@ -8,6 +8,7 @@ import type {
   Command,
   Device,
   OutgoingAttachment,
+  PastSession,
   PolishInfo,
   Preferences,
   QuestionAnswers,
@@ -213,6 +214,13 @@ export interface CommandsResult {
   commands: Command[];
 }
 
+/** A81: a page of them, the newest first. It can have none and still a `next`. */
+export interface PastSessionsResult {
+  sessions: PastSession[];
+  /** There is more, with this as the `cursor`. */
+  next?: string;
+}
+
 /** A38: the shell is running; every frame for it now names this connection. */
 export interface TerminalOpenResult {
   terminal_id: string;
@@ -333,6 +341,13 @@ export interface RequestMap {
   'session.takeover': [{ session_id: string }, SessionResult];
   'session.archive': [{ session_id: string; archived: boolean }, SessionResult];
   'session.delete': [{ session_id: string }, Record<string, never>];
+  /** A81: what the agent has on that computer. `query` is at most 200 characters, `limit` 1 to 50. */
+  'device.sessions': [
+    { device_id: string; agent: AgentId; query?: string; cwd?: string; cursor?: string; limit?: number },
+    PastSessionsResult,
+  ];
+  /** A81: brings one of them into the session list. Idempotent. */
+  'session.open': [{ device_id: string; agent: AgentId; session_id: string }, SessionResult];
   'device.dirs': [{ device_id: string; path?: string }, DirsResult];
   'device.git': [{ device_id: string; path: string }, GitResult];
   /**

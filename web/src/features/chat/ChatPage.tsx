@@ -328,6 +328,10 @@ export function ChatPage() {
     if (session) useStart.getState().chooseLike(session);
     onNewSession();
   }, [session, onNewSession]);
+  const onOpenSession = useCallback(
+    (id: string) => navigate(`/sessions/${sessionKey(deviceId, id)}`),
+    [navigate, deviceId],
+  );
 
   // An address opened directly is ahead of the list of sessions, so that this one
   // is gone is said only once the list is there without it.
@@ -403,6 +407,7 @@ export function ChatPage() {
             onCommandsNeeded={onCommandsNeeded}
             onRunCommand={onRunCommand}
             onStartLike={onStartLike}
+            onOpenSession={onOpenSession}
             onSend={onSend}
             onAnswer={onAnswer}
             onSetOption={onSetOption}

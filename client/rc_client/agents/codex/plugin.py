@@ -7,12 +7,14 @@ from ...errors import AgentStarting, RcError
 from ...models import AgentInfo, Choice, Command
 from .. import budget
 from ..base import SessionRunner
-from ..registry import CloseSpec, CommandsSpec, DetectContext, RenameSpec, RunnerSpec
-from . import account, ending, naming, reports, runtime
+from ..past import OpenedSession, PastPage, PastQuery
+from ..registry import CloseSpec, CommandsSpec, DetectContext, PastSpec, RenameSpec, RunnerSpec
+from . import account, ending, naming, past, reports, runtime
 from . import commands as slash
 from .adapter import CodexRunner
 from .daemon.rpc import handshake_ok
 from .daemon.transport import socket_exists
+from .holding import terminal_holding as terminal_holding
 from .models import ModelCatalog, catalog_cache
 
 AGENT = "codex"
@@ -34,6 +36,8 @@ CAPABILITIES = [
     "attachments",
     "effort",
     "commands",
+    # A81: `thread/list` on the daemon, or the rollouts on disk.
+    "past_sessions",
     # A55: `thread/name/set` on the daemon, or on the runner's own connection.
     "rename",
     # A61: SIGTERM to the TUI holding the thread, when the device can name it.
@@ -92,6 +96,15 @@ async def skills(spec: CommandsSpec) -> str:
         return "Codex is not connected here; its skills are listed once the session is open"
     result = await daemon.client.request("skills/list", {"cwds": [spec.session.cwd]})
     return reports.skills_text(result.get("data"))
+
+
+async def past_sessions(spec: PastSpec, query: PastQuery) -> PastPage:
+    """A81: the threads the daemon lists, or those with a rollout on disk (`past.py`)."""
+    return await past.page(spec.codex_daemon, query)
+
+
+async def open_past(spec: PastSpec, session_id: str) -> OpenedSession | None:
+    return await past.open_session(spec.codex_daemon, session_id)
 
 
 async def build_runner(spec: RunnerSpec) -> SessionRunner:

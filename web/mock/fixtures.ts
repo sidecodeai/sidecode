@@ -59,6 +59,8 @@ export const claudeAgent: AgentInfo = {
     // `/rename` for one it is attached to, and rows appended to the transcript
     // for one nothing holds.
     'rename',
+    // A81: the transcripts under `~/.claude/projects`, however old.
+    'past_sessions',
     // A61: `/exit` typed into an idle shared terminal, otherwise Escape and the
     // CLI's own end; a `claude` in a terminal of its own is ended as Take over does.
     'close_terminal',
@@ -151,6 +153,8 @@ export const codexAgent: AgentInfo = {
     // wherever the device can name a Codex session at all; a thread nothing can
     // reach is refused with `unsupported` (`rename.ts`).
     'rename',
+    // A81: `thread/list`, however old.
+    'past_sessions',
     // A61: the TUI holding the thread is ended — on the daemon only when it is
     // certainly in the thread (A72, `closeTerminal.ts`).
     'close_terminal',
@@ -249,6 +253,7 @@ export const grokAgent: AgentInfo = {
     'effort',
     'history',
     'commands',
+    'past_sessions',
     'rename',
     // A61: `session/cancel`, the CLI's end, then `session/close` once it is gone.
     'close_terminal',
@@ -319,6 +324,7 @@ export const piAgent: AgentInfo = {
     'effort',
     'history',
     'commands',
+    'past_sessions',
     // A55: RPC `set_session_name`, or the extension's `set_name` in a running pi.
     'rename',
     // A61: the extension's own shutdown, or the end of the pi its hello named.
@@ -378,7 +384,17 @@ export const antigravityAgent: AgentInfo = {
     { id: 'xhigh', label: 'Extra' },
   ],
   default_effort: 'high',
-  capabilities: ['worktree', 'interrupt', 'queue', 'steer', 'attachments', 'effort', 'history', 'commands'],
+  capabilities: [
+    'worktree',
+    'interrupt',
+    'queue',
+    'steer',
+    'attachments',
+    'effort',
+    'history',
+    'commands',
+    'past_sessions',
+  ],
   attach: null,
   accounts: [
     {

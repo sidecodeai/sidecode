@@ -1,0 +1,7 @@
+{
+  "type": "device.sessions",
+  "id": "5e0b7a93-1c4d-4f28-9a6e-b2d8c0f7e341",
+  "device_id": "c5efb1ec-2912-4619-90f7-93b5172fd712",
+  "query": "auth test",
+  "limit": 2
+}

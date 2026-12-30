@@ -130,6 +130,11 @@ table beside it is `src/strings.zh-Hans.ts`.
   has it. The app's (`appCommands.ts`) open its own controls and send nothing, so they run during a
   turn too; the agent's wait for its end unless they are `anytime` (A82). A command that only a
   terminal knows stays in the field with a line that says so.
+- **Past sessions** — `/resume ` opens the agent's sessions on that computer in the place of the
+  command list (`src/features/chat/usePastSessions.ts`). The words behind it are asked for with
+  `device.sessions` once the typing has paused for 250 ms, and an answer to other words is dropped. A
+  session that is not in the list, or archived there, is brought in with `session.open` first (rule 31).
+  `mock/pastSessions.ts` has 34 of Claude Code's on the Mac.
 - **Suggested replies** — with `suggestions` on, a conversation that has waited for a message for
   600 ms in a page in front is asked for with `suggestion.get` (`src/features/chat/useSuggestion.ts`),
   once for each `lastSeq` that was answered. The reply stands in the empty field in the

@@ -18,6 +18,8 @@ export {
   repositoryAt,
   wholeCall,
 } from './fixtures';
+/** A81: what an agent has on a computer and not in the list. */
+export { olderSessions as pastSessionsOn } from './pastSessions';
 
 export const GATEWAY_VERSION = '0.1.0-mock';
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -204,6 +204,11 @@ def _info(path: Path, mtime: float) -> TranscriptInfo | None:
         size=path.stat().st_size,
         mtime=mtime,
     )
+
+
+def session_paths() -> Iterator[Path]:
+    """Every transcript there is, however old; a subagent's lies one level deeper."""
+    return PROJECTS_DIR.glob("*/*.jsonl")
 
 
 def find_transcript(session_id: str) -> Path | None:

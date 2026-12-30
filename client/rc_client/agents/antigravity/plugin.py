@@ -7,8 +7,9 @@ import asyncio
 from ...errors import RcError
 from ...models import AgentAccount, AgentInfo, Command
 from ..base import SessionRunner
-from ..registry import CommandsSpec, DetectContext, RunnerSpec
-from . import catalog, errors, opening, runtime
+from ..past import OpenedSession, PastPage, PastQuery
+from ..registry import CommandsSpec, DetectContext, PastSpec, RunnerSpec
+from . import catalog, errors, opening, past, runtime
 from .commands import recall
 from .options import EFFORTS, offered_modes
 from .runner import AntigravityRunner
@@ -27,6 +28,8 @@ CAPABILITIES = [
     "effort",
     "history",
     "commands",
+    # A81: `agy`'s own list, without the rows of a conversation until it is resumed.
+    "past_sessions",
 ]
 # What a message or a command to a conversation an `agy` may have open is refused with (4.4).
 TERMINAL_CONFLICT = errors.HELD
@@ -84,15 +87,28 @@ async def commands(spec: CommandsSpec) -> list[Command]:
     return recall()
 
 
+async def past_sessions(spec: PastSpec, query: PastQuery) -> PastPage:
+    """A81: the conversations `agy` last listed (`past.py`)."""
+    return await past.page(SERVICE, _installed(spec.path), query)
+
+
+async def open_past(spec: PastSpec, session_id: str) -> OpenedSession | None:
+    return await past.open_session(SERVICE, _installed(spec.path), session_id)
+
+
+def _installed(path: str | None) -> str:
+    if not path:
+        raise RcError("agent_unavailable", errors.NOT_INSTALLED)
+    return path
+
+
 async def build_runner(spec: RunnerSpec) -> SessionRunner:
     """A runner for a new session, or for one the device opens again (`opening`).
 
     Everything that refuses the open is decided here, before anything starts: an `agy` too old, a
     conversation an `agy` the device did not start may have open, one `agy` no longer lists.
     """
-    path = spec.info.path
-    if not path:
-        raise RcError("agent_unavailable", errors.NOT_INSTALLED)
+    path = _installed(spec.info.path)
     opening.refuse_old(spec.info.version)
     plan = await opening.plan(SERVICE, spec.entry, path) if spec.resume else opening.NEW
     return AntigravityRunner(

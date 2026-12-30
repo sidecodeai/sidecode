@@ -530,6 +530,11 @@ export const zhHans: StringTable = {
     useSuggestion: '填入提示',
     appCommands: '随码',
     onlyInTerminal: (name: string) => `“/${name}” 只能在终端里用。`,
+    pastSessions: '过去的会话',
+    noPastSessions: '这台电脑上没有过去的会话。',
+    noPastMatch: '没有匹配的会话。',
+    pastFailed: '无法载入过去的会话。',
+    pastOpenFailed: '无法打开这个会话。',
   },
 
   approvals: {

@@ -55,6 +55,8 @@ export type Capability =
    * such a row only while it is listed.
    */
   | 'close_terminal'
+  /** A81: the device can look through the agent's older sessions and bring one into the list. */
+  | 'past_sessions'
   | (string & {});
 
 /**
@@ -80,6 +82,21 @@ export interface Command {
   group?: string;
   /** A82: the device answers it itself, so it can be run while a turn runs. */
   anytime?: boolean;
+}
+
+/** A81 (6.3): a session an agent has on a computer, whether or not it is in the session list. */
+export interface PastSession {
+  session_id: string;
+  agent: AgentId;
+  cwd: string;
+  /** Empty when it has none. */
+  title: string;
+  updated_at: number;
+  created_at?: number;
+  branch?: string;
+  /** It is in the session list, so it opens as any other there. */
+  listed: boolean;
+  archived?: boolean;
 }
 
 /**

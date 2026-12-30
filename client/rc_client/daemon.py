@@ -52,6 +52,7 @@ from .sessions.busy import busy_sessions
 from .sessions.hub import SessionHub
 from .sessions.mirror import MirrorService
 from .sessions.own_commands import command_name, may_only_look
+from .sessions.past import PastSessions
 from .terminal import TerminalManager
 from .update import log_tail, spawn_self_update
 
@@ -82,8 +83,12 @@ AGENT_REQUESTS = frozenset(
         "session.takeover",
         "session.archive",
         "session.delete",
+        "session.open",
+        "device.sessions",
     }
 )
+# Those of them that name the agent themselves: there is no session yet, or not one the device has.
+NAMES_ITS_AGENT = frozenset({"session.create", "session.open", "device.sessions"})
 FROM_SOURCE = "this client was installed from source; update it on the host"
 
 
@@ -108,6 +113,7 @@ class Daemon:
         self.pi = PiExtensionService(self.hub)
         self.hub.pi_extensions = self.pi
         self.pi_socket = PiExtensionServer(pi_paths.socket_path(), self.pi)
+        self.past = PastSessions(self.hub)
         self.uploads = uploads.Uploads()
         self.terminals = TerminalManager(self._publish, enabled=config.terminal.enabled)
         self.link = GatewayLink(
@@ -483,7 +489,7 @@ class Daemon:
 
     def _acting_agent(self, kind: str, frame: dict[str, Any]) -> str | None:
         """The agent a request acts through: the one it names, or its session's."""
-        if kind == "session.create":
+        if kind in NAMES_ITS_AGENT:
             agent = frame.get("agent")
             return agent if isinstance(agent, str) else None
         entry = self.hub.entries.get(str(frame.get("session_id") or ""))
@@ -508,6 +514,7 @@ class Daemon:
             "session.takeover": self.hub.takeover,
             "session.archive": self.hub.archive,
             "session.delete": self.hub.delete,
+            "session.open": self.past.open,
             "terminal.open": self.terminals.open,
             "terminal.input": self.terminals.input,
             "terminal.resize": self.terminals.resize,
@@ -520,6 +527,7 @@ class Daemon:
             "device.upload": self.uploads.piece,
             "device.upload_cancel": self.uploads.cancel,
             "device.agents": self._device_agents,
+            "device.sessions": self.past.listing,
             "device.update": self._device_update,
         }
 

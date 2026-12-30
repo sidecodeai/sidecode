@@ -36,6 +36,9 @@ Frame = dict[str, Any]
 SESSION_ARCHIVE = "session.archive"
 #: A page of a session's stored events, which the gateway logs the size and time of (A60).
 SESSION_HISTORY = "session.history"
+#: An older session of an agent, brought into the list (A81). It names the device as well, since the
+#: gateway need not know the session yet.
+SESSION_OPEN = "session.open"
 
 #: App requests the gateway forwards to a device, mapped to the field that names the target.
 FORWARDED_BY_SESSION = frozenset(
@@ -66,6 +69,7 @@ FORWARDED_BY_SESSION = frozenset(
 SESSION_RESULT_TYPES = frozenset(
     {
         "session.create",
+        SESSION_OPEN,
         "session.set",
         "session.resume_set",
         "session.resume_cancel",
@@ -98,6 +102,10 @@ DEVICE_UPLOAD = "device.upload"
 FORWARDED_BY_DEVICE = frozenset(
     {
         "session.create",
+        SESSION_OPEN,
+        # A81: a page of all the sessions an agent has on the computer, for the one who asked. The
+        # gateway keeps nothing of it and writes nothing of it to a log.
+        "device.sessions",
         "device.dirs",
         "device.mkdir",
         "device.git",

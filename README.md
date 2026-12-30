@@ -208,7 +208,8 @@ The checks every change has to pass, and a smoke flow for a release, are in
 - **Slash commands** — typing `/` in the composer lists what the session's agent offers, the way its
   terminal does, behind the app's own: `/model`, `/effort`, `/fast`, `/permissions`, `/rename`,
   `/new` and `/clear` open the app's control for it and send nothing. `/status` and `/skills` are
-  answered by the device, during a turn too.
+  answered by the device, during a turn too. `/resume` looks through the agent's past sessions on
+  that computer, by title and folder, and opens one with its history.
 - **Timeline** — streamed assistant Markdown, collapsible thinking, one-line tool rows that expand
   to input and output, diffs with per-file counts, todo snapshots, approval cards, question cards,
   turn markers and usage.

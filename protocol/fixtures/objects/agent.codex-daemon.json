@@ -53,6 +53,7 @@
     "effort",
     "history",
     "commands",
+    "past_sessions",
     "rename",
     "close_terminal"
   ],

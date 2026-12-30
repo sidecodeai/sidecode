@@ -17,6 +17,7 @@ import type {
   SessionEvent,
   TodoItem,
   QueuedMessage,
+  PastSession,
 } from '../src/protocol/types';
 import {
   CLIENT_BUILD,
@@ -29,6 +30,7 @@ import {
   deviceAgents,
   devices,
   historyFor,
+  pastSessionsOn,
   queueFor,
   recentDirs,
   repositoryAt,
@@ -84,6 +86,7 @@ import { dirEntries, makeDir } from './dirs';
 import { filePiece } from './files';
 import { planRename } from './rename';
 import { planTerminalClose } from './closeTerminal';
+import { PAST_MS, openedSession, pastHistory, pastPage, pastSessions } from './pastSessions';
 import { claimToken, installCommand, pairingCode } from './pairing';
 import { emptyPreferences, patchPreferences } from './preferences';
 import { FakeShell } from './shell';
@@ -236,6 +239,32 @@ const agentFor = (session: Session): AgentInfo | undefined =>
   state.devices
     .find((d) => d.device_id === session.device_id)
     ?.agents.find((a) => a.agent === session.agent);
+
+/** A81: an agent of a computer, and its sessions there; null for one that cannot look for them. */
+function pastOf({ device_id, agent: name }: Record<string, unknown>): {
+  agent: AgentInfo | undefined;
+  past: PastSession[] | null;
+} {
+  const agent = state.devices.find((d) => d.device_id === device_id)?.agents.find((a) => a.agent === name);
+  if (!agent?.capabilities.includes('past_sessions')) return { agent, past: null };
+  const listed = state.sessions.filter((s) => s.device_id === device_id && s.agent === name);
+  return { agent, past: pastSessions(listed, pastSessionsOn(String(device_id), agent.agent)) };
+}
+
+/** Puts a past session into the list, with what was said in it. */
+function bringBack(deviceId: string, agent: AgentInfo, past: PastSession): Session {
+  const history = pastHistory(past);
+  const session = openedSession(deviceId, past, {
+    model: agent.default_model ?? null,
+    permission_mode: agent.default_permission_mode ?? null,
+    effort: agent.default_effort ?? null,
+  });
+  session.last_seq = history.length;
+  state.sessions.push(session);
+  state.events.set(session.session_id, history);
+  activity.seed(session, history);
+  return session;
+}
 
 const blockIdOf = (event: SessionEvent): string | undefined =>
   'block_id' in event && typeof event.block_id === 'string' ? event.block_id : undefined;
@@ -1933,6 +1962,33 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       forgetBoard(sessionId);
       broadcast({ type: 'session.removed', session_id: sessionId, device_id: deviceId });
       reply(conn, id, {});
+      return;
+    }
+
+    // A81: what the agent has on the computer, in the list or not, a page at a time.
+    case 'device.sessions': {
+      const { agent, past } = pastOf(frame);
+      if (!agent) return replyError(conn, id, 'not_found', 'no such device or agent');
+      if (past === null) return replyError(conn, id, 'unsupported', 'this agent lists no past sessions');
+      const page = pastPage(past, frame);
+      setTimeout(() => {
+        if (page) reply(conn, id, page);
+        else replyError(conn, id, 'bad_request', 'this cursor is not one of the device');
+      }, PAST_MS);
+      return;
+    }
+
+    // A81: idempotent, and an archived one comes out of the archive.
+    case 'session.open': {
+      const { agent, past } = pastOf(frame);
+      const asked = past?.find((session) => session.session_id === sessionId);
+      if (!agent || !asked) return replyError(conn, id, 'not_found', 'no such session');
+      setTimeout(() => {
+        const session = findSession(sessionId) ?? bringBack(String(frame.device_id), agent, asked);
+        session.archived = false;
+        broadcast({ type: 'session.updated', session });
+        reply(conn, id, { session });
+      }, PAST_MS);
       return;
     }
 

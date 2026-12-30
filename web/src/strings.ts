@@ -637,6 +637,12 @@ export const en = {
     /** A82: over the commands that are the app's own, in the list a slash opens. */
     appCommands: 'SideCode',
     onlyInTerminal: (name: string) => `/${name} works only in the terminal.`,
+    /** A81: the list behind `/resume`. */
+    pastSessions: 'Past sessions',
+    noPastSessions: 'No past sessions on this computer.',
+    noPastMatch: 'No past session matches these words.',
+    pastFailed: 'Past sessions could not be loaded.',
+    pastOpenFailed: 'This session could not be opened.',
   },
 
   /** The approval card. */

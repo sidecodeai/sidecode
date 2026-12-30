@@ -1,0 +1,29 @@
+{
+  "type": "reply",
+  "id": "5e0b7a93-1c4d-4f28-9a6e-b2d8c0f7e341",
+  "ok": true,
+  "result": {
+    "sessions": [
+      {
+        "session_id": "0b1e6f4a-93c7-4d25-8e1f-6a5b7c8d9e02",
+        "agent": "claude",
+        "cwd": "/Users/me/dev/gateway",
+        "title": "Fix the auth test on Windows",
+        "updated_at": 1786438400000,
+        "created_at": 1786430000000,
+        "branch": "main",
+        "listed": false
+      },
+      {
+        "session_id": "77aa2c19-5e0d-4b63-a8f4-1d2e3f4a5b6c",
+        "agent": "claude",
+        "cwd": "/Users/me/dev/auth-test",
+        "title": "",
+        "updated_at": 1786352000000,
+        "listed": true,
+        "archived": true
+      }
+    ],
+    "next": "eyJ0IjoxNzg2MzUyMDAwMDAwfQ"
+  }
+}

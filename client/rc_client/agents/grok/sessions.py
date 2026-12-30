@@ -19,6 +19,7 @@ from typing import Any
 
 from ...tailing import FileTail
 from ..base import Emit
+from ..past import moment
 from . import cursor, runtime
 from .translate import GrokTranslator, session_update
 
@@ -53,6 +54,8 @@ class GrokSessionInfo:
     title_is_manual: bool = False
     model: str | None = None
     effort: str | None = None
+    # In milliseconds, where the summary says.
+    created_at: int | None = None
     size: int = 0
     mtime: float = 0.0
 
@@ -116,6 +119,27 @@ def title_for(session_id: str, cwd: str) -> Title:
     return title_in(_summary(session_dir(session_id, cwd)))
 
 
+def read_info(path: Path, size: int, mtime: float) -> GrokSessionInfo:
+    """What the summary beside an update log says of its session."""
+    directory = path.parent
+    summary = _summary(directory)
+    effort = summary.get("reasoning_effort")
+    model = summary.get("current_model_id")
+    title = title_in(summary)
+    return GrokSessionInfo(
+        session_id=directory.name,
+        path=str(path),
+        cwd=_cwd_of(directory, summary),
+        title=title.text,
+        title_is_manual=title.manual,
+        model=model if isinstance(model, str) and model else None,
+        effort=effort if isinstance(effort, str) and effort else None,
+        created_at=moment(summary.get("created_at")),
+        size=size,
+        mtime=mtime,
+    )
+
+
 def discover(limit: int = MAX_SESSIONS, max_age_days: int = MAX_AGE_DAYS) -> list[GrokSessionInfo]:
     """The most recent terminal sessions this device may mirror."""
     root = runtime.sessions_dir()
@@ -134,24 +158,7 @@ def discover(limit: int = MAX_SESSIONS, max_age_days: int = MAX_AGE_DAYS) -> lis
     candidates.sort(key=lambda item: item[0], reverse=True)
     found: list[GrokSessionInfo] = []
     for mtime, path in candidates[:limit]:
-        directory = path.parent
-        summary = _summary(directory)
-        effort = summary.get("reasoning_effort")
-        model = summary.get("current_model_id")
-        title = title_in(summary)
-        found.append(
-            GrokSessionInfo(
-                session_id=directory.name,
-                path=str(path),
-                cwd=_cwd_of(directory, summary),
-                title=title.text,
-                title_is_manual=title.manual,
-                model=model if isinstance(model, str) and model else None,
-                effort=effort if isinstance(effort, str) and effort else None,
-                size=os.path.getsize(path),
-                mtime=mtime,
-            )
-        )
+        found.append(read_info(path, os.path.getsize(path), mtime))
     return found
 
 

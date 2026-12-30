@@ -2236,16 +2236,16 @@ when the last answer is older than `COMMANDS_TTL_MS` (60 s), was empty, or never
 keeps the next keystroke from asking again at once. Nothing is ever asked for an agent without the
 capability, so the gateway never answers `unsupported` on our account.
 
-**What the app has itself** (A82, `appCommands.ts`): `/new`, `/clear`, `/model`,
+**What the app has itself** (A82, `appCommands.ts`): `/resume`, `/new`, `/clear`, `/model`,
 `/effort`, `/fast`, `/permissions` and `/rename`, each with the control it opens, and the names that
 mean something only in a terminal. `useAppCommands.ts` says which of them this conversation has a
 control for at the moment (`controlsOf`), by the same questions the control itself asks: a setting
 the session cannot change, a rename the device cannot make or a computer that is offline leaves its
-command out. It also runs them. The model card and the permission picker open through a handle of the
-words beside the field (`PickersHandle` in `OptionPickers.tsx`), at the part the command names and
-with the keyboard on it; `/rename` opens the header's dialog, or renames at once with a name behind
-it, by the dialog's rules; `/new` and `/clear` open the new session page with this computer, folder
-and agent chosen (`chooseLike` in `src/stores/start.ts`).
+command out. It also runs them. The model card and the permission picker open through a handle of
+the words beside the field (`PickersHandle` in `OptionPickers.tsx`), at the part the command names
+and with the keyboard on it; `/rename` opens the header's dialog, or renames at once with a name
+behind it, by the dialog's rules; `/new` and `/clear` open the new session page with this computer,
+folder and agent chosen (`chooseLike` in `src/stores/start.ts`).
 
 **Reading the draft** is `src/features/chat/commands.ts`, pure functions the panel, the send routing
 and the tests all share, on every case of `fixtures/interface/app-commands.json`. What a slash may
@@ -2307,6 +2307,35 @@ but the echo for Grok's `/context`, which renders in its own pager. Claude Code'
 held to them by `tests/mock-claude-commands.test.ts`), so its `/status` names a model and a folder
 that are not the session's. The two run during a turn as well, without touching the turn, its queue
 or a scheduled resume; any other command is refused with `conflict` then.
+
+## Past sessions behind /resume (A81)
+
+`/resume` stands in the list where the agent has `past_sessions` and the computer is online. Taking
+its row writes `/resume `, and from there on the panel's place has the agent's sessions on that
+computer (`PastSessionList.tsx`). What follows the blank is what is looked for. `pastSessions.ts` is
+the part without a page, a store for each conversation's field (`pastSessionsFor`): the words a draft
+asks for (`pastQuery`), the 250 ms the typing has to pause, the pages of `device.sessions`, an answer
+to other words dropped, the conversation itself left out, and the next page asked for at once where
+one brought too few rows to scroll. `usePastSessions.ts` is the list as the field drives it: the
+marked row, Esc, which puts it away until the words change, and the rule that the arrows go round the
+ends only once every row is there. Tab is not the list's. An Enter that is still held from taking
+`/resume` chooses nothing, nor does one before the rows are those of the words in the field; where
+they could not be read it asks again, as Try again does. Send does what Enter does, and brings a list
+back that Esc put away.
+
+A session that is in the list and not archived is opened as from the sidebar. Any other is brought in
+with `session.open` first, and the row has the spinner until the reply is there. Only then is the
+field left, as after any command of the app's, and the page goes to the conversation; whoever has
+changed the words, pressed Esc or left meanwhile stays where they are. One that cannot be opened is
+said over the field and the list stays. Nothing holds a session that was brought in until somebody
+writes to it, so its row is in the computer's Archive until then. No agent hears of any of this.
+
+The mock has 34 past sessions of Claude Code and four of Codex on the Mac beside those in the list
+(`mock/pastSessions.ts`), 30 to a page, one without a title, and answers after 300 ms; a session it
+brings in has a history of four messages. Its other agents have the capability too and nothing
+beside what is in the list. `tests/past-sessions.test.ts` holds the store on a clock of its own,
+`tests/PastSessionList.test.tsx` the list and its keys, and `tests/past-session-fixtures.test.ts`
+the frames.
 
 ## A device row opens a terminal (A38)
 

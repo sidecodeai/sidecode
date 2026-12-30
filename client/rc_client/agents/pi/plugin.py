@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from ...errors import RcError
 from ...models import AgentInfo, Command
+from ...rounds import own_thread
 from ..base import SessionRunner
-from ..registry import CloseSpec, CommandsSpec, DetectContext, RenameSpec, RunnerSpec
-from . import account, ending, install, naming, runtime, slash
+from ..past import OpenedSession, PastPage, PastQuery
+from ..registry import CloseSpec, CommandsSpec, DetectContext, PastSpec, RenameSpec, RunnerSpec
+from . import account, ending, install, naming, past, runtime, slash
 from . import catalog as catalogue
 from .adapter import PiRunner
 
 AGENT = "pi"
+# The thread the session files are read on for a page of older sessions (`own_thread`).
+PAST_THREAD = "past-pi"
 
 # `attachments`: pi's `prompt` and its extension both take base64 image content
 # (A26), and any other file is named in the words by its path (A78).
@@ -25,6 +29,8 @@ CAPABILITIES = [
     "effort",
     "history",
     "commands",
+    # A81: the session files, however old.
+    "past_sessions",
     # A55: the RPC child's `set_session_name`, the extension's `set_name`, or the
     # session file for one nothing holds.
     "rename",
@@ -71,6 +77,15 @@ async def commands(spec: CommandsSpec) -> list[Command]:
     skills, so only the global ones can be promised.
     """
     return slash.offline()
+
+
+async def past_sessions(spec: PastSpec, query: PastQuery) -> PastPage:
+    """A81: the sessions pi has a file of (`past.py`)."""
+    return await own_thread(PAST_THREAD, past.page, query)
+
+
+async def open_past(spec: PastSpec, session_id: str) -> OpenedSession | None:
+    return await own_thread(PAST_THREAD, past.open_session, session_id)
 
 
 async def build_runner(spec: RunnerSpec) -> SessionRunner:

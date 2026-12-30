@@ -1438,7 +1438,7 @@ The agent and option arrays are shortened here; the fixture holds the full objec
 | `efforts` | `LabeledId[]` | yes | Empty array when the agent has no effort levels |
 | `default_effort` | string \| null | yes | |
 | `speeds` | `LabeledId[]` | no | Speed tiers the agent can run a session at beyond its standard speed, for example Codex's `priority` ("Fast"); empty or absent when it has none (amendment A21) |
-| `capabilities` | string[] | yes | Subset of `worktree`, `takeover`, `interrupt`, `queue`, `steer`, `attachments`, `effort`, `history`, `commands`, `rename`, `close_terminal`. `commands` means the agent's sessions can list and run slash commands from an app through `session.commands` and `session.command` (A27); Codex, Grok Build, pi, Antigravity (A64) and Claude Code (A40, A80) carry it. `rename` means the device can rename the agent's sessions in the agent itself through `session.set` with `title` (A55); Claude Code, Codex and pi carry it, Grok Build only while its leader mode is ready (`attach_ready`, A28), and Antigravity never, since nothing `agy` offers a client renames a conversation (A64). `close_terminal` means the device can end the agent's CLI in the terminal that holds one of its sessions (`control` `terminal` or `shared`), which is what Close on such a row asks for (6.3, A61); Claude Code, Codex and pi carry it, Grok Build only while its leader mode is ready, as `rename`, and Antigravity never (A64) |
+| `capabilities` | string[] | yes | Subset of `worktree`, `takeover`, `interrupt`, `queue`, `steer`, `attachments`, `effort`, `history`, `commands`, `rename`, `close_terminal`, `past_sessions`. `past_sessions` means the device can look through the agent's older sessions on the computer and bring one into the list, `device.sessions` and `session.open` (6.3, A81). `commands` means the agent's sessions can list and run slash commands from an app through `session.commands` and `session.command` (A27); Codex, Grok Build, pi, Antigravity (A64) and Claude Code (A40, A80) carry it. `rename` means the device can rename the agent's sessions in the agent itself through `session.set` with `title` (A55); Claude Code, Codex and pi carry it, Grok Build only while its leader mode is ready (`attach_ready`, A28), and Antigravity never, since nothing `agy` offers a client renames a conversation (A64). `close_terminal` means the device can end the agent's CLI in the terminal that holds one of its sessions (`control` `terminal` or `shared`), which is what Close on such a row asks for (6.3, A61); Claude Code, Codex and pi carry it, Grok Build only while its leader mode is ready, as `rename`, and Antigravity never (A64) |
 | `attach` | `channel` \| `daemon` \| `extension` \| `leader` \| null | no | How this agent's terminal sessions can be attached. `channel` is the Claude channel shim, `daemon` the Codex shared app-server, `extension` an extension of the device's own that the agent loads into every one of its processes (pi, A26), `leader` Grok Build's leader process — one shared backend per machine that its TUI joins when `[cli] use_leader` is on and that the device joins as another ACP client (A28). Null or absent means terminal sessions can only be taken over or resumed. Antigravity reports null: a conversation is continued from an app only while no `agy` the device did not start may have it open, and never joined (4.4, A64). |
 | `attach_ready` | boolean | no | Whether the device is prepared to attach: for Claude the `claude` shim is installed and on `PATH`, for Codex a handshake on the shared daemon socket succeeds, for pi the device's extension is installed in pi's global extension directory at the current build, for Grok Build the person's own `~/.grok/config.toml` turns `[cli] use_leader` on and requests no sandbox profile, so the next `grok` started on that machine joins the leader (A28). Apps use it only to word the hint on a `terminal` session. |
 | `shared_interrupt` | boolean | no | Whether the attachment can interrupt a running turn. `session.stop` on a `shared` session needs this **and** capability `interrupt`. False when absent. |
@@ -4070,6 +4070,8 @@ The gateway forwards these to the owning device and returns the device's reply.
 | `session.archive` | `session_id`, `archived` | `{session}` — with `archived: true` it closes the session (below, A39, A58), on a session a terminal holds by ending the CLI there first: `unsupported` when the device cannot, `conflict` when the CLI has not quit within 10 s, either leaving the session as it was (A61) |
 | `session.delete` | `session_id` | `{}` |
 | `device.dirs` | `device_id`, `path?` | `{path, parent, entries, recent}` |
+| `device.sessions` | `device_id`, `agent`, `query?`, `cwd?`, `cursor?`, `limit?` | `{sessions, next?}` — a page of the agent's sessions on that computer, the newest first (below, A81) |
+| `session.open` | `device_id`, `agent`, `session_id` | `{session}` — brings one of them into the session list (below, A81) |
 | `device.git` | `device_id`, `path` | `{is_repo, branch?, dirty?, ahead?, behind?}` |
 | `device.mkdir` | `device_id`, `path`, `name` | `{path, parent, entries, recent}` — makes the directory `name` inside `path` and replies with the new directory's listing, as `device.dirs` would (A37) |
 | `device.upload` | `device_id`, `upload_id`, `offset`, `size`, `data` | `{received}` — one piece of a file for a message to come; `received` is how much of the file the device has now (below, A78) |
@@ -4136,6 +4138,47 @@ A message that waits in the queue keeps its files on the device.
 `session.takeover` needs capability
 `takeover` and applies to `control: "terminal"`
 sessions; on a `shared` session it fails with `conflict`.
+
+#### Past sessions (A81)
+
+A device lists the sessions of the last days (docs/CLIENT.md); an agent keeps many more. The two
+requests are there for an agent with capability `past_sessions` (4.2), and neither starts the agent,
+sends it anything, or needs a model.
+
+`device.sessions` gives a page of what the agent has on that computer, the most recently used first,
+whether or not the session is in the list already. `agent` is one agent. `query` is words, at most 200
+characters: a session is given when each of them stands in its title or in its folder's path, whatever
+the case. `cwd` keeps to one folder, by its exact path. `limit` is 1 to 50, 30 when it is left out.
+`next` stands in the reply while there is more; `cursor` is that value, with everything else as in the
+request before. A page can have fewer sessions than `limit`, none included, and still a `next`. A
+sub-agent's sessions, those another app made for itself and those nobody ever wrote in are left out.
+
+`PastSession`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `session_id` | string | yes | What `session.open` takes |
+| `agent` | string | yes | |
+| `cwd` | string | yes | |
+| `title` | string | yes | The name a person gave it, else the agent's, else its first message, on one line of at most 200 characters; empty when there is none |
+| `updated_at` | timestamp | yes | When it was last written to |
+| `created_at` | timestamp | no | |
+| `branch` | string | no | The branch it was last on, where the agent notes it |
+| `listed` | boolean | yes | It is in the session list, so an app opens it as it opens any other |
+| `archived` | boolean | no | True when it is in the list and archived |
+
+`session.open` brings one into the list: the device replies with the `Session`, `control: "none"` and
+`state: "idle"` unless something else is true of it, publishes it with `session.updated`, and gives its
+history as events, which an app reads with `session.history`: of a Claude Code session at least the last
+4 MiB of its file. It keeps the `updated_at` it had. The first message resumes it, exactly as in any
+session nobody holds. The request is idempotent; a session in the list is answered as it is, an archived one is
+taken out of the archive first. Antigravity gives an older conversation's rows only when it is resumed,
+and the device says so in a `notice`. A session opened so stays in the list as the others do.
+
+`not_found` for a device or a session the account does not have, `unsupported` for an agent without the
+capability, `bad_request` for a `cursor` that is not one of this request's, `agent_unavailable` when the
+agent is not installed or cannot be asked. The gateway passes both on by `device_id`, for the device's
+owner alone, and keeps and logs nothing of `device.sessions`.
 
 #### `session.send` modes
 
@@ -5683,6 +5726,18 @@ one app connection that asked. The gateway relays bytes and never reads them.
     works only in the terminal. The commands, what each does, those
     of a terminal and the cases are in `fixtures/interface/app-commands.json`.
 
+31. **`/resume` finds a past session where it is typed (A81).** Where the agent has `past_sessions`,
+    `/resume` stands among the app's own commands (rule 30). Behind it, in the place of the command
+    list, the app shows the agent's sessions on that computer from `device.sessions`, the conversation
+    itself left out: each with its title, its folder and when it was last used. What is typed behind
+    `/resume` is the `query`, asked once the typing has paused for 250 ms; an answer to words that are no
+    longer there is dropped, and the next page is asked for when the end of the list comes in sight. It is used as the
+    command list is: Up and Down, Enter or a press opens the one that is marked, Escape puts it away. A
+    session that is `listed` and not `archived` is opened as from the session list; any other after
+    `session.open` has answered. The field is then empty. The list says when it is
+    loading, when there is nothing, and when it could not be read, with a way to try again. None of this
+    sends anything to an agent.
+
 ### 8.1 The words of the AI permissions, the dictation notices and the connection page (A65, A66, A71, A83)
 
 Every app draws these words as they are, in both languages, on the screens the second table gives
@@ -5852,6 +5907,8 @@ with A65: the words carry `%@` for the gateway's name.
       `failed` with the message on `update.failed` or when no `hello` follows within five minutes,
       and clears both on the next `hello` (A22).
 - [ ] Forwards `device.mkdir` to the device it names, as it forwards `device.dirs` (A37).
+- [ ] Forwards `device.sessions` and `session.open` to the device they name, for its owner alone, and
+      keeps and logs nothing of what `device.sessions` answers (A81).
 - [ ] Forwards `session.file` to the device that owns the session, for the session's account
       alone, hands the reply to the connection that asked and keeps and logs nothing of it; stores `files` from `hello` and shows it in `Device`, left out for a device that never
       said (A77).
@@ -6101,6 +6158,9 @@ with A65: the words carry `%@` for the gateway's name.
 - [ ] Offers `/status` and `/skills` for every session with `anytime: true`, answers them without a model,
       a start, a resume or a turn, whoever controls the session and while a turn runs, and puts no email
       into the answer (A82).
+- [ ] Lists `past_sessions` for an agent whose older sessions it can find, answers `device.sessions` and
+      `session.open` as 6.3 says without starting the agent, and stops reading a session opened so once
+      nobody looks at it and it has not been written to for a while (A81).
 - [ ] Lists for a Claude Code session what Claude Code reports for its directory without starting a
       turn, less what 6.3 leaves out; never hands Claude Code a name it does not list; and types a
       command into a `shared` session's terminal only where it can check the line before Enter (A80).
@@ -6473,6 +6533,8 @@ with A65: the words carry `%@` for the gateway's name.
       (A27).
 - [ ] Opens its own control for the commands of rule 30, sends none of them, and lets a command with
       `anytime` be sent while a turn runs or a terminal controls the session (A82).
+- [ ] Lists past sessions behind `/resume` as rule 31 says, for an agent with `past_sessions` alone
+      (A81).
 - [ ] Draws a `user_message` with `source: "agent"` on the agent's side, muted and captioned "from
       another agent", never in the person's bubble, hides it at the Simple detail level, and treats
       `trigger: "agent"` like `terminal` in the status line (A30, A34).
@@ -6622,7 +6684,7 @@ with A65: the words carry `%@` for the gateway's name.
 | --- | --- |
 | `fixtures/app/` | One frame per app-socket type, in both directions, plus typed replies |
 | `fixtures/device/` | One frame per device-socket type |
-| `fixtures/device/forwarded/` | All seventeen forwarded requests as the device receives them, plus the A9 backfill, A43 re-queue, A55 rename and A60 brief history variants |
+| `fixtures/device/forwarded/` | The forwarded requests as the device receives them, plus the A9 backfill, A43 re-queue, A55 rename and A60 brief history variants |
 | `fixtures/events/` | One event per kind, and one `tool_call` per `tool_kind` |
 | `fixtures/objects/` | Bare `Session` and `AgentInfo` objects that no frame fixture carries, including the two attachable agents and the shared sessions, Antigravity as a `device.agents` reply carries it (A64), and the task board of A62 (`board.json`) |
 | `fixtures/app/board.*.json`, `fixtures/app/reply.board.*.json` | The task board's requests, replies and `board.updated` (A62) |
@@ -7906,6 +7968,16 @@ the terminal or starts work that is billed apart stays out, and a name that is n
 handed to the model. `Command` gains `aliases`, and `group` three values, `Personal`, `Plugins` and `Workflows`.
 An app from before the amendment shows the longer list as it is; an older device lists `/compact` as it
 did. `fixtures/app/reply.session.commands.claude.json` is the worked example. See 4.2, 4.11, 6.3 and 9.
+
+**2026-12-30 A81 — An older session can be found and gone on with.** The list has the sessions of the last
+days, and what is older could be resumed only at the computer. `device.sessions` (6.3) pages through all
+an agent has on the computer and finds one by the words of its title or its folder; `session.open` brings
+it into the list with its history, and the first message resumes it. The capability `past_sessions` says
+which agents have it. The device reads the agents' own records and starts nothing; the gateway passes the
+pages on and keeps none. Apps show them behind `/resume` (rule 31). A device from before the amendment
+has no such capability, and an app from before it asks for none. `fixtures/app/device.sessions.json`,
+`device.sessions.next.json`, `reply.device.sessions.json`, `session.open.json` and
+`reply.session.open.json` are the worked examples. See 4.2, 6.3, 8 (rule 31) and 9.
 
 **2026-12-30 A82 — `/status`, `/skills` and the commands that are the app's own.** A person types what
 they type in a terminal. `/status` and `/skills` open a panel there or are refused outside it, so the

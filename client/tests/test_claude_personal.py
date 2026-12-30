@@ -18,9 +18,8 @@ from rc_client.agents.registry import CommandsSpec
 from rc_client.config import state_dir
 from rc_client.helper_process import Finished
 from rc_client.models import Session
-from rc_client.registry import Registry
 from rc_client.sessions import own_commands
-from rc_client.sessions.hub import SessionHub
+from tests.past_helpers import Device
 from tests.test_claude_command_lists import Claude
 
 SOURCES = ["project", "local"]
@@ -225,11 +224,7 @@ async def started(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sdk: Sdk, sources: list[str] | None = None
 ) -> None:
     monkeypatch.setattr(adapter, "ClaudeSDKClient", sdk)
-
-    async def publish(frame: dict[str, Any]) -> None:
-        return None
-
-    hub = SessionHub(Registry(tmp_path / "state.sqlite3"), publish, "d1", lambda: [])
+    hub = Device(tmp_path).hub
     session = Session(session_id="s1", device_id="d1", agent="claude", cwd="/repo")
     channel = hub.register_mirrored(session).channel
     runner = ClaudeRunner(channel, binary="/bin/claude", cwd="/repo", setting_sources=sources)
