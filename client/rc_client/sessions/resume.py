@@ -401,6 +401,10 @@ class ResumeScheduler:
                 source="resume",
             )
         except RcError as exc:
+            if self._records.get(record.session_id) is not record:
+                # The person took it back while it was being sent: it is neither tried again
+                # nor given up on.
+                return
             if isinstance(exc, (TerminalNotReady, AgentStarting)) or exc.code == "conflict":
                 # The terminal that holds the session has not reconnected, the session still
                 # reads as the terminal's, or its agent is still being reached: a restart's wait,

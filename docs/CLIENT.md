@@ -1417,7 +1417,13 @@ not start, answers (see "A send never resumes a session a terminal holds"), and 
 are counted apart from the limit attempts above and are kept in memory, so a restart in the middle
 of them starts the count again. Everything else drops the resume at once, as before: a Claude that
 cannot start, a request the device cannot read. A terminal that really was closed therefore costs
-three minutes of rows, `rescheduled` each time, before the `dropped` that it always got.
+three minutes of rows, `rescheduled` each time, before the `dropped` that it always got. A resume the
+person took back during such a wait, by a message, in an app or with the switch, stays away: whatever
+its send then meets, it is neither put off nor `dropped`.
+
+The limit of three has two known exceptions. A subagent that works on after the stop, and a prompt
+that a hook of the person's blocks, each open a turn that ends without the limit, which starts the
+count again. With one of them after every stop the resumes do not end at the third.
 
 The prompt is one constant, `RESUME_PROMPT`, verbatim from PROTOCOL 7.2 and never edited per
 session; it is the one message the device writes for the person, so it never names the session

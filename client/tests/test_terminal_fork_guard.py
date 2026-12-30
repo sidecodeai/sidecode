@@ -26,6 +26,7 @@ from rc_client.procscan import Proc
 from rc_client.sessions import hub as hub_module
 from rc_client.sessions.attach import SessionStart
 from rc_client.sessions.hub import SessionEntry
+from rc_client.sessions.limits import TurnEnd
 from rc_client.sessions.resume import (
     MAX_DEFERRALS,
     RESUME_PROMPT,
@@ -716,6 +717,50 @@ async def test_a_resume_the_guard_turns_away_is_tried_again_and_not_dropped(
     assert resumes.runners == []
     assert scheduler._deferred == {}
     assert resume_rows(harness)[-1] == "fired"
+
+
+@pytest.mark.parametrize("then", ["interrupted", "refused"])
+async def test_a_resume_a_message_took_back_in_the_wait_is_not_tried_again(
+    harness: Harness,
+    terminals: Terminals,
+    resumes: Resumes,
+    monkeypatch: pytest.MonkeyPatch,
+    then: str,
+) -> None:
+    """The person's message, whatever came of it, was their last word: nothing goes on behind it."""
+    monkeypatch.setattr(hub_module, "BRIDGE_WAIT", 0.5)
+    clock = Clock()
+    scheduler = ResumeScheduler(harness.hub, clock)
+    harness.hub.resumes = scheduler
+    entry = known(harness)
+    terminals.cli()
+    await scheduler.set_request({"session_id": HELD, "at": clock.now + 2 * MINUTE})
+    clock.advance(3 * MINUTE)
+
+    firing = asyncio.create_task(scheduler.tick())
+    while not terminals.scans:
+        await asyncio.sleep(0.01)
+    if then == "interrupted":
+        # The bridge comes too late for the resume and in time for the message.
+        monkeypatch.setattr(hub_module, "BRIDGE_WAIT", 5.0)
+    message = asyncio.create_task(send(harness, "do this instead"))
+    await firing
+    if then == "refused":
+        with pytest.raises(TerminalNotReady):
+            await message
+    attachment = await harness.attach(HELD)
+    if then == "interrupted":
+        await message
+        await harness.hub.shared.echo_delivered(entry, attachment.injected[0][0])
+        await harness.hub.shared.tick(entry, running=True)
+        await harness.hub.shared.tick(entry, running=False, end=TurnEnd("interrupted"))
+        assert entry.session.turn is None
+    clock.advance(MINUTE + 1)
+    await scheduler.tick()
+
+    sent = ["do this instead"] if then == "interrupted" else []
+    assert [text for _, text in attachment.injected] == sent
+    assert (entry.session.resume, resume_rows(harness)) == (None, ["scheduled", "fired"])
 
 
 async def test_a_resume_the_guard_keeps_turning_away_is_given_up_after_a_few_tries(
