@@ -118,8 +118,9 @@ def _add_short_names(listed: Mapping[str, Command], rows: Sequence[Mapping[str, 
 def line(listed: Sequence[Command], name: str, argument: str | None) -> str:
     """The line that runs a command, once it is one of those offered.
 
-    Claude Code hands a name it does not know to the model, as a message that costs a turn, so
-    nothing but an offered name ever becomes one.
+    A name Claude Code does not know goes to the model in a session of the device's, as a message
+    that costs a turn; in a terminal the CLI itself says "Unknown command". So nothing but an
+    offered name ever becomes one.
     """
     command = next((command for command in listed if command.name == name), None)
     if command is None:

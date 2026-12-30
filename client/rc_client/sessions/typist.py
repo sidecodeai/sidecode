@@ -58,11 +58,13 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import os
 import re
 import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING
 
 from ..channel.versions import takes_settings_in_turn
@@ -303,7 +305,8 @@ class TypedCommand:
     leaves it empty. `done` gets the whole answer, lower case,
     or `None` when the CLI said something else or the script gave up. A rename
     is `by_title`: what it waits for is the CLI's `custom-title` row, and `done`
-    gets the name that row carries (A55).
+    gets the name that row carries (A55). `bubble` shows an app the command it
+    sent, once, when the first of its row and its script tells that it ran (A80).
     """
 
     command: str
@@ -311,6 +314,7 @@ class TypedCommand:
     done: asyncio.Future[str | None] | None = None
     seen: bool = False
     by_title: bool = False
+    bubble: Callable[[], Awaitable[object]] | None = None
     expires_at: float = field(default_factory=lambda: time.monotonic() + ECHO_WINDOW)
 
     @property
@@ -320,6 +324,11 @@ class TypedCommand:
     def echoed_by(self, command: str) -> bool:
         """Whether a row of `command` is this one's own (A80)."""
         return command == self.command and time.monotonic() < self.expires_at + LATE_ECHO
+
+    async def show(self) -> None:
+        bubble, self.bubble = self.bubble, None
+        if bubble is not None:
+            await bubble()
 
     def resolve(self, answer: str | None) -> None:
         if self.done is not None and not self.done.done():
@@ -640,6 +649,25 @@ def prompt_box(screen: str) -> str | None:
     return held
 
 
+def completed(held: str, command: str) -> bool:
+    """Whether the box holds a command Enter only completed: a space, and a hint of its words.
+
+    Claude Code draws the hint a space further on, `/fix  [issue] [priority]`, in whatever words the
+    command's own head has for it.
+    """
+    return re.match(rf"{re.escape(command)}\s{{2,}}\S", held) is not None
+
+
+def still_there(held: str, command: str) -> bool:
+    """Whether the box holds a command Enter should have taken, with a hint behind it or none.
+
+    Where the command fills the row, the hint stands at the end of that, before its last letters.
+    """
+    box, letters = _letters(held), _letters(command)
+    begun = os.path.commonprefix([box, letters])
+    return begun != "" and box.endswith(letters[len(begun) :])
+
+
 def level_shown(said: list[str], asked: str) -> str:
     """The level the CLI says it took: the one asked for, unless a cap lowered it."""
     levels = [level for one in said if (level := one.removesuffix(redraw.CUT)) in EFFORT_ORDER]
@@ -734,13 +762,15 @@ class Typist:
             await self._gate()
         else:
             raise RcError("unsupported", TOO_OLD)
-        pending = self.control.expect_echo(self.entry, name)
+        emit = self.entry.channel.emit
+        bubble = partial(emit, "user_message", block_id=block_id, text=line, source="remote")
+        pending = self.control.expect_echo(self.entry, name, bubble)
         try:
-            await self._enter(line)
+            await self._enter(line, bare=line == name)
         except RcError:
             self.control.unclaim(self.entry, pending)
             raise
-        await self.entry.channel.emit("user_message", block_id=block_id, text=line, source="remote")
+        await pending.show()
 
     async def rename(self, name: str) -> str:
         """`/rename <name>`: the name the CLI took, from its own `custom-title` row (A55).
@@ -866,6 +896,11 @@ class Typist:
         state = self.entry.shared
         return state is not None and takes_settings_in_turn(state.attachment.claude_version)
 
+    @property
+    def _asking(self) -> bool:
+        state = self.entry.shared
+        return state is not None and state.asking
+
     async def _quiet(self) -> TerminalState:
         """The terminal's state, with nobody at the keyboard and no text of ours left in it."""
         await self._nothing_left()
@@ -901,11 +936,12 @@ class Typist:
             held = prompt_box((await self.link.screen()).text)
         return held
 
-    async def _enter(self, command: str) -> None:
+    async def _enter(self, command: str, bare: bool = False) -> None:
         """Run a command, once the prompt box is seen to hold its line and nothing else (A79).
 
         The redraw shows the box as it is, so words of the person's, however they
         came there, are never sent with the command: its letters are taken back.
+        `bare` is a command of the session's that may take words and came without (A80).
         """
         if not self._checkable:
             self._ran = True
@@ -913,6 +949,8 @@ class Typist:
             return
         try:
             await self._enter_checked(command)
+            if bare:
+                await self._enter_completed(command)
         except TerminalSilent:
             self._leave(command, None)
             raise
@@ -935,13 +973,42 @@ class Typist:
             held = await self._take_back_beside_theirs(command)
         else:
             await self._take_back(command, held)
-        state = self.entry.shared
-        if state is not None and state.asking:
+        if self._asking:
             raise RcError("conflict", ANSWER_FIRST)
         long = len(command) > END_SHOWN
         if held is None and long and _letters(command[-END_SHOWN:]) in _letters(terminal.text):
             raise RcError("bad_request", TOO_TALL)
         raise RcError("conflict", UNSENT if held else BUSY)
+
+    async def _enter_completed(self, command: str) -> None:
+        """Press Enter once more where the first only completed the command (A80).
+
+        Claude Code does that to one whose head names its words (`arguments: [issue]`) and that
+        came without any. The box held the command alone before, so what stands behind it now is
+        the CLI's hint, unless the person has used the keyboard since. A command that stays in the
+        box all the same is taken back, and refused.
+        """
+        began = time.monotonic()
+        for once_more in (True, False):
+            held = await self._after_enter(command)
+            if held is None or not still_there(held, command):
+                return
+            if (await self.link.state()).idle_for < time.monotonic() - began + HUMAN_SLACK:
+                self._leave(command, held)
+                raise RcError("conflict", UNSENT)
+            if not once_more or not completed(held, command) or self._asking:
+                break
+            await self.link.keys(ENTER, clear=True)
+        await self._take_back(f"{command} ", held)
+        raise RcError("conflict", ANSWER_FIRST if self._asking else BUSY)
+
+    async def _after_enter(self, command: str) -> str | None:
+        """What the box holds once Enter was pressed; the bare command may only be not gone yet."""
+        deadline = time.monotonic() + REDRAW_TIMEOUT
+        held = await self._box()
+        while _letters(held or "") == command and time.monotonic() < deadline:
+            held = await self._box()
+        return held
 
     async def _take_back_beside_theirs(self, command: str) -> str | None:
         """Take the letters back when the person has used the keyboard since; what the box held.

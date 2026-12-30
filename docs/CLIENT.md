@@ -1329,9 +1329,10 @@ An older build, 2.1.259 for one, does not mark its own commands. The source of t
 their descriptions, and a plugin's has a colon in its name; whatever tells neither is taken for Claude
 Code's own and held to the same table (`unmarked.py`).
 
-**How one is run.** The device looks the name up in that list first, since Claude Code hands an
-unknown `/name` to the model as a message; an unlisted name is `not_found`. In a session of the
-device's the line is the text of a turn. In a shared one it is typed into the terminal, see "The
+**How one is run.** The device looks the name up in that list first, since in a session of its own
+Claude Code hands an unknown `/name` to the model as a message; in a terminal it says "Unknown
+command" and sends nothing. An unlisted name is `not_found`. In a session of the device's the line is
+the text of a turn. In a shared one it is typed into the terminal, see "The
 device types into the terminal (A40)". `/code-review ultra`, alone or behind `/loop`, is `bad_request`:
 it starts a review in the cloud that is billed apart.
 
@@ -2551,6 +2552,15 @@ is never the higher one but for the signs that stand before what they belong to,
 number sign, and lower where scripts are joined by more than this knows. After such a line the box is
 looked at once more, and what stayed is remembered. Bracketed paste is never used, since a long one is
 folded and sent as an ordinary message.
+
+A command whose head names its words (`arguments: [issue, priority]`) is only completed by Enter when it
+comes without any: the box then holds `/fix  [issue] [priority]`, no row is written and nothing is sent.
+So the box is read once more after a command without words, and one that stands there still with
+nothing but such a hint behind it gets a second Enter, which runs it. Nothing else ever does: not words
+typed since, which stay and are refused as unsent text, nor a box beside a question. A command that is
+there all the same after that, or whose hint a narrow window draws into the middle of a long name, is
+taken back and refused as `conflict`. The app's `user_message` waits for that look, or for the
+command's row where that is read first. Seen on Claude Code 2.1.358.
 
 A CLI older than 2.1.339, or of a version that cannot be read, has no box to look at. Its session offers
 `/compact` alone (`SharedControl.takes`). Another command, sent from a list an app has kept, is

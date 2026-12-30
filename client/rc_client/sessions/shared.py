@@ -69,7 +69,7 @@ import math
 import re
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -1804,9 +1804,12 @@ class SharedControl:
         if pending is not None:
             pending.resolve(None)
 
-    def expect_echo(self, entry: SessionEntry, command: str) -> TypedCommand:
+    def expect_echo(
+        self, entry: SessionEntry, command: str, bubble: Callable[[], Awaitable[object]]
+    ) -> TypedCommand:
         """Claim the row of a command typed for an app, and the turn it may begin (A80)."""
         pending = self.expect(entry, command)
+        pending.bubble = bubble
         state = entry.shared
         assert state is not None
         state.echo = pending
@@ -1948,10 +1951,13 @@ class SharedControl:
         if state is not None and self.limits.claims(state, command):
             # A63: what the usage-limit menu records for a row the device pressed.
             return True
-        if state is not None and state.echo is not None and state.echo.echoed_by(command):
-            if state.typed is state.echo:
+        echo = state.echo if state is not None else None
+        if state is not None and echo is not None and echo.echoed_by(command):
+            if state.typed is echo:
                 state.typed = None
             state.echo = None
+            # Before anything the command brings, though its script may still look at the box.
+            await echo.show()
             return True
         pending = state.typed if state is not None else None
         if pending is None or pending.expired:
