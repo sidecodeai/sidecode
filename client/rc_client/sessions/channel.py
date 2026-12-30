@@ -23,14 +23,14 @@ from ..logging_setup import logger
 from ..models import UNSET, Session, SessionState, now_ms
 from ..registry import Registry
 from .busy import BUSY_STATES
-from .limits import LimitStop
+from .limits import LimitStop, TurnEnd
 
 log = logger("rc_client.channel")
 
 Publisher = Callable[[dict[str, Any]], Awaitable[None]]
 # What a finished turn reports to whoever schedules resumes: the session it
-# belongs to, and the usage limit that ended it when one did (amendment A35).
-TurnEndHook = Callable[[Session, LimitStop | None], Awaitable[None]]
+# belongs to, and how it ended, at the usage limit or not (amendment A35).
+TurnEndHook = Callable[[Session, TurnEnd], Awaitable[None]]
 FLUSH_INTERVAL = DELTA_FLUSH_MS / 1000.0
 # How many rows of an older session are stored at a time.
 RESTORE_BATCH = 100
@@ -377,4 +377,4 @@ class SessionChannel:
         await self.emit("turn_completed", **fields)
         await self.set_state("idle")
         if self.on_turn_end is not None:
-            await self.on_turn_end(self.session, limit)
+            await self.on_turn_end(self.session, TurnEnd(stop_reason, limit))

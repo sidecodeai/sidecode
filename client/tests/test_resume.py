@@ -598,6 +598,25 @@ async def test_a_turn_that_got_past_the_limit_starts_the_attempts_again(
     assert harness.events("resume")[-1]["status"] == "scheduled"
 
 
+@pytest.mark.parametrize(
+    ("ended", "steps"),
+    [
+        ("completed", ["scheduled", "cancelled"]),
+        ("interrupted", ["scheduled"]),
+        ("error", ["scheduled"]),
+    ],
+)
+async def test_only_a_turn_that_ended_well_clears_a_resume_still_to_come(
+    harness: Harness, ended: str, steps: list[str]
+) -> None:
+    await enable(harness)
+    await harness.hit_limit(LimitStop(FIVE_HOURS, NOW + HOUR))
+    await harness.entry.channel.begin_turn("agent")
+    await harness.entry.channel.end_turn(ended, 10)
+    assert [event["status"] for event in harness.events("resume")] == steps
+    assert (harness.entry.session.resume is None) is (ended == "completed")
+
+
 async def test_a_pending_resume_survives_a_restart(tmp_path: Path) -> None:
     """7.2: the record is kept across the device's own restarts."""
     built = Harness(tmp_path)

@@ -61,7 +61,7 @@ from .bindings import Binding, TerminalBindings
 from .channel import SessionChannel
 from .ending import close_terminal, holds_terminal
 from .idle import IdleRelease, unused
-from .limits import LimitStop
+from .limits import TurnEnd
 from .ptys import PtyLinks
 from .queue import forget, hold, queue_ts_from, snapshot_entry
 from .resume import ResumeScheduler
@@ -292,12 +292,12 @@ class SessionHub:
         if not self.link_up():
             self._unsaid_queues.add(session.session_id)
 
-    async def _turn_ended(self, session: Session, limit: LimitStop | None) -> None:
+    async def _turn_ended(self, session: Session, end: TurnEnd) -> None:
         """Amendment A35: a turn the usage limit ended schedules its own resume."""
         entry = self.entries.get(session.session_id)
         if entry is not None:
             entry.active_at = time.monotonic()
-        await self.resumes.on_turn_end(session, limit)
+        await self.resumes.on_turn_end(session, end)
 
     # ----------------------------------------------------------------- held
 

@@ -5347,10 +5347,12 @@ the account's `resume_after_limit` (3.2) is on, resumes the session itself (amen
   anybody's message say nothing. When a `shared` session's transcript says so, the device schedules
   no resume, cancels a pending one, `cancelled` with `reason: "Claude Code continues by itself once
   the limit resets"`, and shows the row as a `notice`. That holds for the turns Claude Code goes on
-  with, until it says otherwise or a turn ends well. When Claude Code gives up by itself before the
-  reset, a resume is scheduled as above; when the person called it off in the terminal, none is.
+  with, until it says otherwise or a turn ends well. When Claude Code gives up by itself, a resume is
+  scheduled as above, at once if the limit has reset meanwhile. When the person called it off in the
+  terminal, or the words do not tell who did, none is scheduled and a pending one is `cancelled`.
   Without such a word the resume stays as above. With `resume_after_limit` on, the device takes
   "Wait here" in that menu for the person, as A63 says.
+- **A turn that ends well** after the stop cancels a pending resume: the session is past the limit.
 - **Cancelling.** A `session.send` or `session.command` from a person on a session with a pending
   resume cancels it, unless the command has `anytime` (A82); so does turning `resume_after_limit` off, which cancels every pending resume on
   every device of the account, each with `resume {status: "cancelled"}`. Turning it on schedules

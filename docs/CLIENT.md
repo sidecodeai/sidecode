@@ -1360,11 +1360,13 @@ time fires on waking.
 | The time passes, session idle | `resume {status: "fired"}`, then the prompt through the ordinary send path: `user_message {source: "resume"}` and `turn_started {trigger: "resume"}` |
 | The time passes, a turn is running | `cancelled` — somebody took the session further |
 | The time passes, scheduled as `shared`, and the session reads as held by nobody (`control: "none"`) | `rescheduled` a minute on, and again, up to three times; after the third, `dropped` ("The terminal that owned this session was closed.") |
-| The resumed turn hits the limit again | `rescheduled` with `attempts + 1`; after the third such turn, `dropped` |
+| The resumed turn hits the limit again | `rescheduled` with `attempts + 1`; after the third such turn, `dropped`. A resume Claude Code's own continue took the place of is not counted and ends no count, and after `dropped` its giving up brings none back; a message from an app, or a turn that ends without the limit, starts the count again |
 | The time passes, and the send is refused as the terminal's (`conflict`), or because a live terminal CLI holds the session and its bridge has not reconnected, or because the process table could not be read (`timeout`) | `fired`, then `rescheduled` a minute on, and again, up to three times; the next refusal is `dropped`, with that refusal's own message |
 | The person sends a message or runs a command, one that only looks aside (A82) | `cancelled` ("you sent a message") |
 | A `shared` session's Claude Code, 2.1.234 or later, says that it goes on by itself (see below) | none is scheduled for the stop, and a pending one is `cancelled` at once ("Claude Code continues by itself once the limit resets"): a prompt would be a second continue (A63). Without its word, or for a version the device cannot read, the resume stays |
-| It says that it does not any more, before the reset | `scheduled` again, from the last limit row of the transcript; not when it says that it ended or moved the session elsewhere |
+| It says that it gave up by itself (see below) | `scheduled` again, from the limit row the transcript ends at; where the reset has passed, for now, so the next look sends it. Not where a turn has ended without the limit since, or a person has written |
+| The person called that off in the terminal | none is scheduled for the stop, whatever the switch says, and a pending one is `cancelled` |
+| A turn ends well while a resume is still to come: somebody at the terminal, another agent | `cancelled` ("the session is running again"). An interrupted or failed one leaves it |
 | The switch goes off | every pending resume `cancelled`, on every session |
 
 **Claude Code going on by itself** (`agents/claude/own_continue.py`). In a terminal it continues a
@@ -1381,7 +1383,14 @@ two kinds of record it writes itself, never in a message: a `system` row with th
   a limit. The third time it says "Automatic continue stopped after repeated usage limit hits", and
   puts its menu up.
 - "Automatic continue cancelled · /rate-limit-options to wait again" is Escape in the terminal, and
-  the resume of the device is due again, as after the same choice in the menu.
+  the menu has a line of its own for the same choice. It is the person's last word, so nothing is sent
+  for that stop; the next one is a stop like any other.
+- "Automatic continue stopped …" (three stops, a reset more than a day away, another login), "did not
+  run …" (something blocked it) and "cancelled · Claude Code relaunched …" are its own doing, so the
+  resume is the device's again. Only the first was recorded; the others are in the program's text.
+- "Automatic continue was turned off …" and "The automatic continue … was cancelled" do not tell whose
+  doing it was, and count as the person's. After "exited", "moved to …" and "to the cloud" the session
+  is not there to resume.
 - A session the device runs through the SDK never continues by itself and has no such row, so its
   resume is always the device's.
 

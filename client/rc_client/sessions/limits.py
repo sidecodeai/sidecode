@@ -20,6 +20,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..agents.claude import markers
+from ..agents.claude.injected import from_agent
 from ..agents.codex.account import parse_limits
 from ..jsontext import as_object
 
@@ -31,6 +33,8 @@ SEVEN_DAYS = 10080
 CLAUDE_WINDOWS = {"five_hour": FIVE_HOURS, "seven_day": SEVEN_DAYS}
 # The HTTP status a vendor refuses a request with when the window is used up.
 RATE_LIMITED = 429
+# The model Claude Code names in an assistant row that it wrote itself.
+SYNTHETIC = "<synthetic>"
 # `CodexErrorInfo::UsageLimitExceeded`, compared without case or underscores so
 # that the app-server's camelCase and the core's snake_case both match.
 CODEX_USAGE_LIMIT = "usagelimitexceeded"
@@ -136,10 +140,29 @@ def claude_result_limit(api_error_status: Any) -> LimitStop | None:
     return LimitStop() if api_error_status == RATE_LIMITED else None
 
 
+def _claude_went_on(row: dict[str, Any]) -> bool:
+    """Whether a transcript row shows that the session went on: an answer, or a person's prompt.
+
+    Neither the failure of a request nor what the CLI writes in the model's
+    name is an answer, and a command that only the CLI answers is no prompt. A
+    prompt the person stopped before its answer is one.
+    """
+    message = row.get("message")
+    if not isinstance(message, dict) or row.get("isSidechain"):
+        return False
+    if row.get("type") == "assistant":
+        return not row.get("isApiErrorMessage") and message.get("model") != SYNTHETIC
+    if row.get("type") != "user":
+        return False
+    return (markers.is_from_someone(row) and not from_agent(row)) or markers.is_interruption(
+        _row_text(message.get("content"))
+    )
+
+
 def claude_transcript_limit(
     path: str | Path, tail_bytes: int = TRANSCRIPT_TAIL_BYTES
 ) -> LimitStop | None:
-    """The last limit row at the end of a transcript, or None when there is none.
+    """The limit a transcript ends at, or None where the session has gone on since, or had none.
 
     Only the end of the file is read: the row belongs to the turn that has just
     finished, and a transcript grows without bound.
@@ -163,6 +186,8 @@ def claude_transcript_limit(
         limit = claude_row_limit(row)
         if limit is not None:
             return limit
+        if _claude_went_on(row):
+            return None
     return None
 
 

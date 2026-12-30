@@ -79,7 +79,6 @@ from ..agents.claude.plans import PLAN_TOOL, fit_plan, plan_fields, verdict
 from ..agents.claude.questions import QUESTION_TOOL, answers_for_tool, answers_from_tool
 from ..agents.claude.subagents import SUBAGENT_STALE_S
 from ..agents.claude.tools import described, reads_session_file, tool_kind, tool_title
-from ..agents.claude.transcripts import find_transcript
 from ..agents.questions import normalise_questions
 from ..channel.versions import continues_after_limit
 from ..channel.wire import AGENT_EVENTS, LIMIT_EVENT
@@ -92,7 +91,7 @@ from . import titles
 from .agents_at_work import AGENT_HANDOFF, AgentsAtWork
 from .attach import Attachment, HookQuestion, TurnHook
 from .limit_dialog import RESET_LEAD_MS, LimitDialogs, LimitEpisode
-from .limits import LimitStop, TurnEnd, claude_transcript_limit
+from .limits import LimitStop, TurnEnd
 from .prompt_calls import (
     answered_by_result,
     bind_approvals,
@@ -288,9 +287,13 @@ class SharedState:
     limit: LimitEpisode | None = None
     limit_until_ms: int | None = None
     limit_seen: LimitStop | None = None
-    # The CLI is set to go on by itself once that limit resets, so no resume of ours is due (7.2).
-    # It says so once and means every stop of the turns it goes on with, until it says otherwise.
-    goes_on: bool = False
+    # The stop a turn has ended with already. The transcript goes on reporting it where the next
+    # turn leaves no row, as one does whose prompt a hook of the person's blocked.
+    limit_ended: LimitStop | None = None
+    # What the CLI last said of going on by itself once that limit resets, which decides whether a
+    # resume of ours is due (7.2). That it does, it says once and means every stop of the turns it
+    # goes on with; that it does not is about the one stop, and is kept only until the turn ends.
+    own_word: OwnContinue | None = None
     # The effort set while a turn runs, which goes on at the old one and says so in
     # every row (A79). The turn's end lets it go.
     effort_ahead: str | None = None
@@ -497,12 +500,6 @@ def _ended_as(approval: SharedApproval, failed: bool) -> str:
     return ELSEWHERE if approval.plan is not None else DENY if failed else ALLOW
 
 
-def _last_limit(entry: SessionEntry) -> LimitStop | None:
-    """The last usage-limit stop its transcript records, which a restarted device has not read."""
-    path = entry.transcript or find_transcript(entry.session.session_id)
-    return claude_transcript_limit(path) if path is not None else None
-
-
 def _halt_agents(state: SharedState, end: TurnEnd | None) -> None:
     """Let go the subagents a turn that ended this way took with it, as the transcript tells.
 
@@ -664,7 +661,8 @@ class SharedControl:
         state.approvals, state.by_channel = previous.approvals, previous.by_channel
         state.question = previous.question
         state.limit, state.limit_seen = previous.limit, previous.limit_seen
-        state.goes_on = previous.goes_on
+        state.limit_ended = previous.limit_ended
+        state.own_word = previous.own_word
         state.effort_ahead = previous.effort_ahead
 
     async def closed(self, entry: SessionEntry, attachment: Attachment, control: str) -> None:
@@ -837,13 +835,17 @@ class SharedControl:
             await self._end_turn(entry, end or TurnEnd(), asks=asks)
 
     async def _end_turn(self, entry: SessionEntry, end: TurnEnd, asks: bool = False) -> None:
-        """End the turn, if one is open, and say what the session does now: `asks` the person."""
-        turn = entry.session.turn
+        """End the turn, if one is open, and say what the session does now: `asks` the person.
+
+        A usage limit ends one turn, however often the transcript reports it.
+        """
+        turn, state, limit = entry.session.turn, entry.shared, end.limit
         if turn is not None:
+            if state is not None and limit is not None:
+                limit = limit if limit is not state.limit_ended else None
+                state.limit_ended = end.limit
             started = int(turn.get("started_at") or now_ms())
-            await entry.channel.end_turn(
-                end.stop_reason, max(0, now_ms() - started), limit=end.limit
-            )
+            await entry.channel.end_turn(end.stop_reason, max(0, now_ms() - started), limit=limit)
         if asks:
             await entry.channel.set_state("needs_input")
         elif turn is None:
@@ -1370,23 +1372,27 @@ class SharedControl:
         return self.hub.resumes.enabled
 
     async def own_continue(self, entry: SessionEntry, word: OwnContinue) -> None:
-        """The CLI said whether it goes on by itself after the reset, or our resume is due (A63).
+        """The CLI said whether it goes on by itself after the reset, or why it does not (A63).
 
-        Only a Claude Code that does (2.1.234 and later), and only once its own
-        transcript says so; a version the device cannot read keeps the resume.
-        It may say it before the row of the stop is read. The turn is open then,
-        and its end schedules a resume or does not; after it, what the
-        transcript said of the stop does.
+        That it does is taken from one that can (2.1.234 and later) alone; a
+        version the device cannot read keeps the resume. It may say either
+        before the row of the stop is read. The turn is open then, and its end
+        schedules a resume or does not; after it, the word itself does.
         """
         state = entry.shared
-        if state is None or not continues_after_limit(state.attachment.claude_version):
+        if state is None:
             return
-        state.goes_on = word is OwnContinue.GOES_ON
-        if state.goes_on:
+        goes_on = word is OwnContinue.GOES_ON
+        if goes_on and not continues_after_limit(state.attachment.claude_version):
+            return
+        over = entry.session.turn is None
+        state.own_word = word if goes_on or not over else None
+        if goes_on:
             await self.hub.resumes.continues_itself(entry.session.session_id)
-        elif word is OwnContinue.WAITS and entry.session.turn is None:
-            limit = await asyncio.to_thread(_last_limit, entry)
-            await self.hub.resumes.waits_after_all(entry.session, limit)
+        elif word is OwnContinue.CALLED_OFF:
+            await self.hub.resumes.called_off(entry.session.session_id)
+        elif word is OwnContinue.GAVE_UP and over:
+            await self.hub.resumes.ours_again(entry)
 
     def claim_menu_rows(self, entry: SessionEntry, seconds: float) -> None:
         """Take the rows the usage-limit menu leaves for a while as the device's key's (A63)."""

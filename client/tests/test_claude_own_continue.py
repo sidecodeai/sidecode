@@ -15,10 +15,18 @@ import pytest
 
 from rc_client.agents.claude.own_continue import OwnContinue, told
 from rc_client.agents.claude.transcripts import TranscriptTailer
+from rc_client.sessions import resume as resume_module
 from rc_client.sessions import shared as shared_module
-from rc_client.sessions.resume import CONTINUES_ITSELF, RESUME_PROMPT, ResumeScheduler
+from rc_client.sessions.attach import TurnHook
+from rc_client.sessions.resume import (
+    ALREADY_RUNNING,
+    CONTINUES_ITSELF,
+    OUT_OF_ATTEMPTS,
+    RESUME_PROMPT,
+    ResumeScheduler,
+)
 from tests.limit_helpers import quick
-from tests.test_claude_subagents import MirrorHarness, assistant, user_row
+from tests.test_claude_subagents import MirrorHarness, assistant, user_row, write_agent
 from tests.test_claude_subagents import mirrored as mirrored
 
 Rows = list[dict[str, Any]]
@@ -28,6 +36,24 @@ RECORDED: dict[str, Rows] = json.loads(
 MINUTE = 60 * 1000
 SET = "Usage limit reached · set to continue automatically at 10:20pm"
 CANCELLED = "Automatic continue cancelled · /rate-limit-options to wait again"
+TURNED_OFF = "Automatic continue was turned off · this task will not resume on its own"
+STOPPED = (
+    "Automatic continue stopped after repeated usage limit hits · This task will not "
+    "resume on its own (/rate-limit-options to try again)"
+)
+FAR_OUT = (
+    "Automatic continue stopped · the usage limit now resets more than 24 hours out, so this "
+    "task will not resume on its own (/rate-limit-options to wait anyway)"
+)
+DID_NOT_RUN = (
+    "Automatic continue did not run · the continuation was blocked before it reached the model, "
+    "so this task did not resume on its own · send a prompt to continue"
+)
+RELAUNCHED = (
+    "Automatic continue cancelled · Claude Code relaunched during the wait, so the task "
+    "will not resume on its own when the usage limit resets"
+)
+GAVE_UP = [STOPPED, FAR_OUT, DID_NOT_RUN, RELAUNCHED]
 
 
 def reset_of(rows: Rows) -> int:
@@ -111,31 +137,27 @@ def opened(mirrored: MirrorHarness, monkeypatch: pytest.MonkeyPatch) -> Opened:
             "session open; it may still pause for permission prompts.</local-command-stdout>",
             OwnContinue.GOES_ON,
         ),
-        (CANCELLED, OwnContinue.WAITS),
+        (CANCELLED, OwnContinue.CALLED_OFF),
         (
             "<local-command-stdout>\x1b[2mAutomatic continue cancelled. Your session will wait for "
             "you instead; /rate-limit-options can arm it again.\x1b[22m</local-command-stdout>",
-            OwnContinue.WAITS,
+            OwnContinue.CALLED_OFF,
         ),
-        (
-            "Automatic continue stopped after repeated usage limit hits · This task will not "
-            "resume on its own (/rate-limit-options to try again)",
-            OwnContinue.WAITS,
-        ),
+        (STOPPED, OwnContinue.GAVE_UP),
         # The rest are from the program's own text.
+        (FAR_OUT, OwnContinue.GAVE_UP),
         (
-            "Automatic continue was turned off · this task will not resume on its own",
-            OwnContinue.WAITS,
+            "Automatic continue stopped · your login changed or ended · send a prompt to continue",
+            OwnContinue.GAVE_UP,
         ),
+        (DID_NOT_RUN, OwnContinue.GAVE_UP),
+        (RELAUNCHED, OwnContinue.GAVE_UP),
+        (TURNED_OFF, OwnContinue.CALLED_OFF),
+        ("Automatic continue at the usage-limit reset was cancelled.", OwnContinue.CALLED_OFF),
         (
             "The automatic continue at the usage-limit reset was cancelled "
             "(/rate-limit-options to wait again).",
-            OwnContinue.WAITS,
-        ),
-        (
-            "Automatic continue cancelled · Claude Code relaunched during the wait, so the task "
-            "will not resume on its own when the usage limit resets",
-            OwnContinue.WAITS,
+            OwnContinue.CALLED_OFF,
         ),
         (
             "Automatic continue cancelled · Claude Code exited during the wait, so the task will "
@@ -182,11 +204,13 @@ async def test_the_same_words_in_a_message_say_nothing(opened: Opened, text: str
     typed = {**user_row(text, "u8"), "origin": {"kind": "human"}, "promptSource": "typed"}
     reply = assistant("end_turn")
     reply["message"]["content"] = [{"type": "text", "text": text}]
-    await session.reads([typed], [reply])
+    await session.reads([typed])
+    assert session.resumes() == ["scheduled"]
+    await session.reads([reply])
 
     assert session.harness.events("user_message")[-1]["text"] == text
     assert session.notices() == []
-    assert session.resumes() == ["scheduled"]
+    assert session.harness.events("resume")[-1]["reason"] == ALREADY_RUNNING
 
 
 # --------------------------------------------------------- one continue, not two
@@ -252,27 +276,215 @@ async def test_a_turn_that_ends_well_is_the_end_of_it(opened: Opened) -> None:
     assert session.resumes() == ["scheduled"]
 
 
+async def meets_it_again(session: Session, number: int, together: bool) -> None:
+    """A turn stops at the limit, Claude Code goes on three times by itself, and gives up."""
+    rows = RECORDED["three times"]
+    stop, own = rows[1], rows[6]
+    met = [{**stop, "uuid": f"stop-{number}"}]
+    word = [{**line(SET), "uuid": f"set-{number}"}]
+    await session.reads(*([met + word] if together else [met, word]))
+    for again in range(3):
+        await session.reads([{**own, "uuid": f"own-{number}-{again}"}])
+        last = [{**line(STOPPED), "uuid": f"stopped-{number}"}] if again == 2 else []
+        await session.reads([*last, {**stop, "uuid": f"stop-{number}-{again}"}])
+
+
+@pytest.mark.parametrize("together", [True, False], ids=["in one read", "in two reads"])
+async def test_the_two_of_them_do_not_take_turns_for_ever(opened: Opened, together: bool) -> None:
+    """7.2: the third resumed turn that meets the limit is the last, whoever went on between."""
+    rows = RECORDED["three times"]
+    session = await opened(rows)
+    await session.reads(rows[:1])
+    for number in range(6):
+        before = len(session.sent)
+        await meets_it_again(session, number, together)
+        await session.after_the_reset(rows)
+        if len(session.sent) == before:
+            break
+        await session.reads([user_row(RESUME_PROMPT, f"resume-{number}")])
+
+    assert session.sent == [RESUME_PROMPT] * 3
+    assert session.pending is None
+    last = session.harness.events("resume")[-1]
+    assert (last["status"], last["reason"]) == ("dropped", OUT_OF_ATTEMPTS)
+    assert session.resumes().count("dropped") == 1
+
+    # What the person begins from an app then is counted anew.
+    await session.harness.hub.resumes.cancelled_by_person("sess-1")
+    await session.reads([user_row("Go on", "u9")])
+    await meets_it_again(session, 9, together)
+    assert await session.after_the_reset(rows) == [RESUME_PROMPT] * 4
+
+
+@pytest.mark.parametrize(
+    ("word", "steps"), [(None, ["scheduled"]), (SET, []), (STOPPED, ["scheduled"])]
+)
+async def test_subagents_that_work_on_after_the_stop_end_the_turn_once(
+    opened: Opened, monkeypatch: pytest.MonkeyPatch, word: str | None, steps: list[str]
+) -> None:
+    """The stop is the turn's, which is open until the last of them has ended."""
+    rows = RECORDED["escape"]
+    session = await opened(rows)
+    harness = session.harness
+    await harness.hub.attach_turn(TurnHook("sess-1", "prompt", prompt_kind="person"))
+    await harness.hub.attach_turn(TurnHook("sess-1", "agent_start", agent_id="agent-1"))
+    harness.subagent("agent-1", [assistant("tool_use")])
+    monkeypatch.setattr(shared_module, "PROMPT_GUARD", 0.0)
+    await session.reads(rows[:1], [rows[1], *([line(word)] if word else [])])
+    assert (harness.events("turn_completed"), session.resumes()) == ([], [])
+
+    write_agent(harness.subagents, "agent-1", [assistant("end_turn")])
+    await harness.hub.attach_turn(TurnHook("sess-1", "agent_stop", agent_id="agent-1"))
+    await session.reads([], [])
+    [ended] = harness.events("turn_completed")
+    assert "limit" in ended
+    assert session.resumes() == steps
+
+
 # ------------------------------------------------------------- called off
 
 
-async def test_called_off_the_resume_is_the_device_s_again(opened: Opened) -> None:
+def line(text: str) -> dict[str, Any]:
+    """A row the CLI writes in its own name, as recorded, with other words."""
+    return {**RECORDED["escape"][2], "uuid": text[:40], "content": text}
+
+
+@pytest.mark.parametrize("words", [CANCELLED, TURNED_OFF], ids=["cancelled", "turned off"])
+@pytest.mark.parametrize("late", [False, True], ids=["before the reset", "after the reset"])
+@pytest.mark.parametrize(
+    ("reads", "steps"),
+    [([1, 4], []), ([1, 3, 4], []), ([1, 2, 3, 4], ["scheduled", "cancelled"])],
+    ids=["with the stop", "after both", "one by one"],
+)
+async def test_what_the_person_called_off_stays_off(
+    opened: Opened, words: str, late: bool, reads: list[int], steps: list[str]
+) -> None:
+    """Or may have: "turned off" does not tell who did."""
+    rows = [*RECORDED["escape"][:3], line(words)]
+    session = await opened(rows)
+    for begin, end in zip([0, *reads], reads, strict=False):
+        if late and end == len(rows):
+            session.clock.now = reset_of(rows) + 1
+        await session.reads(rows[begin:end])
+    assert (session.pending, session.resumes()) == (None, steps)
+    assert session.notices() == [SET, words]
+    assert await session.after_the_reset(rows) == []
+
+
+@pytest.mark.parametrize("version", ["2.1.358", None])
+async def test_a_resume_that_was_scheduled_goes_with_it(
+    opened: Opened, version: str | None
+) -> None:
+    rows = RECORDED["escape"]
+    session = await opened(rows, version=version)
+    await session.reads(rows[:1], rows[1:2])
+    assert session.pending is not None
+    await session.reads(rows[3:])
+    assert (session.pending, session.resumes()) == (None, ["scheduled", "cancelled"])
+    assert await session.after_the_reset(rows) == []
+
+
+async def test_it_is_called_off_for_that_stop_alone(opened: Opened) -> None:
     rows = RECORDED["escape"]
     session = await opened(rows)
-    await session.reads(rows[:1], rows[1:3], rows[3:])
+    await session.reads(rows[:1], rows[1:])
+    assert session.resumes() == []
+    await session.reads([user_row("go on", "u9")], [{**rows[1], "uuid": "later"}])
     assert session.resumes() == ["scheduled"]
-    assert session.pending == reset_of(rows) + MINUTE
-    assert session.notices() == [SET, CANCELLED]
-    assert await session.after_the_reset(rows) == [RESUME_PROMPT]
+
+
+@pytest.mark.parametrize("called_off", [True, False], ids=["called off", "a resume to come"])
+async def test_a_prompt_that_was_blocked_is_no_second_stop(
+    opened: Opened, monkeypatch: pytest.MonkeyPatch, called_off: bool
+) -> None:
+    """A hook of the person's own can keep a prompt from the model, which then leaves no row."""
+    rows = RECORDED["escape"] if called_off else RECORDED["escape"][:2]
+    session = await opened(rows)
+    await session.reads(rows[:1], rows[1:])
+    steps = session.resumes()
+    entry = session.harness.hub.entry("sess-1")
+    await session.harness.hub.attach_turn(TurnHook("sess-1", "prompt", prompt_kind="person"))
+    assert entry.session.turn is not None
+
+    monkeypatch.setattr(shared_module, "PROMPT_GUARD", 0.0)
+    await session.reads([line("Something else")])
+    assert entry.session.turn is None
+    first, second = session.harness.events("turn_completed")
+    assert "limit" in first and "limit" not in second
+    assert session.resumes() == steps
+    assert await session.after_the_reset(rows) == ([] if called_off else [RESUME_PROMPT])
 
 
 async def test_in_its_menu_it_is_asked_to_go_on_and_called_off_once_more(opened: Opened) -> None:
     rows = RECORDED["wait here"]
     session = await opened(rows)
-    await session.reads(rows[:1], rows[1:4], rows[4:7])
-    assert session.pending is None
+    await session.reads(rows[:1], rows[1:2], rows[2:4], rows[4:7])
+    assert session.resumes() == ["scheduled", "cancelled"]
     assert session.harness.events("resume")[-1]["reason"] == CONTINUES_ITSELF
     await session.reads(rows[7:])
-    assert session.resumes() == ["scheduled", "cancelled", "scheduled"]
+    assert (session.pending, session.resumes()) == (None, ["scheduled", "cancelled"])
+    assert await session.after_the_reset(rows) == []
+
+
+@pytest.mark.parametrize("together", [True, False], ids=["with the stop", "after it"])
+async def test_a_claude_code_that_ended_or_moved_gets_no_resume(
+    opened: Opened, together: bool
+) -> None:
+    rows = RECORDED["exit"]
+    session = await opened(rows)
+    await session.reads(rows[:1], *([rows[1:]] if together else [rows[1:3], rows[3:]]))
+    assert (session.pending, session.resumes()) == (None, [])
+    assert len(session.notices()) == 2
+
+
+# ------------------------------------------------- given up by Claude Code itself
+
+
+@pytest.mark.parametrize("words", GAVE_UP)
+@pytest.mark.parametrize("together", [True, False], ids=["with the stop", "after it"])
+async def test_where_it_gives_up_the_resume_is_the_device_s_again(
+    opened: Opened, words: str, together: bool
+) -> None:
+    rows = [*RECORDED["escape"][:3], line(words)]
+    session = await opened(rows)
+    await session.reads(rows[:1], *([rows[1:]] if together else [rows[1:3], rows[3:]]))
+    assert session.resumes() == ["scheduled"]
+    assert session.pending == reset_of(rows) + MINUTE
+    assert await session.after_the_reset(rows) == [RESUME_PROMPT]
+
+
+@pytest.mark.parametrize("words", GAVE_UP)
+async def test_where_the_limit_has_reset_it_goes_at_once(opened: Opened, words: str) -> None:
+    rows = RECORDED["escape"][:3]
+    session = await opened(rows)
+    await session.reads(rows[:1], rows[1:])
+    session.clock.now = now = reset_of(rows) + 90 * MINUTE
+    await session.reads([line(words)])
+    assert session.pending == now
+    await session.harness.hub.resumes.tick()
+    assert session.sent == [RESUME_PROMPT]
+
+
+@pytest.mark.parametrize("ends", ["at the old stop", "well"])
+async def test_a_continue_that_was_blocked_leaves_the_resume_to_the_device(
+    opened: Opened, ends: str
+) -> None:
+    """The hook may have opened a turn for a prompt that then reached no model."""
+    rows = RECORDED["escape"][:3]
+    session = await opened(rows)
+    await session.reads(rows[:1], rows[1:])
+    session.clock.now = reset_of(rows) + MINUTE
+    entry = session.harness.hub.entry("sess-1")
+    await entry.channel.begin_turn("terminal")
+    if ends == "well":
+        await session.harness.hub.shared.own_continue(entry, OwnContinue.GAVE_UP)
+        assert session.resumes() == []
+        await entry.channel.end_turn("completed", 10)
+    else:
+        await session.reads([line(DID_NOT_RUN)])
+    assert entry.session.turn is None
+    assert session.resumes() == ["scheduled"]
+    assert await session.after_the_reset(rows) == [RESUME_PROMPT]
 
 
 async def test_a_device_that_restarted_during_the_wait_knows_the_stop(
@@ -288,25 +500,85 @@ async def test_a_device_that_restarted_during_the_wait_knows_the_stop(
     )
     entry = session.harness.hub.entry("sess-1")
     entry.transcript = None
-    monkeypatch.setattr(shared_module, "find_transcript", lambda _id: session.harness.transcript)
-    await session.harness.hub.shared.own_continue(entry, OwnContinue.WAITS)
+    monkeypatch.setattr(resume_module, "find_transcript", lambda _id: session.harness.transcript)
+    await session.harness.hub.shared.own_continue(entry, OwnContinue.GAVE_UP)
     assert session.pending == reset_of(rows) + MINUTE
 
 
+TYPED = {"origin": {"kind": "human"}, "promptSource": "typed"}
+ANSWERED: Rows = [user_row("go on", "u9", **TYPED), assistant("end_turn")]
+STOPPED_BY_KEY: Rows = [
+    user_row("go on", "u9", **TYPED),
+    user_row("[Request interrupted by user]", "u10"),
+]
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["before the reset", "after the reset"])
 @pytest.mark.parametrize(
-    ("name", "late", "on"),
-    [("exit", False, True), ("escape", True, True), ("escape", False, False)],
-    ids=["Claude Code ended", "after the reset", "the account does not resume"],
+    ("since", "on"),
+    [(ANSWERED, True), (STOPPED_BY_KEY, True), ([], False)],
+    ids=["a turn ended well", "the person stopped a turn", "the account does not resume"],
 )
-async def test_called_off_no_resume_is_due(opened: Opened, name: str, late: bool, on: bool) -> None:
-    rows = RECORDED[name]
+async def test_where_it_gives_up_a_resume_has_its_usual_conditions(
+    opened: Opened, since: Rows, on: bool, late: bool
+) -> None:
+    rows = RECORDED["escape"][:3]
     session = await opened(rows, on=on)
-    await session.reads(rows[:1], rows[1:3])
+    await session.reads(rows[:1], rows[1:], *([row] for row in since))
     if late:
         session.clock.now = reset_of(rows) + 1
-    await session.reads(rows[3:])
+    await session.reads([line(FAR_OUT)])
     assert (session.pending, session.resumes()) == (None, [])
-    assert len(session.notices()) == 2
+    assert await session.after_the_reset(rows) == []
+
+
+# --------------------------------------------------- a turn that ended well after it
+
+
+FROM_A_TASK: Rows = [
+    user_row("<task-notification>\n<summary>done</summary>\n</task-notification>", "u9"),
+    assistant("end_turn"),
+]
+
+
+@pytest.mark.parametrize("since", [ANSWERED, FROM_A_TASK], ids=["the person's", "a task's"])
+async def test_a_turn_that_ended_well_clears_the_resume(opened: Opened, since: Rows) -> None:
+    rows = RECORDED["escape"][:2]
+    session = await opened(rows)
+    await session.reads(rows[:1], rows[1:], *([row] for row in since))
+    assert session.harness.events("turn_completed")[-1]["stop_reason"] == "completed"
+    assert (session.pending, session.resumes()) == (None, ["scheduled", "cancelled"])
+    assert session.harness.events("resume")[-1]["reason"] == ALREADY_RUNNING
+    assert await session.after_the_reset(rows) == []
+
+
+LOOKED_AT_USAGE: Rows = [
+    user_row(
+        "<command-name>/usage</command-name>\n<command-message>usage</command-message>\n"
+        "<command-args></command-args>",
+        "u9",
+    ),
+    user_row("<local-command-stdout>Settings dialog dismissed</local-command-stdout>", "u10"),
+]
+FAILED: Rows = [
+    user_row("<task-notification>\n<summary>done</summary>\n</task-notification>", "u9"),
+    assistant("stop_sequence", isApiErrorMessage=True, apiErrorStatus=500, error="server_error"),
+]
+
+
+@pytest.mark.parametrize("since", [LOOKED_AT_USAGE, FAILED], ids=["a look at the usage", "failed"])
+async def test_what_does_not_go_on_from_the_stop_leaves_the_resume(
+    opened: Opened, since: Rows
+) -> None:
+    rows = RECORDED["escape"][:2]
+    session = await opened(rows)
+    await session.reads(rows[:1], rows[1:], *([row] for row in since))
+    # The last of the subagents' work: a turn for the apps, and none for the CLI.
+    channel = session.harness.hub.entry("sess-1").channel
+    await channel.begin_turn("terminal")
+    await channel.end_turn("completed", 10)
+    assert session.resumes() == ["scheduled"]
+    assert await session.after_the_reset(rows) == [RESUME_PROMPT]
 
 
 @pytest.mark.parametrize("version", ["2.1.233", None])
@@ -330,9 +602,10 @@ async def test_a_claude_code_started_anew_says_it_for_itself(opened: Opened) -> 
     again = type(before.attachment)(session_id="sess-1", cwd=session.harness.cwd)
     again.claude_version = "2.1.358"
     await hub.attach_registered(again)
-    assert entry.shared is not before and entry.shared.goes_on, "the same process, dialled again"
+    assert entry.shared is not before, "the same process, dialled again"
+    assert entry.shared.own_word is OwnContinue.GOES_ON
 
     other = type(before.attachment)(session_id="sess-1", cwd=session.harness.cwd)
     other.pid, other.claude_version = 999, "2.1.358"
     await hub.attach_registered(other)
-    assert not entry.shared.goes_on
+    assert entry.shared.own_word is None

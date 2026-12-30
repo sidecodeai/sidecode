@@ -156,8 +156,8 @@ async def test_the_limit_reaches_the_resume_scheduler(tmp_path: Path) -> None:
     entry = entry_for(tmp_path, recorder)
     seen: list[Any] = []
 
-    async def on_turn_end(session: Any, stop: Any) -> None:
-        seen.append(stop)
+    async def on_turn_end(session: Any, end: Any) -> None:
+        seen.append(end)
 
     entry.channel.on_turn_end = on_turn_end
     runner = runner_for(entry, binary)
@@ -165,7 +165,7 @@ async def test_the_limit_reaches_the_resume_scheduler(tmp_path: Path) -> None:
     await runner.send("Go.")
     await wait_for(lambda: seen)
     await runner.close()
-    assert seen[0] is not None and seen[0].window_minutes == 300
+    assert seen[0].limit is not None and seen[0].limit.window_minutes == 300
 
 
 def test_the_quiet_after_a_wake_is_three_seconds() -> None:

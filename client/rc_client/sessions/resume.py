@@ -20,15 +20,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from ..agents.claude.own_continue import OwnContinue
+from ..agents.claude.transcripts import find_transcript
 from ..errors import AgentStarting, RcError, TerminalNotReady
 from ..logging_setup import logger
 from ..models import Session, SessionResume, now_ms
 from ..rounds import run_round
 from .busy import BUSY_STATES
-from .limits import FIVE_HOURS, LimitStop
+from .limits import FIVE_HOURS, LimitStop, TurnEnd, claude_transcript_limit
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
-    from .hub import SessionHub
+    from .hub import SessionEntry, SessionHub
 
 log = logger("rc_client.resume")
 
@@ -52,8 +54,8 @@ MIN_AHEAD_MS = 60 * 1000
 MAX_AHEAD_MS = 8 * 24 * 60 * 60 * 1000
 # How many resumed turns may run into the limit again before the device stops.
 MAX_ATTEMPTS = 3
-# `at` of a resume that has been sent: the record stays only to count the
-# attempts, and nothing is pending on the session.
+# `at` of a resume that has been sent, or is not to be: the record stays only to
+# count the attempts, and nothing is pending on the session.
 FIRED = 0
 # A resume that could not go because the terminal that held the session is not there yet is tried
 # again after this, and given up on after this many tries (`_fire`).
@@ -98,6 +100,15 @@ class PendingResume:
             attempts=self.attempts,
             window_minutes=self.window_minutes,
         )
+
+
+def _stopped_at(entry: SessionEntry) -> LimitStop | None:
+    """The usage limit an attached session's transcript ends at, if nobody went on from it.
+
+    A device that restarted during the wait has read that stop from nowhere else.
+    """
+    path = entry.transcript or find_transcript(entry.session.session_id)
+    return claude_transcript_limit(path) if path is not None else None
 
 
 class ResumeScheduler:
@@ -168,23 +179,44 @@ class ResumeScheduler:
 
     # ----------------------------------------------------------- turn ending
 
-    async def on_turn_end(self, session: Session, limit: LimitStop | None) -> None:
+    async def on_turn_end(self, session: Session, end: TurnEnd) -> None:
         """Every turn reports here; only one that hit the limit schedules a resume.
 
-        None is due where Claude Code has said that it goes on by itself (A63).
+        None is due where Claude Code has said that it goes on by itself, or that
+        the person called that off (A63).
         """
         entry = self.hub.entries.get(session.session_id)
-        shared = entry.shared if entry is not None else None
-        if limit is None:
-            if shared is not None:
-                shared.goes_on = False
-            record = self._records.get(session.session_id)
-            if record is not None and not record.pending:
-                # The session got past the limit, so the attempts start again.
-                await self._forget(record, None, "")
+        if entry is None:
             return
-        if shared is None or not shared.goes_on:
-            await self._schedule_after_limit(session, limit)
+        shared = entry.shared
+        word = shared.own_word if shared is not None else None
+        if shared is not None and (end.limit is None or word is not OwnContinue.GOES_ON):
+            shared.own_word = None
+        if end.limit is None:
+            await self._past_the_limit(entry, end)
+            if word is OwnContinue.GAVE_UP:
+                # It gave up on a turn of its own that never reached the model.
+                await self.ours_again(entry)
+        elif word is None or (word is OwnContinue.GAVE_UP and not self._spent(session.session_id)):
+            await self._schedule_after_limit(session, end.limit)
+
+    async def _past_the_limit(self, entry: SessionEntry, end: TurnEnd) -> None:
+        """A turn ended without the limit: the attempts start again, a resume still to come goes.
+
+        The latter only where the turn did what it was for. A turn of an attached
+        session may be no more than the last of its subagents' work, which leaves it
+        where the limit stopped it, so there its transcript has to say that it went on.
+        """
+        record = self._records.get(entry.session.session_id)
+        if record is None:
+            return
+        if not record.pending:
+            await self._forget(record, None, "")
+            return
+        if end.stop_reason != "completed":
+            return
+        if entry.shared is None or await asyncio.to_thread(_stopped_at, entry) is None:
+            await self._forget(record, "cancelled", ALREADY_RUNNING)
 
     async def _schedule_after_limit(self, session: Session, limit: LimitStop) -> None:
         if not self._enabled or session.control not in RESUMABLE_CONTROL:
@@ -192,11 +224,10 @@ class ResumeScheduler:
         entry = self.hub.entries.get(session.session_id)
         if entry is None:
             return
-        previous = self._records.get(session.session_id)
+        previous = self._counted(session.session_id)
         attempts = previous.attempts + 1 if previous is not None else 0
-        if attempts >= MAX_ATTEMPTS:
-            assert previous is not None
-            await self._forget(previous, "dropped", OUT_OF_ATTEMPTS)
+        if previous is not None and attempts >= MAX_ATTEMPTS:
+            await self._stand_down(previous, attempts, "dropped", OUT_OF_ATTEMPTS)
             return
         record = PendingResume(
             session_id=session.session_id,
@@ -209,10 +240,23 @@ class ResumeScheduler:
         status = "rescheduled" if previous is not None else "scheduled"
         await self._remember(record, status)
 
+    def _counted(self, session_id: str) -> PendingResume | None:
+        """The record whose attempts the next resume goes on from: a spent one is over."""
+        return None if self._spent(session_id) else self._records.get(session_id)
+
+    def _spent(self, session_id: str) -> bool:
+        """Whether the last attempt has met the limit again, so that no more follow it.
+
+        That holds while Claude Code goes on by itself behind it and gives up. A stop it says
+        nothing of is somebody's new turn.
+        """
+        record = self._records.get(session_id)
+        return record is not None and record.attempts >= MAX_ATTEMPTS
+
     def _at_for(self, limit: LimitStop) -> int:
-        """A minute after the reset, or the window's length from now (7.2)."""
+        """A minute after the reset, at once where that has passed, or the window from now (7.2)."""
         if limit.resets_at_ms is not None:
-            return limit.resets_at_ms + LEAD_MS
+            return max(limit.resets_at_ms + LEAD_MS, self._clock())
         minutes = limit.window_minutes or FIVE_HOURS
         return self._clock() + minutes * 60 * 1000
 
@@ -235,7 +279,7 @@ class ResumeScheduler:
             raise RcError("conflict", "wait for the turn to finish")
         if session.control == "terminal":
             raise RcError("conflict", "controlled by the terminal on this device")
-        previous = self._records.get(session.session_id)
+        previous = self._counted(session.session_id)
         record = PendingResume(
             session_id=session.session_id,
             at=at,
@@ -260,31 +304,45 @@ class ResumeScheduler:
         """The CLI said it goes on by itself once the limit resets: no prompt of the device's (A63).
 
         Its own transcript says so at the stop, and after "Wait here" is taken in
-        its usage-limit menu; a prompt then would be a second continue.
+        its usage-limit menu; a prompt then would be a second continue. The ones sent
+        so far still count: the CLI may give up, and the resume is ours again.
         """
         record = self._records.get(session_id)
         if record is None or not record.pending:
             return
-        await self._forget(record, "cancelled", CONTINUES_ITSELF)
+        await self._stand_down(record, record.attempts - 1, "cancelled", CONTINUES_ITSELF)
 
-    async def waits_after_all(self, session: Session, limit: LimitStop | None) -> None:
-        """The CLI said it does not go on by itself any more: the resume is ours again (A63).
+    async def ours_again(self, entry: SessionEntry) -> None:
+        """The CLI gave up going on by itself after the reset: the resume is ours again (A63).
 
-        Not once the limit has reset: whoever called it off then is at the terminal.
+        It is due at once where the limit has reset meanwhile, and not at all where
+        somebody has gone on from the stop, or where the last attempt met it.
         """
-        record = self._records.get(session.session_id)
-        if record is not None and record.pending:
+        record = self._records.get(entry.session.session_id)
+        if (record is not None and record.pending) or self._spent(entry.session.session_id):
             return
-        if limit is None or limit.resets_at_ms is None or limit.resets_at_ms <= self._clock():
+        limit = await asyncio.to_thread(_stopped_at, entry)
+        if limit is not None:
+            await self._schedule_after_limit(entry.session, limit)
+
+    async def called_off(self, session_id: str) -> None:
+        """The person called the automatic continue off in the terminal (A63).
+
+        Their last word counts, whatever the account prefers, for a resume of ours as well.
+        """
+        record = self._records.get(session_id)
+        if record is None or not record.pending:
             return
-        await self._schedule_after_limit(session, limit)
+        await self._forget(record, "cancelled", "")
 
     async def cancelled_by_person(self, session_id: str) -> None:
         """A message or a command the person sent: they got there first (6.3)."""
         record = self._records.get(session_id)
-        if record is None or not record.pending:
-            return
-        await self._forget(record, "cancelled", PERSON_SENT)
+        if record is not None and record.pending:
+            await self._forget(record, "cancelled", PERSON_SENT)
+        elif record is not None and self._spent(session_id):
+            # What they begin is counted anew, whatever Claude Code does with its limit.
+            await self._forget(record, None, "")
 
     # --------------------------------------------------------------- firing
 
@@ -378,12 +436,28 @@ class ResumeScheduler:
         )
         await entry.channel.publish_summary()
 
+    async def _stand_down(
+        self, record: PendingResume, attempts: int, status: str, reason: str
+    ) -> None:
+        """Take back a resume to come and keep the count of those that met the limit again."""
+        if attempts < 0:
+            await self._forget(record, status, reason)
+            return
+        record.at, record.attempts = FIRED, attempts
+        self._deferred.pop(record.session_id, None)
+        self._store(record)
+        await self._withdraw(record.session_id, status, reason)
+
     async def _forget(self, record: PendingResume, status: str | None, reason: str) -> None:
-        """Drop a record, saying why when the apps are owed a row."""
+        """Drop a record, and with it the count of the attempts."""
         self._records.pop(record.session_id, None)
         self._deferred.pop(record.session_id, None)
         self.registry.delete_resume(record.session_id)
-        entry = self.hub.entries.get(record.session_id)
+        await self._withdraw(record.session_id, status, reason)
+
+    async def _withdraw(self, session_id: str, status: str | None, reason: str) -> None:
+        """Take the resume off the session, saying why when the apps are owed a row."""
+        entry = self.hub.entries.get(session_id)
         if entry is None:
             return
         entry.session.resume = None
