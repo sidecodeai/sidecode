@@ -6,10 +6,12 @@ nothing, and one in a back-off or over the hourly cap waits. Then the policy is 
 device is read; the device must be connected; the history is read, one read per device at a time,
 and the window chosen. A window with nothing new stores the cursors and calls nothing. Otherwise
 the model is asked, at most `CONCURRENT_CALLS` at once across the gateway, and its answer checked
-and merged, and the board stored under the store's next revision. A failure leaves the board and
-its cursors as they were, so the same rounds are read again next time, and earns a back-off. An
-update whose board was deleted meanwhile, or whose account turned the board off, writes nothing and
-sends nothing more.
+and merged, and the board stored under the store's next revision. What the gateway holds of the
+policy itself is asked again after each wait, before a page is requested and before the model is
+called, because the plan may have ended meanwhile; a call under way may finish. A failure leaves the
+board and its cursors as they were, so the same rounds are read again next time, and earns a
+back-off. An update whose board was deleted meanwhile, or whose account turned the board off, writes
+nothing and sends nothing more.
 
 Each update writes one log line, `board run`, with ids and counts and never anything a person or an
 agent wrote, nor the model's answer.
@@ -21,8 +23,10 @@ import asyncio
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 
 from ..logging import logger
+from .asking import while_allowed
 from .context import Context, RunTicket, queue_hash
 from .follow import Follow
 from .history import Frame, History, read_history
@@ -142,6 +146,8 @@ class Runner:
         )
         try:
             await self._update(record, row)
+        except BoardRefusal as refusal:
+            await self._refused(record, refusal.reason)
         finally:
             if record.outcome:
                 record.write()
@@ -199,9 +205,6 @@ class Runner:
         session_id, device_id = row.session_id, row.device_id
         try:
             model = await ctx.policy.admit(row.username)
-        except BoardRefusal as refusal:
-            await self._refused(record, refusal.reason)
-            return
         except ModelFailure:
             await self._failed(record, row, MODEL_FAILED)
             return
@@ -285,32 +288,26 @@ class Runner:
         await self._send_board(record.ticket, saved, STATUS_CURRENT)
 
     async def _read(self, row: BoardRow) -> History | None:
+        ask = while_allowed(self._ctx.host, partial(self._ctx.recheck, row.username))
         lock = self._device_locks.setdefault(row.device_id, asyncio.Lock())
         async with lock:
-            return await read_history(
-                self._ctx.host.ask_device, row.device_id, row.session_id, row.through_seq
-            )
+            return await read_history(ask, row.device_id, row.session_id, row.through_seq)
 
     async def _ask(
         self, record: _Record, row: BoardRow, model: BoardModel, conversation: str
     ) -> Completion | None:
         ctx = self._ctx
-        failure: BoardRefusal | ModelFailure | None = None
-        completion: Completion | None = None
-        async with ctx.calls:
-            self._called(row.session_id)
-            ctx.hourly.record(row.username, ctx.now_ms())
-            try:
+        try:
+            async with ctx.calls:
+                await ctx.recheck(row.username)
+                self._called(row.session_id)
+                ctx.hourly.record(row.username, ctx.now_ms())
                 completion = await model.complete(messages(row.items, conversation))
-            except (BoardRefusal, ModelFailure) as exc:
-                failure = exc
-        if isinstance(failure, BoardRefusal):
-            await self._refused(record, failure.reason)
-        elif failure is not None:
+        except ModelFailure:
             await self._failed(record, row, MODEL_FAILED)
-        if completion is not None:
-            record.input_tokens = completion.input_tokens
-            record.output_tokens = completion.output_tokens
+            return None
+        record.input_tokens = completion.input_tokens
+        record.output_tokens = completion.output_tokens
         return completion
 
     async def _refused(self, record: _Record, reason: str) -> None:

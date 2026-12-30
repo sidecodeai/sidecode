@@ -23,7 +23,7 @@ from .follow import FollowedSet
 from .history import Frame
 from .limits import CONCURRENT_CALLS
 from .pacing import RecentCalls, Verdicts
-from .policy import BoardPolicy
+from .policy import BoardPolicy, BoardRefusal
 from .store import BoardRow, BoardStore
 from .watchers import Watchers
 from .wire import MODEL_FAILED, RATE_LIMITED, Status, stale
@@ -137,3 +137,10 @@ class Context:
         if cached is not None:
             return cached
         return await self.policy.quick(username)
+
+    async def recheck(self, username: str) -> None:
+        """``BoardRefusal`` where the policy has a quick reason by now, for an update that has
+        waited since it was admitted, which a refusal cached before that says nothing about."""
+        reason = await self.policy.quick(username)
+        if reason is not None:
+            raise BoardRefusal(reason)

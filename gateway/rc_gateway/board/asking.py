@@ -1,4 +1,4 @@
-"""Asking a device for an account whose plan may end while the device is waited for (A83).
+"""Asking a device for an account whose plan may end while the device is waited for (A62, A83).
 
 A piece of work asks the policy before it goes to the device, and can then wait for over a minute:
 behind other reads of the same device, and for one that updates or reconnects. So what the gateway

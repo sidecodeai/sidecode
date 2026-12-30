@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from rc_gateway.board.llm import Completion, Message
+from rc_gateway.board.llm import BoardModel, Completion, Message
 from rc_gateway.board.policy import BoardPolicy, OperatorPolicy
 from rc_gateway.board.service import BoardService
 from rc_gateway.board.store import BoardRow, BoardStore
@@ -280,6 +280,32 @@ class FakeModel:
 
     def conversation(self, call: int = -1) -> str:
         return str(self.calls[call][1]["content"])
+
+
+class Policy:
+    """A deployment's policy that says what the test tells it to, and counts what it is asked."""
+
+    def __init__(self, model: FakeModel) -> None:
+        self.model = model
+        self.no: str | None = None
+        self.refuses: Exception | None = None
+        self.admits = 0
+        self.gate: asyncio.Event | None = None
+        self.closed = False
+
+    async def quick(self, username: str) -> str | None:
+        return self.no
+
+    async def admit(self, username: str) -> BoardModel:
+        self.admits += 1
+        if self.gate is not None:
+            await self.gate.wait()
+        if self.refuses is not None:
+            raise self.refuses
+        return self.model
+
+    async def close(self) -> None:
+        self.closed = True
 
 
 @dataclass

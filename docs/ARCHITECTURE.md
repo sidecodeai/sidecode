@@ -837,7 +837,10 @@ read.
 assistant: a self-hosted gateway's `OperatorPolicy` keeps boards for every account on the operator's
 polish provider with `BOARD_MODEL`. A deployment that passes a policy of its own may refuse an
 account with one of the four `unavailable` reasons (`protocol/PROTOCOL.md` § 4.12). A refusal is
-the board's status, never a reply error, so remote control and its replies are untouched.
+the board's status, never a reply error, so remote control and its replies are untouched. What the
+gateway holds of the policy itself is asked again after each wait of an update, before a page of the
+history is requested and before the model is called (`board/asking.py`), so an account refused
+meanwhile has nothing more read or called for it.
 
 *What is kept.* Only the boards, in `boards.sqlite3`: the items, the cursors of the last update,
 when it was last updated and opened, and the back-off. The history read and the text sent live in
