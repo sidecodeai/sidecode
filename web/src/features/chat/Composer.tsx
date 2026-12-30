@@ -169,6 +169,8 @@ export function Composer({
    * visible.
    */
   const followTail = useRef(false);
+  /** Up waits for an older page (`useInputHistory`). */
+  const wantsOlder = useRef(false);
 
   // A20: what the card on screen already holds, so the draft completes it
   // rather than competing with it.
@@ -307,12 +309,15 @@ export function Composer({
    */
   const submit = () => {
     if (voice.slot !== 'send' || waitingFor !== null || !takesPress()) return;
+    wantsOlder.current = false;
     if (answering) sendAnswer();
     else send('auto');
   };
   const interrupts = stoppable && !answering && ready && !voice.busy && waitingFor === null;
   const interrupt = () => {
-    if (takesPress()) send('interrupt');
+    if (!takesPress()) return;
+    wantsOlder.current = false;
+    send('interrupt');
   };
 
   /** A43: Cancel ends what the field was doing with the edit, then puts it back. */
@@ -359,6 +364,7 @@ export function Composer({
     // A29: other words in the field, as after an edit.
     onStep: dropPolish,
     holdSend,
+    wantsOlderRef: wantsOlder,
   });
   useReturns({
     draftKey: key,

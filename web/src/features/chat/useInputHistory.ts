@@ -41,6 +41,11 @@ interface Options {
   onStep: () => void;
   /** Send is not taken for a moment. */
   holdSend: () => void;
+  /**
+   * Up went behind the oldest input at hand and waits for an older page. False again with whatever the
+   * person does next with the field; a Send says so itself, as it may find no words in it to take out.
+   */
+  wantsOlderRef: RefObject<boolean>;
 }
 
 /**
@@ -65,7 +70,7 @@ export function useInputHistory(options: Options): InputHistory {
     const field = fieldNow(key);
     const next = olderInput(field, inputsAtHand(key));
     if (next !== null && next !== field) step(next);
-    else if (hasOlderInputs(key)) searchOlder(field);
+    else if (hasOlderInputs(key)) searchOlder();
     else return next !== null;
     return true;
   };
@@ -98,14 +103,15 @@ const fieldNow = (key: string): WalkedField => draftOf(key)(useDrafts.getState()
 
 /**
  * Goes on by itself behind the oldest input at hand. The step is taken once an older page brought one,
- * unless the person did anything else with the field meanwhile.
+ * unless the person did anything else with the field meanwhile. That it holds the same words again says
+ * nothing: a message that was sent from the empty field is an input at hand by then, and would be back in
+ * it for a second Enter.
  */
 function useOlderPages(
-  { draftKey: key, free, isComposing, isSending, holdSend }: Options,
+  { draftKey: key, free, isComposing, isSending, holdSend, wantsOlderRef }: Options,
   step: (next: WalkedField) => void,
-): (from: WalkedField) => void {
-  /** The field as it was when Up was pressed last with nothing older at hand; null while nobody waits. */
-  const waiting = useRef<WalkedField | null>(null);
+): () => void {
+  const isReading = useRef(false);
   const mayStep = useRef(free);
   useLayoutEffect(() => {
     mayStep.current = free;
@@ -113,24 +119,33 @@ function useOlderPages(
       mayStep.current = false;
     };
   }, [free]);
+  useEffect(
+    () =>
+      useDrafts.subscribe((state, before) => {
+        const now = draftOf(key)(state);
+        const was = draftOf(key)(before);
+        if (now.text !== was.text || now.walk !== was.walk) wantsOlderRef.current = false;
+      }),
+    [key, wantsOlderRef],
+  );
 
   /** The step to an older input, or null as long as there is none. */
-  const next = (field: WalkedField | null): WalkedField | null => {
-    const older = field === null ? null : olderInput(field, inputsAtHand(key));
+  const next = (): WalkedField | null => {
+    const field = fieldNow(key);
+    const older = olderInput(field, inputsAtHand(key));
     return older === field ? null : older;
   };
 
-  return (from) => {
-    const isSearching = waiting.current !== null;
-    waiting.current = from;
-    if (isSearching) return;
-    void readOlderInputs(key, () => next(waiting.current) !== null).then(() => {
-      const left = waiting.current;
-      waiting.current = null;
-      const now = fieldNow(key);
-      const isAsLeft = now.walk === left?.walk && now.text === left.text;
-      const older = next(now);
-      if (older === null || !isAsLeft || !mayStep.current || isComposing() || isSending()) return;
+  // What is being read serves every press that comes meanwhile.
+  return () => {
+    wantsOlderRef.current = true;
+    if (isReading.current) return;
+    isReading.current = true;
+    void readOlderInputs(key, () => !wantsOlderRef.current || next() !== null).then(() => {
+      isReading.current = false;
+      const older = wantsOlderRef.current ? next() : null;
+      wantsOlderRef.current = false;
+      if (older === null || !mayStep.current || isComposing() || isSending()) return;
       step(older);
       // It came by itself, and nobody has read it yet.
       holdSend();

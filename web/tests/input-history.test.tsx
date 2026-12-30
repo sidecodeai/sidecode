@@ -13,7 +13,7 @@ import { SEND_DELAY_MS } from '../src/features/chat/useImeGuard';
 import { draftOf, useDrafts } from '../src/stores/drafts';
 import { strings } from '../src/strings';
 import { composerField as field } from './composerField';
-import { hold, KEY, Pages, replied, session, typed } from './inputHistoryChat';
+import { hold, KEY, Pages, replied, sent, session, typed } from './inputHistoryChat';
 import { pressClock } from './pressClock';
 
 const { rpcMock } = vi.hoisted(() => ({ rpcMock: vi.fn() }));
@@ -358,6 +358,62 @@ describe('older pages', () => {
     does();
     await pages.come([typed(1, FIRST)]);
     expect(field()).toHaveValue(words);
+  });
+
+  describe('that are asked for from the empty field', () => {
+    beforeEach(() => {
+      hold([replied(8)], { historyHasMore: true });
+      onSend.mockImplementation(sent);
+      open();
+      up();
+    });
+
+    it('bring their input', async () => {
+      await pages.come([typed(1, FIRST)]);
+      expect(field()).toHaveValue(FIRST);
+    });
+
+    it('do not bring back a message that was sent meanwhile, nor anything older', async () => {
+      write('ship it');
+      await enter();
+      expect(field()).toHaveValue('');
+      await pages.come([typed(1, FIRST)], true);
+      expect(field()).toHaveValue('');
+      expect(pages.count).toBe(1);
+
+      clock.later();
+      await enter();
+      expect(onSend).toHaveBeenCalledOnce();
+      expect(up()).toBe(true);
+      expect(field()).toHaveValue('ship it');
+    });
+
+    it('change nothing behind files that were sent without a word', async () => {
+      const file = { name: 'shot.png', mime: 'image/png', size: 3, data_base64: 'AAAA' };
+      act(() => void useDrafts.getState().addAttachments(KEY, [file]));
+      await enter();
+      expect(onSend).toHaveBeenCalledOnce();
+      await pages.come([typed(1, FIRST)]);
+      expect(field()).toHaveValue('');
+    });
+
+    it('change nothing for somebody who wrote and took it out again, until Up is pressed once more', async () => {
+      write('s');
+      write('');
+      await pages.come([typed(1, FIRST)]);
+      expect(field()).toHaveValue('');
+      up();
+      expect(field()).toHaveValue(FIRST);
+    });
+
+    it('serve another Up that comes while the page is on its way', async () => {
+      write('s');
+      write('');
+      up();
+      expect(pages.count).toBe(1);
+      await pages.come([typed(1, FIRST)]);
+      expect(field()).toHaveValue(FIRST);
+    });
   });
 
   it('change nothing where the conversation was left', async () => {

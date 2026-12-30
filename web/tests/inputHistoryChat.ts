@@ -2,7 +2,7 @@
 import { act } from '@testing-library/react';
 import type { ChatSession } from '../src/stores/chat';
 import { useChat } from '../src/stores/chat';
-import { applyEvents, emptyTimeline } from '../src/stores/timeline';
+import { addOptimistic, applyEvents, emptyTimeline } from '../src/stores/timeline';
 import type { Session, SessionEvent } from '../src/protocol/types';
 
 export const session: Session = {
@@ -71,6 +71,15 @@ export function hold(events: SessionEvent[], rest: Partial<ChatSession> = {}): v
     ...rest,
   };
   useChat.setState({ sessions: { [KEY]: chat } });
+}
+
+/** What is sent from the field is in the transcript before the gateway has answered, as `useChat.send` has it. */
+export function sent(text: string): Promise<void> {
+  const chat = useChat.getState().sessions[KEY];
+  if (!chat) return Promise.reject(new Error('the conversation is not open'));
+  const timeline = addOptimistic(chat.timeline, { id: `req-${text}`, text, attachments: [], at: Date.now() });
+  useChat.setState({ sessions: { [KEY]: { ...chat, timeline } } });
+  return Promise.resolve();
 }
 
 /** The answers to the pages that are asked for, each given when the test says so. */

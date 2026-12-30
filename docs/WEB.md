@@ -2202,12 +2202,13 @@ while the walk passes over it, until those words are changed or sent.
 first and the last line as they are drawn, which a textarea does not tell: `caretLine.ts` measures it
 in a twin of the field that exists only for the measurement. Behind the oldest input at hand
 `olderInputs.ts` reads the conversation's older pages, ten at the most for one press, and the step is
-then taken by itself, unless the field or the walk is no longer as it was left, an input method, a
-dictation or an edit has the field, or an Enter is about to send it. Such an input holds Send for a
-moment, as nobody has read it yet, and so does a draft that is back after a send. While an unchanged
-input is shown neither the list of commands nor a command's hint opens over it. Where the pointer is
-coarse the plus is a menu (`PlusMenu.tsx`), and "Earlier messages" there opens the same inputs in a
-dialog (`EarlierMessages.tsx`). `tests/input-history.test.tsx`, `tests/earlier-messages.test.tsx`,
+then taken by itself, unless the person did anything else with the field meanwhile, sending included
+and typing that comes back to the same words, or an input method, a dictation or an edit has the
+field, or an Enter is about to send it. Such an input holds Send for a moment, as nobody has read it
+yet, and so does a draft that is back after a send. While an unchanged input is shown neither the
+list of commands nor a command's hint opens over it. Where the pointer is coarse the plus is a menu
+(`PlusMenu.tsx`), and "Earlier messages" there opens the same inputs in a dialog
+(`EarlierMessages.tsx`). `tests/input-history.test.tsx`, `tests/earlier-messages.test.tsx`,
 `tests/caret-line.test.ts` and `tests/drafts.test.ts` hold it.
 
 ## Suggested replies (A83)
