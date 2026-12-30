@@ -41,9 +41,9 @@ cd web && npm ci
 
 ## The mock gateway
 
-`mock/server.ts` implements the app-facing half of the protocol — the HTTP API, `WS /ws/app` and
-`WS /ws/stt` — so the whole UI can be developed with no gateway and no device. Its development data
-is three devices and twenty-six sessions, in `mock/fixtures.ts` and `mock/requests.ts`. Two of the
+`mock/server.ts` implements the app-facing half of the protocol — the HTTP API, `WS /ws/app` and `WS
+/ws/stt` — so the whole UI can be developed with no gateway and no device. Its development data is
+three devices and twenty-six sessions, in `mock/fixtures.ts` and `mock/requests.ts`. Two of the
 devices are online: `mac-studio-office`, a Mac with a terminal and all five agents, and
 `ci-runner-01`, a Linux machine on an older client. The third, `macbook-air`, is asleep, with two
 sessions as its lid closed on them, one in the middle of a turn; anything that has to ask it is
@@ -96,58 +96,61 @@ steers that turn (`accepted: "steered"`), `session.set` applies, Stop interrupts
 approval offers all four daemon decisions. Its history carries a request the TUI answered first, so
 its line reads "Answered in the terminal". What Codex runs has the title and the input a device
 gives it, the whole call of the shell it is handed to (`mock/shellCall.ts`), in every session of
-Codex. Every approval offers what a real device offers for it, in the device's
-own words (`mock/approvalOptions.ts`), which is what the web has Chinese for. A send is answered at
-once and the `user_message` echoed 400 ms later under the request id, the way a device behaves
-(A12), so the pending bubble is visible in development; a message queued during a turn is dequeued
-when that turn ends and keeps its id, while a turn the mock starts itself, such as a
-`first_message`, mints its own block id and exercises the app's fallback. Queues follow the device's
-A43 rule (`mock/queue.ts`): `ts` order with no two entries alike, a send carrying `queue_ts` held
-under it, anything else at the end, an `attachments` count on an entry sent with files,
-`bad_request` for a malformed `queue_ts`, and `not_found` from `session.queue_remove` for an id the
-mock no longer holds. `ses-vite`, which waits on an approval and so queues every send, starts with
-three queued messages, the middle one with two files, so Up next, its list and an edit can be tried
-at once. `session.set` with a `title` is the A55 rename (`mock/rename.ts`): the name is normalised
-as §6.3 says (control, format, surrogate, line and paragraph separator characters become spaces, the
-emoji joiners U+200C and U+200D excepted), answered at once when it is the one the session holds,
-and otherwise kept — a Claude name that another live Claude session on the device has gets a ` (2)`,
-so the reply's title differs from the request — after the 1.5 s the device needs to type it into a
-terminal it is attached to. Both refusals come from state, as on a real device, and never from the
-name that is typed: `unsupported` from "Nightly perf sweep" and "Refactor relay routing" (a live
-Claude the device cannot reach), "Bisect the ingest regression" (Codex with no daemon), "Drop the
-legacy ingest path" (an archived thread) and "Profile the wheel build" (Grok Build, which lists no
-`rename` where its leader is off); `conflict` from "Wire the channel shim" while its terminal is
-busy — send a message into it, and it waits on an approval until that is answered. A rename neither
-moves `updated_at` nor emits a `meta` row. Every agent the mock lists carries `rename` except Grok
-Build on the device whose leader is off. It knows two accounts (A24), `admin` / `dev` and the member `alice` /
-`devdevdev`, with the registration switch closed and the account routes of 3.9 behind the admin's
-role, so the sign-in form, registration, the Users screen and a member's Settings can all be driven
-with no gateway. The scripted devices are the admin's: a member's `hello`, device list and session
-list come back empty, a subscribe naming one of the admin's sessions answers `not_found`, and a
-pushed frame reaches only the account that owns the device it is about. Pairing walks `waiting →
-enrolled → online → agents` over about six seconds, and the speech socket returns scripted partials
-— none on a socket opened with `partials=0` (A57) — and a final transcript. The Mac runs the build
-`/api/config` reports, and the CI runner the one before it, on an update the gateway tried and gave
-up on (`update_state: "failed"`, A36), so the list shows a row with nothing to say beside a row
-offering Retry update; `device.update` is accepted, flips that device to `updating`, and brings it
-back on the new build six seconds later, which is what its `hello` would report (A22). Both halves
-of pairing by scanning are there (A23): `POST /api/pairing/requests` mints a claim token for a host,
-`POST /api/pairing/requests/{token}/claim` mints its pairing code and starts the same progress, and
-the host's status poll answers at once instead of holding a connection for 25 s the way the gateway
-does — nothing in the app polls it. Pairing codes, claim tokens and the install command are made as
-the gateway makes them (`mock/pairing.ts`). Every agent carries the accounts of A33, and the two
-devices that are online hold between them each shape an account can have: a Claude Code Max account
-with a tier and three windows, a Codex `pro` account with 3 % left of its five-hour window, so that
-its ring is red and all but empty and its meter is in the attention colour, a Grok Build account
-with the one window its leader reads, the week (A53), pi's two providers — an Anthropic subscription
-and an *OpenAI API key · api.relay.example* — and on the other device a Claude Code signed in
-nowhere, a Codex account whose windows failed to read, and a Grok Build the machine's older client
-never looked at. Antigravity's Google account, with the four windows `agy`'s usage query reports —
-five hours and a week for each model group — is in the reply alone, since the device reads nothing
-of `agy`'s sign-in for `hello`, which carries no account (A64, A68). For the others `withoutLimits`
-in `mock/fixtures.ts` is what divides them: the device list and `hello` carry the accounts alone,
-and only the reply to `device.agents` carries `limits`, `limits_error` and `limits_checked_at`, 900
-ms later, so the page's *Checking…* state is really seen. The mock and the tests share
+Codex. Every approval offers what a real device offers for it, in the device's own words
+(`mock/approvalOptions.ts`), which is what the web has Chinese for. A send is answered at once and
+the `user_message` echoed 400 ms later under the request id, the way a device behaves (A12), so the
+pending bubble is visible in development; a message queued during a turn is dequeued when that turn
+ends and keeps its id, while a turn the mock starts itself, such as a `first_message`, mints its own
+block id and exercises the app's fallback. Queues follow the device's A43 rule (`mock/queue.ts`):
+`ts` order with no two entries alike, a send carrying `queue_ts` held under it, anything else at the
+end, an `attachments` count on an entry sent with files, `bad_request` for a malformed `queue_ts`,
+and `not_found` from `session.queue_remove` for an id the mock no longer holds. `ses-vite`, which
+waits on an approval and so queues every send, starts with three queued messages, the middle one
+with two files, so Up next, its list and an edit can be tried at once. `session.set` with a `title`
+is the A55 rename (`mock/rename.ts`): the name is normalised as §6.3 says (control, format,
+surrogate, line and paragraph separator characters become spaces, the emoji joiners U+200C and
+U+200D excepted), answered at once when it is the one the session holds, and otherwise kept — a
+Claude name that another live Claude session on the device has gets a ` (2)`, so the reply's title
+differs from the request — after the 1.5 s the device needs to type it into a terminal it is
+attached to. Both refusals come from state, as on a real device, and never from the name that is
+typed: `unsupported` from "Nightly perf sweep" and "Refactor relay routing" (a live Claude the
+device cannot reach), "Bisect the ingest regression" (Codex with no daemon), "Drop the legacy ingest
+path" (an archived thread) and "Profile the wheel build" (Grok Build, which lists no `rename` where
+its leader is off); `conflict` from "Wire the channel shim" while its terminal is busy — send a
+message into it, and it waits on an approval until that is answered. A rename neither moves
+`updated_at` nor emits a `meta` row. Every agent the mock lists carries `rename` except Grok Build
+on the device whose leader is off. What a dictation hears is a script (`mock/speech.ts`), said once
+however long the dictation takes: a socket that opens while another of the same person still listens
+is the next segment of what goes on there, and hears silence. It knows two accounts (A24), `admin` /
+`dev` and the member `alice` / `devdevdev`, with the registration switch closed and the account
+routes of 3.9 behind the admin's role, so the sign-in form, registration, the Users screen and a
+member's Settings can all be driven with no gateway. The scripted devices are the admin's: a
+member's `hello`, device list and session list come back empty, a subscribe naming one of the
+admin's sessions answers `not_found`, and a pushed frame reaches only the account that owns the
+device it is about. Pairing walks `waiting → enrolled → online → agents` over about six seconds, and
+the speech socket returns scripted partials — none on a socket opened with `partials=0` (A57) — and
+a final transcript. The Mac runs the build `/api/config` reports, and the CI runner the one before
+it, on an update the gateway tried and gave up on (`update_state: "failed"`, A36), so the list shows
+a row with nothing to say beside a row offering Retry update; `device.update` is accepted, flips
+that device to `updating`, and brings it back on the new build six seconds later, which is what its
+`hello` would report (A22). Both halves of pairing by scanning are there (A23): `POST
+/api/pairing/requests` mints a claim token for a host, `POST /api/pairing/requests/{token}/claim`
+mints its pairing code and starts the same progress, and the host's status poll answers at once
+instead of holding a connection for 25 s the way the gateway does — nothing in the app polls it.
+Pairing codes, claim tokens and the install command are made as the gateway makes them
+(`mock/pairing.ts`). Every agent carries the accounts of A33, and the two devices that are online
+hold between them each shape an account can have: a Claude Code Max account with a tier and three
+windows, a Codex `pro` account with 3 % left of its five-hour window, so that its ring is red and
+all but empty and its meter is in the attention colour, a Grok Build account with the one window its
+leader reads, the week (A53), pi's two providers — an Anthropic subscription and an *OpenAI API key
+· api.relay.example* — and on the other device a Claude Code signed in nowhere, a Codex account
+whose windows failed to read, and a Grok Build the machine's older client never looked at.
+Antigravity's Google account, with the four windows `agy`'s usage query reports — five hours and a
+week for each model group — is in the reply alone, since the device reads nothing of `agy`'s sign-in
+for `hello`, which carries no account (A64, A68). For the others `withoutLimits` in
+`mock/fixtures.ts` is what divides them: the device list and `hello` carry the accounts alone, and
+only the reply to `device.agents` carries `limits`, `limits_error` and `limits_checked_at`, 900 ms
+later, so the page's *Checking…* state is really seen. The mock and the tests share
 `mock/fixtures.ts`, so a fixture change shows up in both.
 
 Two gateway behaviours the mock used to be missing are in `mock/replay.ts`, so that a development
@@ -2359,15 +2362,20 @@ keystrokes go out as `terminal.input`; a container resize is debounced into `ter
 lost socket shows Disconnected and, on reconnect, `terminal.attach` with the `terminal_id`
 remembered per device in `sessionStorage` (`stores/terminal.ts`, cleared on sign-out), the
 `scrollback` written before output resumes; `terminal.exited` shows the code and offers New shell;
-Close, back or any route change sends `terminal.close`. `terminalTheme.ts` is the light ANSI palette
-in the app's ink. `stores/connection.ts` dispatches the two push frames to the store. Packages:
-`@xterm/xterm` 6.0.0 and `@xterm/addon-fit` 0.11.0, pinned. The mock's `mock/shell.ts` is a fake
-shell — prompt, echo, `exit`, a 64 KiB ring, 16 ms coalescing, rising `seq` — and `mock/server.ts`
-answers the five requests and detaches after a lost socket, so the page can be driven; `dev-mac`
-offers a terminal in the fixtures and `dev-ci` does not. `tests/DevicesPage.test.tsx` and
-`tests/TerminalPage.test.tsx` cover the row's tap rule and menu order, open with the fitted size,
-output written, input and resize sent, attach after a reconnect with the scrollback first, close on
-unmount, and exited with New shell.
+Close, back or any route change sends `terminal.close`. Once a shell is connected the emulator takes
+the focus, where the pointer is not coarse and nothing else on the page has it, so the first key is
+typed into the shell. Every key is the shell's from then on, Tab among them, but **Ctrl+F11**
+(`useWayOut.ts`): it goes from the shell to the page's first control, and from anywhere else on the
+page back into the shell, and is never sent. The emulator's accessible description says so. It is
+not Ctrl+F6, because macOS keeps Ctrl with F2 to F8 for its own keyboard navigation.
+`terminalTheme.ts` is the light ANSI palette in the app's ink. `stores/connection.ts` dispatches the
+two push frames to the store. Packages: `@xterm/xterm` 6.0.0 and `@xterm/addon-fit` 0.11.0, pinned.
+The mock's `mock/shell.ts` is a fake shell — prompt, echo, `exit`, a 64 KiB ring, 16 ms coalescing,
+rising `seq` — and `mock/server.ts` answers the five requests and detaches after a lost socket, so
+the page can be driven; `dev-mac` offers a terminal in the fixtures and `dev-ci` does not.
+`tests/DevicesPage.test.tsx` and `tests/TerminalPage.test.tsx` cover the row's tap rule and menu
+order, open with the fitted size, output written, input and resize sent, attach after a reconnect
+with the scrollback first, close on unmount, and exited with New shell.
 
 ## The new session page
 

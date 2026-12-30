@@ -39,6 +39,7 @@ import {
   rememberedTerminal,
 } from '../../stores/terminal';
 import { terminalOptions } from './terminalTheme';
+import { isWayOut } from './useWayOut';
 
 export type TerminalStatus = 'connecting' | 'connected' | 'disconnected' | 'exited';
 
@@ -61,7 +62,12 @@ export interface TerminalScreen {
   reconnect: () => void;
   restart: () => void;
   close: () => void;
+  /** Gives the emulator the keyboard. */
+  focus: () => void;
 }
+
+/** The sentence on the page that says of the emulator how the keyboard leaves it. */
+export const WAY_OUT_ID = 'terminal-way-out';
 
 /** The view is fitted on every frame of a drag; the device is told once. */
 const RESIZE_DEBOUNCE_MS = 100;
@@ -117,6 +123,8 @@ export function useTerminal(deviceId: string, enabled: boolean): TerminalScreen 
     term.loadAddon(fit);
     term.open(host);
     fit.fit();
+    term.attachCustomKeyEventHandler((event) => !isWayOut(event));
+    term.textarea?.setAttribute('aria-describedby', WAY_OUT_ID);
     termRef.current = term;
 
     const typed = term.onData((data) => {
@@ -290,6 +298,8 @@ export function useTerminal(deviceId: string, enabled: boolean): TerminalScreen 
 
   const reconnect = useCallback(() => setAttempt((n) => n + 1), []);
 
+  const focus = useCallback(() => termRef.current?.focus(), []);
+
   const restart = useCallback(() => {
     idRef.current = null;
     seqRef.current = null;
@@ -313,6 +323,15 @@ export function useTerminal(deviceId: string, enabled: boolean): TerminalScreen 
           : 'connecting'
         : (outcome?.status ?? 'connecting');
 
+  // With a keyboard at hand the keys are the shell's as soon as there is one to
+  // take them, also after a New shell, whose button had the focus and is gone. On
+  // a phone that would bring up the keys. What somebody has moved on to keeps it.
+  useEffect(() => {
+    if (status !== 'connected' || window.matchMedia?.('(pointer: coarse)').matches) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) focus();
+  }, [status, focus]);
+
   return {
     host,
     status,
@@ -323,5 +342,6 @@ export function useTerminal(deviceId: string, enabled: boolean): TerminalScreen 
     reconnect,
     restart,
     close,
+    focus,
   };
 }

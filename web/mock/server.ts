@@ -90,6 +90,7 @@ import { PAST_MS, openedSession, pastHistory, pastPage, pastSessions } from './p
 import { claimToken, installCommand, pairingCode } from './pairing';
 import { emptyPreferences, patchPreferences } from './preferences';
 import { FakeShell } from './shell';
+import { speech, transcribe } from './speech';
 import { clearMark, moveState } from './unseen';
 import { CURRENT, OFF, RUN_MS, UPDATING, answerGet, forgetBoard, refusal, run } from './board';
 import { suggestionFor } from './suggestions';
@@ -1190,8 +1191,9 @@ server.on('upgrade', (req, socket, head) => {
     return;
   }
   if (url.pathname === '/ws/stt') {
+    const account = caller(req);
     const partials = url.searchParams.get('partials') !== '0';
-    sttWss.handleUpgrade(req, socket, head, (ws) => onSttSocket(ws, partials));
+    sttWss.handleUpgrade(req, socket, head, (ws) => onSttSocket(ws, account, partials));
     return;
   }
   socket.destroy();
@@ -2377,56 +2379,8 @@ function maybeStartDemoTurn(): void {
 
 /* ---------------------------------------------------------------- ws/stt */
 
-const PARTIALS = [
-  'also add a retry',
-  'also add a retry to the token refresh path',
-  'also add a retry to the token refresh path and re-run the suite',
-];
-
-/**
- * A44: the provider detects the language, so the socket reads no `language`;
- * one an older app still sends is ignored, as the gateway ignores it. A57:
- * `partials=0` asks for no partials, and the final alone answers `stt.stop`.
- */
-function onSttSocket(socket: WebSocket, partials: boolean): void {
-  let index = 0;
-  let receivedAudio = false;
-  const timer = setInterval(() => {
-    if (!receivedAudio || !partials) return;
-    const text = PARTIALS[Math.min(index, PARTIALS.length - 1)];
-    index += 1;
-    send(socket, { type: 'stt.partial', text });
-  }, 2_000);
-
-  socket.on('message', (raw, isBinary) => {
-    if (isBinary) {
-      receivedAudio = true;
-      return;
-    }
-    let frame: { type?: string };
-    try {
-      frame = JSON.parse(String(raw)) as { type?: string };
-    } catch {
-      return;
-    }
-    if (frame.type === 'stt.stop') {
-      send(socket, {
-        // A29: spoken the way speech arrives — a filler and two stammers — so
-        // what the polish model does to it can be seen in the composer.
-        type: 'stt.final',
-        text: 'um so also add a retry to the the token refresh path and re-run the suite on on the CI runner too',
-        language: 'en',
-      });
-      clearInterval(timer);
-      setTimeout(() => socket.close(), 50);
-    }
-    if (frame.type === 'stt.cancel') {
-      clearInterval(timer);
-      socket.close();
-    }
-  });
-
-  socket.on('close', () => clearInterval(timer));
+function onSttSocket(socket: WebSocket, account: Account | undefined, partials: boolean): void {
+  transcribe(socket, { username: account?.username ?? '', partials, script: speech });
 }
 
 server.listen(PORT, '127.0.0.1', () => {

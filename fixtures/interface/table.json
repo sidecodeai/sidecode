@@ -95,6 +95,7 @@
     "terminal.newShell": { "en": "New shell", "zh-Hans": "新建 Shell" },
     "terminal.gap": { "en": "Some output was lost.", "zh-Hans": "部分输出已丢失。" },
     "terminal.gone": { "en": "This device is no longer here.", "zh-Hans": "该设备已不在这里。" },
+    "terminal.wayOut": { "en": "Press Ctrl+F11 to leave the terminal, and again to come back.", "zh-Hans": "按 Ctrl+F11 离开终端，再按一次回来。" },
     "devicePage.gone": { "en": "This device is no longer here.", "zh-Hans": "该设备已不在这里。" },
     "devicePage.goneHint": { "en": "It was revoked, or it never reached this gateway.", "zh-Hans": "它已被吊销，或从未连接到本网关。" },
     "devicePage.noAgents": { "en": "No agents detected on this device.", "zh-Hans": "这台设备上未检测到 Agent。" },

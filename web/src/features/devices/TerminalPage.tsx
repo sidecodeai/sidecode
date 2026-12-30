@@ -8,7 +8,7 @@
  *
  * Nothing that travels through the terminal is stored or logged by this app.
  */
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router';
 import { DiscLink } from '../../components/DiscLink';
@@ -17,7 +17,8 @@ import { strings } from '../../strings';
 import { selectDevice, useDevices } from '../../stores/devices';
 import { LiveEntry } from '../live/LiveEntry';
 import { DeviceDisc } from './DeviceDisc';
-import { useTerminal, type TerminalStatus } from './useTerminal';
+import { useTerminal, WAY_OUT_ID, type TerminalStatus } from './useTerminal';
+import { useWayOut } from './useWayOut';
 import '@xterm/xterm/css/xterm.css';
 import './terminal.css';
 
@@ -38,7 +39,7 @@ export function TerminalPage() {
   const available = device?.online === true && device.terminal === true;
   // Destructured at once: an object that holds the emulator's ref is one the
   // compiler will not let a render read fields off.
-  const { host, status, exitCode, error, gap, started, reconnect, restart, close } = useTerminal(
+  const { host, status, exitCode, error, gap, started, reconnect, restart, close, focus } = useTerminal(
     deviceId,
     available,
   );
@@ -53,9 +54,11 @@ export function TerminalPage() {
           ? strings.devices.noTerminal
           : null;
   const say = blocked !== null && !started ? blocked : null;
+  const page = useRef<HTMLDivElement>(null);
+  useWayOut(page, say === null ? focus : null);
 
   return (
-    <div className="terminal-page">
+    <div className="terminal-page" ref={page}>
       <header className="terminal-head">
         <DiscLink to="/devices" label={strings.nav.backToDevices}>
           <ArrowLeft aria-hidden />
@@ -95,6 +98,9 @@ export function TerminalPage() {
 
       <div className="terminal-body squircle">
         <div className="terminal-view" ref={host} />
+        <p id={WAY_OUT_ID} hidden>
+          {strings.terminal.wayOut}
+        </p>
         {say !== null ? <p className="terminal-blocked">{say}</p> : null}
       </div>
     </div>

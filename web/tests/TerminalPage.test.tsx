@@ -59,13 +59,28 @@ vi.mock('@xterm/xterm', () => {
     rows = 30;
     written: string[] = [];
     resets = 0;
+    /** Where the real one takes its keys. */
+    readonly textarea = document.createElement('textarea');
     private handlers: ((data: string) => void)[] = [];
 
     constructor() {
       harness.terminals.push(this);
     }
     loadAddon(): void {}
-    open(): void {}
+    open(host: HTMLElement): void {
+      host.append(this.textarea);
+    }
+    focus(): void {
+      this.textarea.focus();
+    }
+    /** Like the real one it keeps every key for the shell, Tab too, and lets go of those this refuses. */
+    attachCustomKeyEventHandler(takes: (event: KeyboardEvent) => boolean): void {
+      this.textarea.addEventListener('keydown', (event) => {
+        if (event.key === 'Control' || !takes(event)) return;
+        event.preventDefault();
+        this.type(event.key);
+      });
+    }
     onData(handler: (data: string) => void): { dispose: () => void } {
       this.handlers.push(handler);
       return { dispose: () => undefined };
@@ -77,7 +92,9 @@ vi.mock('@xterm/xterm', () => {
       this.resets += 1;
       this.written.push(RESET);
     }
-    dispose(): void {}
+    dispose(): void {
+      this.textarea.remove();
+    }
     /** What the person types, as xterm would report it. */
     type(data: string): void {
       for (const handler of this.handlers) handler(data);
@@ -276,6 +293,91 @@ describe('what the person does', () => {
 
     expect(calls('terminal.close')).toHaveLength(1);
     expect(screen.getByText('devices')).toBeInTheDocument();
+  });
+});
+
+/** Nothing can be typed before there is a shell, so that is when the emulator is given the keys. */
+describe('the keyboard', () => {
+  const keys = () => document.querySelector('.terminal-view textarea');
+
+  it('is the shell’s once there is one', async () => {
+    let answer = (_reply: unknown): void => undefined;
+    harness.answer = () => new Promise((resolve) => (answer = resolve));
+    renderPage();
+    await waitFor(() => expect(calls('terminal.open')).toHaveLength(1));
+    expect(document.body).toHaveFocus();
+
+    await act(async () => answer({ terminal_id: TERMINAL_ID }));
+    expect(keys()).toHaveFocus();
+  });
+
+  it('is the next shell’s after New shell', async () => {
+    renderPage();
+    await screen.findByText(strings.terminal.connected);
+    act(() => {
+      pushTerminalFrame({ type: 'terminal.exited', terminal_id: TERMINAL_ID, device_id: 'dev-mac', code: 0 });
+    });
+    await userEvent.click(screen.getByRole('button', { name: strings.terminal.newShell }));
+
+    await screen.findByText(strings.terminal.connected);
+    expect(keys()).toHaveFocus();
+  });
+
+  it('stays where somebody has moved on to meanwhile', async () => {
+    renderPage();
+    await screen.findByText(strings.terminal.connected);
+    act(() => useConnection.setState({ status: 'reconnecting' }));
+    const close = screen.getByRole('button', { name: strings.common.close });
+    act(() => close.focus());
+    harness.answer = () =>
+      Promise.resolve({ terminal_id: TERMINAL_ID, cols: 100, rows: 30, scrollback: b64('$ ') });
+    act(() => useConnection.setState({ status: 'open' }));
+
+    await screen.findByText(strings.terminal.connected);
+    expect(close).toHaveFocus();
+  });
+
+  it('goes from the shell to the first control of the page and back with one key, which the shell never hears', async () => {
+    renderPage();
+    await screen.findByText(strings.terminal.connected);
+    const back = screen.getByRole('link', { name: strings.nav.backToDevices });
+
+    await userEvent.keyboard('{Control>}{F11}{/Control}');
+    expect(back).toHaveFocus();
+    await userEvent.tab();
+    await userEvent.keyboard('{Control>}{F11}{/Control}');
+    expect(keys()).toHaveFocus();
+    expect(calls('terminal.input')).toEqual([]);
+
+    await userEvent.keyboard('{F11}{Tab}');
+    expect(keys()).toHaveFocus();
+    expect(calls('terminal.input').map(({ params }) => params.data)).toEqual([b64('F11'), b64('Tab')]);
+  });
+
+  it('says how it leaves the shell, to whoever hears the page', async () => {
+    renderPage();
+    await screen.findByText(strings.terminal.connected);
+
+    expect(keys()).toHaveAccessibleDescription(strings.terminal.wayOut);
+  });
+
+  it('does not go where there is no shell to give', async () => {
+    renderPage('dev-ci');
+    await screen.findByText(strings.devices.noTerminal);
+
+    await userEvent.keyboard('{Control>}{F11}{/Control}');
+    expect(document.body).toHaveFocus();
+  });
+
+  it('is not brought up on a phone', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }));
+    try {
+      renderPage();
+      await screen.findByText(strings.terminal.connected);
+      expect(document.body).toHaveFocus();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

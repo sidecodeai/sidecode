@@ -159,6 +159,8 @@ export const en = {
     /** §7.3: `seq` rises by one, so a jump is lost output and not a pause. */
     gap: 'Some output was lost.',
     gone: 'This device is no longer here.',
+    /** What the emulator says of itself to whoever hears the page: Tab goes to the shell (`useWayOut.ts`). */
+    wayOut: 'Press Ctrl+F11 to leave the terminal, and again to come back.',
   },
 
   /**

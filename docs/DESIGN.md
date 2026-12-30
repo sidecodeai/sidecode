@@ -661,6 +661,14 @@ typed. A long press on the terminal selects text and copies it through the syste
 changes the type size, which is remembered; a tap on the terminal raises the keyboard; two fingers
 scroll the scrollback.
 
+**A terminal has the keys from the start.** Where the person has a real keyboard, on a computer or
+connected to a tablet or a phone, a shell takes what is typed as soon as it is there, without a press
+into it first. It takes the keys from nothing that is being written in, and never brings up the
+keyboard of a screen by itself. Every key is then the shell's, Tab and Escape too, so there is
+one that leaves it for who has the keyboard alone: Ctrl+F11 on Windows and the web, from the shell to
+the first control of its page and back (a Mac keeps Ctrl+F2 to Ctrl+F8 for itself). In the Mac app the
+shortcuts with Command stay the app's.
+
 **Safety.** Opening a terminal is the most powerful thing an app can do to a machine, so on iOS,
 when App Lock is on, opening one asks for what unlocks the device first, even inside an unlocked
 app. The device runs at most four terminals and keeps a detached one for ten minutes, then ends it;
@@ -1545,19 +1553,19 @@ the field — a sheet of glass over the composer — with one row per command: `
 face at the leading edge, its description after it in the secondary colour, and the argument
 placeholder in the tertiary colour when the command takes one. The list is filtered by prefix of the
 name as more letters are typed, sectioned by group only when the agent distinguishes more than one
-(its skills from its prompt templates, say), and never taller than about eight rows before it
-scrolls. On the web and in the desktop apps ↑/↓ move the highlight, Tab or Enter take the
-highlighted row, Esc closes; on the phone a tap takes a row, and on an iPhone or iPad with a
-hardware keyboard ↑/↓, Return and Esc do the same as there. Taking a row writes `/name` into the
-field — with a trailing space when the command takes an argument, so the placeholder shows where the
-argument goes and the panel closes; without one, so a second Enter or a tap on Send runs it. Once a
-typed first word matches a command, Send sends `session.command` and the row appears in the
-transcript at once, under the request's id, exactly as a message does; anything that matches no
-command is sent as text, the way a terminal treats an unknown slash. A running turn dims the rows
-and adds one footer line, "Available when the turn finishes"; a refusal from the device reads as an
-inline error where a failed send reports, over the field. The panel is fetched when a conversation
-opens and refreshed when `/` is typed after a minute or after an empty answer, so it is on screen
-the moment it is asked for.
+(its skills from its prompt templates, say), and never taller than about eight rows and a half
+before it scrolls, so that a row cut in two says there is more. On the web and in the desktop apps
+↑/↓ move the highlight, Tab or Enter take the highlighted row, Esc closes; on the phone a tap takes
+a row, and on an iPhone or iPad with a hardware keyboard ↑/↓, Return and Esc do the same as there.
+Taking a row writes `/name` into the field — with a trailing space when the command takes an
+argument, so the placeholder shows where the argument goes and the panel closes; without one, so a
+second Enter or a tap on Send runs it. Once a typed first word matches a command, Send sends
+`session.command` and the row appears in the transcript at once, under the request's id, exactly as
+a message does; anything that matches no command is sent as text, the way a terminal treats an
+unknown slash. A running turn dims the rows and adds one footer line, "Available when the turn
+finishes"; a refusal from the device reads as an inline error where a failed send reports, over the
+field. The panel is fetched when a conversation opens and refreshed when `/` is typed after a minute
+or after an empty answer, so it is on screen the moment it is asked for.
 
 **What a terminal's settings commands do here (A82, 2026-12-30).** `/model`, `/effort`, `/fast`,
 `/permissions`, `/rename`, `/new` and `/clear` stand in the same panel, before the agent's commands and
@@ -1570,18 +1578,19 @@ same name does not stand beside it. The agent's commands follow under their grou
 under the agent's name when the app's stand before them, so that none looks like the app's. Enter or Send runs it, the field is empty again, and nothing goes to
 the agent or into the transcript. `/rename` with a name behind it renames at once.
 
-**`/resume` lists past sessions in the same place (A81, 2026-12-30).** It is the first of the app's own
-commands, where the agent has `past_sessions`. Taking it writes `/resume ` into the field, and in the
-panel's place, in its glass and at its width, stand the agent's sessions on that computer, the newest
-first: the title, or the word an untitled session has, and under it in the secondary colour the folder's
-name and when it was last used; about six of them before it scrolls. What is typed behind it filters
-them. ↑/↓ and Enter or a press work as in the panel and Send opens the marked one, Esc puts the list
-away until the words change. The row that was chosen has the small spinner until the session is there,
-and the list takes no other press meanwhile; then the conversation opens and the field left behind is
-empty. While the first page is read the list has the spinner alone, and it says in one line that there is
-no past session, that none matches the words, or that they could not be read, with Try again. The current
-conversation is left out. A screen reader hears it as the list of commands is heard. On the phones the
-keyboard stays up and the list stands over it.
+**`/resume` lists past sessions in the same place (A81, 2026-12-30).** It is the first of the app's
+own commands, where the agent has `past_sessions`. Taking it writes `/resume ` into the field, and
+in the panel's place, in its glass and at its width, stand the agent's sessions on that computer,
+the newest first: the title, or the word an untitled session has, and under it in the secondary
+colour the folder's name and when it was last used; about six and a half of them before it scrolls.
+What is typed behind it filters them. ↑/↓ and Enter or a press work as in the panel and Send opens
+the marked one, Esc puts the list away until the words change. The row that was chosen has the small
+spinner until the session is there, and the list takes no other press meanwhile; then the
+conversation opens and the field left behind is empty. While the first page is read the list has the
+spinner alone, and it says in one line that there is no past session, that none matches the words,
+or that they could not be read, with Try again. The current conversation is left out. A screen
+reader hears it as the list of commands is heard. On the phones the keyboard stays up and the list
+stands over it.
 
 The keys never open one by mistake. Tab opens nothing. An Enter that is still held after it took the
 command chooses nothing in the list, and Enter chooses nothing while the rows are not yet those of the

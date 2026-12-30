@@ -7,7 +7,7 @@
   --row: calc(38em / 13 + 14px);
   /* Six rows, then it scrolls. */
   position: relative;
-  max-height: min(6 * var(--row), 45dvh);
+  max-height: min(6.5 * var(--row), 45dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
   font-size: var(--fs-13);

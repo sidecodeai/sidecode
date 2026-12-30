@@ -146,6 +146,7 @@ export const zhHans: StringTable = {
     newShell: '新建 Shell',
     gap: '部分输出已丢失。',
     gone: '该设备已不在这里。',
+    wayOut: '按 Ctrl+F11 离开终端，再按一次回来。',
   },
 
   devicePage: {

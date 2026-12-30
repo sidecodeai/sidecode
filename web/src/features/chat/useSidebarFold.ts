@@ -18,6 +18,7 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react';
+import { overlayOpen } from '../../lib/overlayOpen';
 import { useSettings } from '../../stores/settings';
 
 /** The width from which the sidebar is drawn (`sidebar.css`). */
@@ -48,14 +49,6 @@ const onWidthCrossed = (notify: () => void): (() => void) => {
 
 /** Whether the window is wide enough for the sidebar, kept current. */
 export const useSidebarDrawn = (): boolean => useSyncExternalStore(onWidthCrossed, sidebarDrawn);
-
-/**
- * A dialog or a menu over the page, whose keys are its own. The voice assistant's
- * panel is on the menus' sheet and is neither: the page goes on beside it for as
- * long as a call lasts.
- */
-const overlayOpen = (): boolean =>
-  document.querySelector('[aria-modal="true"], .popover-panel:not(.live-panel)') !== null;
 
 export function useSidebarFold(): {
   collapsed: boolean;

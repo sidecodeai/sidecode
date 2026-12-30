@@ -25,7 +25,7 @@
   /* A row is its line and the 7 px over and under it: 34 px at the app's own text size. */
   --row: calc(20em / 13 + 14px);
   /* Eight rows, then it scrolls — the list is read, not scrolled through. */
-  max-height: min(8 * var(--row), 45dvh);
+  max-height: min(8.5 * var(--row), 45dvh);
   margin: 0;
   padding: 0;
   overflow-y: auto;
