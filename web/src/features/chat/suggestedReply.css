@@ -1,0 +1,78 @@
+/*
+ * A suggested reply (`SuggestedReply.tsx`) lies where the field's placeholder would, in its size and
+ * colour (`composer.css`). The field is given the height of its words (`fieldFit.ts`), two lines at most.
+ */
+.composer > .composer-box-field {
+  position: relative;
+}
+
+.suggestion {
+  --line: calc(22em / 15);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto;
+  align-content: center;
+  align-items: end;
+  justify-content: start;
+  column-gap: 8px;
+  padding: inherit;
+  color: var(--text-placeholder);
+  font-size: 15px;
+  line-height: var(--line);
+  pointer-events: none;
+}
+
+.suggestion-words {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* A key as it looks on the keyboard, in the middle of the last line. */
+.suggestion-key {
+  margin-bottom: 2px;
+  padding: 0 5px;
+  border: 1px solid var(--hairline);
+  border-radius: 5px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: calc(16em / 11);
+}
+
+/* As tall as a line, and easier to press than it looks. */
+.suggestion-take {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--line);
+  height: var(--line);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--hover-selected);
+  color: var(--text-verb);
+  font-size: inherit;
+  pointer-events: auto;
+}
+
+.suggestion-take::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
+
+.suggestion-take > svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* The field's own size on a phone. */
+@media (max-width: 640px) {
+  .suggestion {
+    --line: calc(22em / 16);
+    font-size: 16px;
+  }
+}

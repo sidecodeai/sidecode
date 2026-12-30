@@ -27,7 +27,7 @@ export function BoardConsent({ open, onClose }: Props) {
       lead={c.lead}
       points={[c.sends(name), c.keeps, c.caution, c.account]}
       paragraphs={[]}
-      onAgree={() => usePreferences.getState().setTaskBoard(true)}
+      onAgree={() => usePreferences.getState().setPermission('task_board', true)}
       onClose={onClose}
     />
   );

@@ -1,9 +1,10 @@
 /**
  * The composer's field grows with what it shows (`docs/DESIGN.md` § "The
- * composer"): its words, or while it has none its placeholder, up to eight
- * lines, past which it scrolls inside. While they stand on one line the field
- * shares it with the controls; once they do not it takes a row of its own, so a
- * placeholder too long for the room between them is read whole and never cut.
+ * composer"): its words, or while it has none its placeholder or the reply
+ * suggested in its place, up to eight lines, past which it scrolls inside. While
+ * they stand on one line the field shares it with the controls; once they do not
+ * it takes a row of its own, so a placeholder too long for the room between them
+ * is read whole and never cut.
  */
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { useNarrow } from './useNarrow';
@@ -19,8 +20,21 @@ const FIELD_INSET_PX = 3;
 /** What `composerBox.css` leaves around the row of controls. */
 const BOX_PADDING_PX = 4;
 
-/** What the field shows: its words, or with none its placeholder. */
-const shownIn = (field: HTMLTextAreaElement): string => field.value || field.placeholder;
+/** A83: the reply that stands over the empty field, with what takes it (`SuggestedReply.tsx`). */
+const suggestionOver = (field: HTMLTextAreaElement): HTMLElement | null =>
+  field.closest('.composer-box-field')?.querySelector<HTMLElement>('.suggestion-words') ?? null;
+
+/** What the field shows: its words, or with none what stands in their place. */
+const shownIn = (field: HTMLTextAreaElement): string =>
+  field.value || (suggestionOver(field)?.textContent ?? field.placeholder);
+
+/** The room that what takes a suggestion has behind its words. */
+function roomBehind(field: HTMLTextAreaElement): number {
+  const words = suggestionOver(field);
+  const take = words?.nextElementSibling;
+  if (!words || !take) return 0;
+  return take.getBoundingClientRect().right - words.getBoundingClientRect().right;
+}
 
 /** One line of the field as it stands: larger text makes it taller. */
 const lineOf = (field: HTMLTextAreaElement): number =>
@@ -54,6 +68,9 @@ function heightAt(field: HTMLTextAreaElement, words: string, width: string): num
 
 /** How tall what the field shows stands across the whole of its width. */
 function heightOf(field: HTMLTextAreaElement): number {
+  const suggestion = suggestionOver(field);
+  // Cut at two lines and in a place of its own, so as it stands it is as tall as the field has to be.
+  if (suggestion) return Math.max(suggestion.offsetHeight, lineOf(field));
   // A scroll bar that takes room has narrowed the field's own words already.
   if (field.value === '' || field.offsetWidth > field.clientWidth) {
     return heightAt(field, shownIn(field), getComputedStyle(field).width);
@@ -98,7 +115,10 @@ function fitsBeside(box: HTMLElement, field: HTMLTextAreaElement): boolean {
   const next = box.querySelector('.composer-box-options, .composer-box-trail');
   if (!lead || !next) return true;
   const room =
-    next.getBoundingClientRect().left - lead.getBoundingClientRect().right - FIELD_INSET_PX;
+    next.getBoundingClientRect().left -
+    lead.getBoundingClientRect().right -
+    FIELD_INSET_PX -
+    roomBehind(field);
   const line = lineOf(field);
   // More characters than pixels cannot fit, so a long draft is not measured.
   if (room < (line / FIELD_LINE_PX) * LEAST_ROOM_PX || words.length > room) return false;

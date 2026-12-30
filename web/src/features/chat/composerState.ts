@@ -5,7 +5,8 @@
  * a render.
  */
 import { agentLabel, strings } from '../../strings';
-import type { AgentInfo, Session, SharedSettingKey } from '../../protocol/types';
+import type { AgentInfo, QuestionEvent, QueuedMessage, Session, SharedSettingKey } from '../../protocol/types';
+import type { Draft } from '../../stores/drafts';
 import { canAttachShared, canInterruptShared, canSetShared, canSteer } from './attach';
 
 /** The turn waits for the person, on a card in the transcript. */
@@ -90,6 +91,32 @@ export function composerPlaceholder({
   if (session.state === 'needs_approval') return s.afterApproval;
   return canSteer(agent, session) ? s.steer : s.queue;
 }
+
+interface WaitInput {
+  session: Session;
+  deviceOnline: boolean;
+  question: QuestionEvent | null;
+  queue: readonly QueuedMessage[];
+  draft: Pick<Draft, 'text' | 'attachments' | 'editing'>;
+  /** Words of a dictation are still to come. */
+  writing: boolean;
+}
+
+/**
+ * A83: the conversation waits for a message, which the person may write here, and the field holds
+ * nothing yet: no word, no file, no queued message and no dictation. Only then does it show a reply
+ * the gateway suggested.
+ */
+export const waitsForReply = ({ session, deviceOnline, question, queue, draft, writing }: WaitInput): boolean =>
+  deviceOnline &&
+  session.control !== 'terminal' &&
+  session.state === 'idle' &&
+  question === null &&
+  queue.length === 0 &&
+  draft.text === '' &&
+  draft.attachments.length === 0 &&
+  draft.editing === null &&
+  !writing;
 
 export interface RoundFace {
   /** `start` is the first message's of a session that does not exist yet. */

@@ -1,10 +1,10 @@
 import { useState, type RefObject } from 'react';
-import { flushSync } from 'react-dom';
 import { useMedia } from '../../lib/useMedia';
 import { useChat, type ChatSession } from '../../stores/chat';
 import { inputsOf } from '../../stores/inputHistory';
 import { AttachButton } from './AttachButton';
 import { EarlierMessages } from './EarlierMessages';
+import { fillField } from './fillField';
 import type { InputHistory } from './useInputHistory';
 
 interface Props {
@@ -35,18 +35,12 @@ export function ComposerPlus({ sessionKey, fieldRef, disabled, onFiles, history,
   const offered = useChat((s) => isTouched && hasInputs(s.sessions[sessionKey])) && !taken;
   const [listed, setListed] = useState(false);
 
-  /** A press on a row fills the field, and the person goes on in it. */
-  const fill = (write: () => void): void => {
-    // The list gives the focus back as it goes, and a phone brings up its keys only for one that is
-    // given within the press: so it is gone before the field has it.
-    flushSync(() => {
+  /** A press on a row fills the field. The list gives the focus back as it goes, so it goes with that. */
+  const fill = (write: () => void): void =>
+    fillField(fieldRef, () => {
       write();
       setListed(false);
     });
-    const field = fieldRef.current;
-    field?.focus();
-    field?.setSelectionRange(field.value.length, field.value.length);
-  };
 
   return (
     <>

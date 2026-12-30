@@ -631,6 +631,9 @@ export const en = {
     uploadWaiting: (percent: number) => `Waiting for the connection · ${percent}% uploaded`,
     uploadName: 'Upload',
     cancelUpload: 'Cancel upload',
+    /** A83: a reply suggested in the empty field, as a screen reader says it, and the button that puts it there. */
+    suggested: (text: string) => `Suggested reply: ${text}`,
+    useSuggestion: 'Use suggestion',
   },
 
   /** The approval card. */
@@ -987,6 +990,25 @@ export const en = {
       caution: 'Replies can include anything an agent printed, such as secrets. The list is made by AI and can be wrong.',
       account:
         "This permission is your account's, on every device, because the gateway makes the boards. Signing out does not withdraw it; turning the board off in Settings does, and deletes every board.",
+    },
+
+    /** A83: suggested replies, and the page that says what they send before they are turned on (8.1, the U lines). */
+    suggestions: 'Suggested replies',
+    suggestionsNote: (name: string | null) =>
+      name
+        ? `Suggests in the empty message field what you may want to answer when your agent waits for you. The last few messages of the conversation you have open go through this gateway to ${name}, a third-party AI model provider. Tool output is not sent. Nothing is sent while it is off.`
+        : 'Suggests in the empty message field what you may want to answer when your agent waits for you. The last few messages of the conversation you have open go through this gateway to a third-party AI model. Tool output is not sent. Nothing is sent while it is off.',
+    suggestionsUnsupported: 'This gateway has no model for suggested replies configured',
+    suggestionsConsent: {
+      title: 'Turn on suggested replies?',
+      lead: 'When your agent has finished and waits for you, a reply you may want to give appears in grey in the empty message field.',
+      sends: (name: string | null) =>
+        name
+          ? `When you have a conversation open and its agent has finished, its last few messages (yours, the agent's replies, the names of the tools it ran and its errors) go through this gateway to ${name}, a third-party AI model provider. Tool output is not sent.`
+          : "When you have a conversation open and its agent has finished, its last few messages (yours, the agent's replies, the names of the tools it ran and its errors) go through this gateway to a third-party AI model chosen by this gateway's operator. Tool output is not sent.",
+      yours: 'A suggestion is never sent by itself. You put it into the field, change it if you like, and send it.',
+      caution: 'Replies can include anything an agent printed, such as secrets. Suggestions are made by AI and can be wrong.',
+      account: "This permission is your account's, on every device. Signing out does not withdraw it; turning suggested replies off in Settings does.",
     },
 
     /** The footer caption: the versions, whose numbers come from the running code. */

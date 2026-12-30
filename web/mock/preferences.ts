@@ -39,6 +39,8 @@ const FIELDS: Record<string, Check> = {
   timeline_detail: isWord('simple', 'detailed'),
   // A62: the account's task board, off until the person turns it on.
   task_board: isBoolean,
+  // A83: suggested replies, off until the person turns them on.
+  suggestions: isBoolean,
 };
 
 /**

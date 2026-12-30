@@ -627,7 +627,8 @@ makes nothing itself.
   `PATCH /api/preferences` `{task_board: true}`; the account holds it once the gateway's reply says
   so, never ahead of it, so the `board.refresh` that follows finds the board on. A refusal stays in
   the dialog.
-- **Settings › General › Reading** ends with the **Task board** row (`settings/TaskBoardRow.tsx`): a
+- **Settings › General › Reading** ends with the **Suggested replies** row (`settings/SuggestionsRow.tsx`,
+  A83), and before it stands the **Task board** row (`settings/TaskBoardRow.tsx`): a
   switch that shows the account's stored value, with the note that says what turning it on sends,
   to the model provider the gateway names where it names one (A65), and that turning it off deletes
   every board. Turning it off is always possible while it is on,
@@ -2205,6 +2206,21 @@ input is shown neither the list of commands nor a command's hint opens over it. 
 coarse the plus is a menu (`PlusMenu.tsx`), and "Earlier messages" there opens the same inputs in a
 dialog (`EarlierMessages.tsx`). `tests/input-history.test.tsx`, `tests/earlier-messages.test.tsx`,
 `tests/caret-line.test.ts` and `tests/drafts.test.ts` hold it.
+
+## Suggested replies (A83)
+
+`useSuggestion.ts` asks `suggestion.get` for the conversation in front of the person once it has
+waited for a message for 600 ms, and `src/stores/suggestions.ts` keeps the answer, a null one
+included, under the transcript's last `seq`: each state of a transcript is asked for once, and a
+request that failed may be asked again. A reply that is held keeps the language it came in when the
+interface changes its own; the next one comes in the new language. The answers are kept in memory
+alone and go at sign-out. `SuggestedReply.tsx` draws the words over the empty field where the
+placeholder would be, two lines at most, with the key cap Tab behind them, or a button where the
+pointer is coarse; Tab, or the right arrow without another key, writes them into the field as typing
+does. The switch in Settings › General › Reading and the page before it (`SuggestionsRow.tsx`,
+`SuggestionsConsent.tsx`) go by the rules of the task board's; both rows are
+`AccountPermissionRow.tsx`. The mock (`mock/suggestions.ts`) has one reply, in either language: in
+"Fix flaky auth test", after a turn that was allowed its command and had its question answered.
 
 ## Slash commands (A27)
 

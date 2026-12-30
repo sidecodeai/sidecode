@@ -11,18 +11,22 @@
  * app keeps are read from the settings store, which the whole app reads
  * already, so every object that arrives here is handed to it as well.
  *
- * A62's `task_board` is the account's permission for the task board. It is
- * written only when the person turns the board on, after the disclosure, or
- * off, never from a value this app holds, and it is not taken for on until the
- * gateway's reply says so: a board request sent ahead of it would find the
- * board still off. Off, or absent, means the gateway keeps none of the
- * account's boards, which the board store is told every time.
+ * A62's `task_board` and A83's `suggestions` are the account's permissions for
+ * the task board and for suggested replies. Each is written only when the
+ * person turns it on, after the disclosure, or off, never from a value this app
+ * holds, and it is not taken for on until the gateway's reply says so: a
+ * request sent ahead of it would find it still off. The board off, or absent,
+ * means the gateway keeps none of the account's boards, which the board store is
+ * told every time.
  */
 import { create } from 'zustand';
 import { api } from '../lib/api';
 import type { Preferences } from '../protocol/types';
 import { useBoards } from './board';
 import { useSettings } from './settings';
+
+/** The permissions among them, which only the person gives and withdraws. */
+export type AccountPermission = 'task_board' | 'suggestions';
 
 interface PreferencesState {
   preferences: Preferences | undefined;
@@ -32,8 +36,8 @@ interface PreferencesState {
   apply: (preferences: Preferences) => void;
   /** Written at once and put back when the gateway refuses. */
   setResumeAfterLimit: (value: boolean) => Promise<void>;
-  /** A62: written, and held once the gateway answers; rejects when it refuses. */
-  setTaskBoard: (value: boolean) => Promise<void>;
+  /** Written, and held once the gateway answers; rejects when it refuses. */
+  setPermission: (permission: AccountPermission, value: boolean) => Promise<void>;
   reset: () => void;
 }
 
@@ -71,9 +75,9 @@ export const usePreferences = create<PreferencesState>((set, get) => ({
     }
   },
 
-  setTaskBoard: async (value) => {
+  setPermission: async (permission, value) => {
     if (get().preferences === undefined) return;
-    const result = await api.setPreferences({ task_board: value });
+    const result = await api.setPreferences({ [permission]: value });
     get().apply(result.preferences);
   },
 

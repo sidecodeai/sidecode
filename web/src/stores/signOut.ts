@@ -27,6 +27,7 @@ import { usePreferences } from './preferences';
 import { useQuota } from './quota';
 import { useSessions } from './sessions';
 import { useStart } from './start';
+import { useSuggestions } from './suggestions';
 import { resetTerminals } from './terminal';
 import { useUploads } from './uploads';
 import { useUsers } from './users';
@@ -53,6 +54,8 @@ export function signOut(): void {
   usePreferences.getState().reset();
   // A62: the task boards this tab heard of, which are the account's conversations in brief.
   useBoards.getState().reset();
+  // A83: and the replies suggested in those conversations.
+  useSuggestions.getState().reset();
   // A71: the apps connected to this account.
   useConnectedApps.getState().reset();
   // A38: the ids of this account's detached shells, so the next person in the

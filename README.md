@@ -230,6 +230,10 @@ The checks every change has to pass, and a smoke flow for a release, are in
   message is sent only after the assistant has read it back and you have said yes, or pressed
   Send. It is off until you switch it on in `.env` with an OpenAI key of your own, and only the
   usernames you list may use it; see [docs/LIVE_ASSISTANT.md](docs/LIVE_ASSISTANT.md).
+- **Suggested replies** — when an agent has finished and waits for you, the empty message field can
+  show in grey what you may want to answer; you take it over with Tab, and only you send it. It
+  needs `SUGGEST_MODEL` on the gateway and is off for each account until turned on in Settings; see
+  [docs/DEPLOY.md](docs/DEPLOY.md#suggested-replies).
 - **Accounts** — an operator account, member accounts with their own devices and sessions, optional
   self-registration, and account deletion by the operator or, through `DELETE /api/account`, by
   the account itself.

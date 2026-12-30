@@ -526,6 +526,8 @@ export const zhHans: StringTable = {
     uploadWaiting: (percent: number) => `正在等待连接 · 已上传 ${percent}%`,
     uploadName: '上传',
     cancelUpload: '取消上传',
+    suggested: (text: string) => `智能提示：${text}`,
+    useSuggestion: '填入提示',
   },
 
   approvals: {
@@ -799,6 +801,24 @@ export const zhHans: StringTable = {
         '网关只保存任务列表，不保存消息。对话、设备或账户被删除、你关闭看板，或对话 30 天未被打开时，网关会删除任务列表。',
       caution: '回复可能包含 Agent 打印的任何内容，例如密钥。任务列表由 AI 生成，可能有误。',
       account: '此许可属于你的账户、对所有设备生效，因为看板由网关生成。退出登录不会撤回它；在“设置”中关闭看板会撤回它，并删除所有看板。',
+    },
+
+    suggestions: '智能提示',
+    suggestionsNote: (name: string | null) =>
+      name
+        ? `当 Agent 等你回复时，在空输入框里提示你可能想说的话。你打开着的对话的最近几条消息会经由此网关发送给第三方 AI 模型服务商 ${name}。工具输出不会发送。关闭时不会发送任何内容。`
+        : '当 Agent 等你回复时，在空输入框里提示你可能想说的话。你打开着的对话的最近几条消息会经由此网关发送给第三方 AI 模型。工具输出不会发送。关闭时不会发送任何内容。',
+    suggestionsUnsupported: '此网关没有配置智能提示所用的模型',
+    suggestionsConsent: {
+      title: '开启智能提示？',
+      lead: '当 Agent 完成一轮、等你回复时，空输入框里会用灰字提示你可能想说的话。',
+      sends: (name: string | null) =>
+        name
+          ? `当你打开着一个对话、并且 Agent 已完成一轮时，该对话的最近几条消息（你的消息、Agent 的回复、它运行的工具名称和报错）会经由此网关发送给第三方 AI 模型服务商 ${name}。工具输出不会发送。`
+          : '当你打开着一个对话、并且 Agent 已完成一轮时，该对话的最近几条消息（你的消息、Agent 的回复、它运行的工具名称和报错）会经由此网关发送给该网关运营者选用的第三方 AI 模型。工具输出不会发送。',
+      yours: '提示不会自动发送。由你把它填入输入框，可以修改，再由你发送。',
+      caution: '回复可能包含 Agent 打印的任何内容，例如密钥。提示由 AI 生成，可能有误。',
+      account: '此许可属于你的账户、对所有设备生效。退出登录不会撤回它；在“设置”中关闭智能提示即可撤回。',
     },
 
     versions: (gateway: string, protocol: string) => `网关 ${gateway} · 协议 ${protocol}`,

@@ -13,13 +13,20 @@ import { claudeAgent } from '../mock/fixtures';
 import { Composer } from '../src/features/chat/Composer';
 import { FIELD_LINE_PX, FIELD_MAX_LINES } from '../src/features/chat/fieldFit';
 import type { Session, SessionState } from '../src/protocol/types';
+import { useChat } from '../src/stores/chat';
+import { useConnection } from '../src/stores/connection';
+import { usePreferences } from '../src/stores/preferences';
+import { useSuggestions } from '../src/stores/suggestions';
 import { strings } from '../src/strings';
 import { composerField as field } from './composerField';
+import { hold, KEY, replied } from './inputHistoryChat';
 
 const CHAR_PX = 7.5;
 /** Where the first button ends, and what the box leaves before the field. */
 const LEAD_END_PX = 44;
 const INSET_PX = 3;
+/** What the key takes behind a suggested reply, and the space before it. */
+const KEY_PX = 40;
 /** What a scroll bar on Windows, on Linux or beside a mouse takes of what it scrolls. */
 const BAR_PX = 15;
 
@@ -69,6 +76,10 @@ beforeEach(() => {
     return this.classList.contains('composer-box') ? boxHeight : 0;
   });
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    // The stylesheet cuts a suggested reply at two lines.
+    if (this.classList.contains('suggestion-words')) {
+      return Math.min(standing(this.textContent ?? '', room - KEY_PX), 2 * larger * FIELD_LINE_PX);
+    }
     return this.classList.contains('composer-box-trail') ? rowHeight : 0;
   });
   vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) {
@@ -80,7 +91,7 @@ beforeEach(() => {
     if (this.classList.contains('composer-box-options')) {
       return rect(LEAD_END_PX + INSET_PX + room, 700);
     }
-    return rect(0, 0);
+    return this.classList.contains('suggestion-key') ? rect(0, KEY_PX) : rect(0, 0);
   });
   vi.stubGlobal(
     'ResizeObserver',
@@ -257,6 +268,49 @@ describe('a field that shares the line with the controls', () => {
     expect(hasOwnRow()).toBe(true);
     resize(300);
     expect(hasOwnRow()).toBe(false);
+  });
+});
+
+describe('a suggested reply (A83)', () => {
+  /** The gateway suggested this for the conversation as it stands. */
+  const suggest = (text: string) =>
+    act(() => useSuggestions.setState({ suggestions: { [KEY]: { seq: 1, text } } }));
+
+  beforeEach(() => {
+    hold([replied(1)]);
+    useConnection.setState({ suggestions: { enabled: true } });
+    usePreferences.setState({ preferences: { resume_after_limit: false, suggestions: true } });
+  });
+
+  afterEach(() => {
+    useChat.setState({ sessions: {} });
+    useSuggestions.getState().reset();
+    useConnection.setState({ suggestions: null });
+    usePreferences.setState({ preferences: undefined });
+  });
+
+  it('shares the line while it and its key fit there, and takes a row of its own once they do not', () => {
+    setup();
+    suggest(fits(300 - KEY_PX));
+    expect(hasOwnRow()).toBe(false);
+    suggest(`${fits(300 - KEY_PX)}x`);
+    expect(hasOwnRow()).toBe(true);
+    suggest('Yes, commit it');
+    expect(hasOwnRow()).toBe(false);
+  });
+
+  it('makes the field as tall as its words, two lines at most, and leaves it one line when it goes', async () => {
+    const { user } = setup();
+    const height = () => field().style.height;
+    suggest(fits(300).repeat(2));
+    expect(height()).toBe(`${2 * FIELD_LINE_PX}px`);
+    suggest(fits(300).repeat(4));
+    expect(height()).toBe(`${2 * FIELD_LINE_PX}px`);
+
+    await user.click(field());
+    await user.keyboard('n');
+    expect(hasOwnRow()).toBe(false);
+    expect(height()).toBe(`${FIELD_LINE_PX}px`);
   });
 });
 

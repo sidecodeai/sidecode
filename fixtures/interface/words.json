@@ -242,6 +242,8 @@
     { "name": "compose.uploadWaiting", "args": [37], "words": { "en": "Waiting for the connection · 37% uploaded", "zh-Hans": "正在等待连接 · 已上传 37%" } },
     { "name": "compose.uploadName", "words": { "en": "Upload", "zh-Hans": "上传" } },
     { "name": "compose.cancelUpload", "words": { "en": "Cancel upload", "zh-Hans": "取消上传" } },
+    { "name": "compose.suggested", "args": ["Yes, commit it"], "words": { "en": "Suggested reply: Yes, commit it", "zh-Hans": "智能提示：Yes, commit it" } },
+    { "name": "compose.useSuggestion", "words": { "en": "Use suggestion", "zh-Hans": "填入提示" } },
     { "name": "approvals.wants.shell", "args": ["Claude Code"], "words": { "en": "Claude Code wants to run", "zh-Hans": "Claude Code 想运行" } },
     { "name": "approvals.wants.edit", "args": ["Claude Code"], "words": { "en": "Claude Code wants to edit", "zh-Hans": "Claude Code 想改" } },
     { "name": "approvals.wants.write", "args": ["Claude Code"], "words": { "en": "Claude Code wants to create", "zh-Hans": "Claude Code 想新建" } },

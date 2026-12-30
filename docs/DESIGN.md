@@ -525,7 +525,7 @@ carry no caption:
 | **Account** (its section's rows) | **Users** (admin role) — "Accounts on this gateway, and whether anyone can create one." · **Change password** (every account but the built-in `admin`) — "The current password and the new one." · **Sign out** — "Cached sessions and drafts leave this device. Nothing changes on your machines." |
 | **While you're away** | **Notify me** — "Which device and session needs you, and nothing else." · **Resume after the limit resets** (A35) — "When Claude Code, Codex or Antigravity stops at a usage limit, the device continues the session a minute after the limit resets." |
 | **Voice** | Every sentence below that names a recipient has the named form of PROTOCOL.md 8.1, with the gateway's `provider_name`, and the unnamed form, quoted here, where the gateway names none (A65). **Transcribe** (the phones) — a menu, On this device or Gateway, with the chosen backend's own sentence ("Audio is streamed to the gateway you connect to and passed to a third-party speech recognition service, which recognises the language itself." for Gateway, D12/D13); choosing Gateway shows the dictation permission first, and choosing the device withdraws it · **Dictation** (the web, which only transcribes on the gateway, in place of a Transcribe row that offers no choice there) — a switch that reads the dictation permission, under "Sends the audio of each dictation through this gateway to a third-party speech recognition service. Nothing is sent while it is off." (D15/D16); turning it on shows the permission first, off withdraws it; where the gateway does not transcribe and no permission is held it is drawn disabled with "This gateway has no transcription service configured." · **Dictation language** (the phone, only while it recognises speech itself, A44) — "The language you speak. The recogniser on this device listens for one at a time." · **Polish dictation with AI** — "Sends what you dictated and the last few messages through this gateway to a third-party AI model. Nothing is sent while it is off." (P9/P10); the switch reads on only while this device holds the polish permission, and turning it on shows the permission first · **Voice assistant** (drawn while the gateway offers the assistant to the account and while the permission is held, so it can always be withdrawn) — a switch under "Talk to an assistant about your sessions. Sends your voice and what the assistant reads from your sessions through this gateway to a third-party AI speech service during a call. Nothing is sent while it is off." (A10/A11) · while polish is on, **Model** — "From the list this gateway serves." and **Strength** — "Moderate cleans up. Strong also restructures and resolves references." |
-| **Reading** | **Language** — "The app's own words only; what the agent wrote stays as written." · **Detail** — "Simple merges steps into short lines. Detailed gives each step its own line and adds messages from other agents." · **Task board** (where the gateway reports `board`, A62) — a switch under "Lists what you asked for in each conversation, what is being done and what is left. For conversations you opened in the last 7 days, recent messages go through this gateway to a third-party AI model after each round and when you open them. Tool output is not sent. Nothing is sent while it is off, and turning it off deletes every board." (B8/B9: named with the gateway's `provider_name`, A65) It shows the account's stored `task_board`; turning it off is always possible while it is on, whatever `board.enabled` says, and asks nothing; turning it on shows the disclosure first and happens only when the account can use the board (§ "The task board") |
+| **Reading** | **Language** — "The app's own words only; what the agent wrote stays as written." · **Detail** — "Simple merges steps into short lines. Detailed gives each step its own line and adds messages from other agents." · **Task board** (where the gateway reports `board`, A62) — a switch under "Lists what you asked for in each conversation, what is being done and what is left. For conversations you opened in the last 7 days, recent messages go through this gateway to a third-party AI model after each round and when you open them. Tool output is not sent. Nothing is sent while it is off, and turning it off deletes every board." (B8/B9: named with the gateway's `provider_name`, A65) It shows the account's stored `task_board`; turning it off is always possible while it is on, whatever `board.enabled` says, and asks nothing; turning it on shows the disclosure first and happens only when the account can use the board (§ "The task board") · **Suggested replies** (where the gateway reports `suggestions`, A83) — a switch under the sentence U10 or U11 of PROTOCOL.md 8.1, with the account's stored `suggestions` and every rule of the task board's switch: off asks nothing and is always possible, on shows the page first, and it is disabled with "This gateway has no model for suggested replies configured" (此网关没有配置智能提示所用的模型) where `suggestions.enabled` is false |
 
 The versions close the caption that closes Settings (below), in the tertiary ink, and are not a
 group: `SideCode 1.5.1 · Gateway 1.5.0 · Protocol v1` on the phone, which is installed apart from
@@ -1905,25 +1905,42 @@ leaves the conversation, sets the draft aside for a queued message, or sends wha
 goes without it. While a queued message is being edited, the draft that waits aside takes what comes
 back, by the same rule.
 
-**Up and Down walk through what was sent.** The inputs of the conversation, a terminal's as well, are
-one key away: Up shows the one before, pressed again the one before that, and Down comes forward to what
-the person was writing. It is the terminals' habit and goes by their rules. The caret comes first: in words of
-several lines Up moves it up and is the history's only on the first of them, Down only on the last. An input
-that was just shown stands with the caret behind it, and the next Up goes on from there however many lines
-it has. Nothing is lost on the way: words that were changed stay at their place in the walk, and the draft
-at its end, until something is sent. Then the walk is over, and a draft that was being written is back in the field,
-as after a queued message was edited; the press that sent does not send it too. Leaving the conversation ends it as
-well and keeps the draft, with a changed input behind it. The keys are the list of commands' while that is
-open, an input method's while it composes, and the caret's with another key held, with words selected, during a
-dictation and while a queued message is edited. A shown input that begins with a slash opens no list of commands until
-it is changed. What an agent or the device wrote is no input, nor is a message of files alone; words come back
-without their files; the same words twice in a row are one step. Where the oldest input at hand is not the oldest
-there is, the conversation's older pages are read and the walk goes on by itself.
+**Up and Down walk through what was sent.** The inputs of the conversation, a terminal's as well,
+are one key away: Up shows the one before, pressed again the one before that, and Down comes forward
+to what the person was writing. It is the terminals' habit and goes by their rules. The caret comes
+first: in words of several lines Up moves it up and is the history's only on the first of them, Down
+only on the last. An input that was just shown stands with the caret behind it, and the next Up goes
+on from there however many lines it has. Nothing is lost on the way: words that were changed stay at
+their place in the walk, and the draft at its end, until something is sent. Then the walk is over,
+and a draft that was being written is back in the field, as after a queued message was edited; the
+press that sent does not send it too. Leaving the conversation ends it as well and keeps the draft,
+with a changed input behind it. The keys are the list of commands' while that is open, an input
+method's while it composes, and the caret's with another key held, with words selected, during a
+dictation and while a queued message is edited. A shown input that begins with a slash opens no list
+of commands until it is changed. What an agent or the device wrote is no input, nor is a message of
+files alone; words come back without their files; the same words twice in a row are one step. Where
+the oldest input at hand is not the oldest there is, the conversation's older pages are read and the
+walk goes on by itself.
 
 A phone has no such keys. There the plus opens "Earlier messages" (历史输入), the same inputs in a list
-with the newest first, and under a draft that waits a row to go back to it, "Your draft" (未发送的草稿). A press
-writes the input into the field and sends nothing. An input that comes into the field by itself, once an older page
-was read for the key that asked, holds Send for a moment, as nobody has read it yet. The cases are in `fixtures/interface/input-history.json`.
+with the newest first, and under a draft that waits a row to go back to it, "Your draft" (未发送的草稿). A
+press writes the input into the field and sends nothing. An input that comes into the field by
+itself, once an older page was read for the key that asked, holds Send for a moment, as nobody has
+read it yet. The cases are in `fixtures/interface/input-history.json`.
+
+**A reply is suggested where the agent waits for one (A83).** An agent ends with "Shall I commit
+this?" and the answer is plain; the empty field then shows it, in the placeholder's place and grey,
+in at most two lines: "Yes, commit it". On a computer a small key cap, **Tab**, stands behind the
+words, and Tab or the right arrow puts them into the field as if they had been typed, the caret
+behind them. A phone has a small round button in the field, at the end of the words and as tall as a
+line, with an arrow that points into the field; a press anywhere else in the field opens the
+keyboard as ever and leaves the suggestion where it is. Nothing is sent by it: Send stays off until
+the words were taken, and they can be changed first. The first letter typed hides it, and it is back
+when the field is empty again. It never takes the place of a card that waits for a decision, stands
+beside a file, over a dictation or under an edit, and never appears while the agent works. It comes
+without a movement or a sound, and where there is nothing plain to say there is nothing to see: no
+spinner, no "no suggestion", no error. It is off until it is turned on in Settings › General ›
+Reading, on a page that says what is sent. When it is asked for is PROTOCOL.md rule 29's.
 
 **A message may be files alone.** Send takes a draft that has files and no words, and the message then
 shows its files and nothing else. An answer to a question takes no files and a command carries none,
@@ -2615,18 +2632,19 @@ what the app already shows — the last few user and assistant messages, trimmed
 operator's provider only when the switch is on, which the row's own sentence says in plain words.
 
 **Asking before anything leaves for an AI service (A65).** Gateway transcription, polish, the voice
-assistant and the task board each ask once per gateway and account, on a screen of their own, before
-they first send anything, and the screen names the recipient the gateway reports. The words are
-frozen in PROTOCOL.md 8.1 (D, P, A and B lines) and every client draws them as they are: a title, a
-one-sentence lead, three bullets — what is sent and when, who receives it, what comes back — how to
-stop, and **Agree and continue** with **Not now**. The web draws the screen as a dialog, as it draws
-the voice assistant's. The screen appears where the person asks for the feature — choosing Gateway
-under Transcribe on a phone, turning polish on, the first press of the microphone on the web, the
-first call, enabling the board — and, for a phone upgraded with Gateway already chosen or a device
-that meets polish turned on elsewhere, at the next dictation, before anything is recorded or
-polished; Not now there switches Transcribe back to the device, or keeps the words as dictated.
-Withdrawing is the same control turned back: Transcribe to the device, a switch off. Signing out
-clears what the device agreed; the board's permission is the account's and stays.
+assistant, the task board and suggested replies (A83) each ask once per gateway and account, on a
+screen of their own, before they first send anything, and the screen names the recipient the gateway
+reports. The words are frozen in PROTOCOL.md 8.1 (D, P, A, B and U lines) and every client draws
+them as they are: a title, a one-sentence lead, three bullets — what is sent and when, who receives
+it, what comes back — how to stop, and **Agree and continue** with **Not now**. The web draws the
+screen as a dialog, as it draws the voice assistant's. The screen appears where the person asks for
+the feature — choosing Gateway under Transcribe on a phone, turning polish on, the first press of
+the microphone on the web, the first call, enabling the board — and, for a phone upgraded with
+Gateway already chosen or a device that meets polish turned on elsewhere, at the next dictation,
+before anything is recorded or polished; Not now there switches Transcribe back to the device, or
+keeps the words as dictated. Withdrawing is the same control turned back: Transcribe to the device,
+a switch off. Signing out clears what the device agreed; the board's permission and the suggested
+replies' are the account's and stay.
 
 **A dictation that cannot start says why, and stays (A66).** On a phone a press of the microphone
 always answers: it records, asks for a permission, or shows a notice over the

@@ -346,6 +346,11 @@ export interface Preferences {
    * value: only the person turning the board on, after the disclosure, or off.
    */
   task_board?: boolean;
+  /**
+   * A83: whether the gateway may suggest replies to this account. Absent is off,
+   * and it is written the way `task_board` is: by the person alone, after the page.
+   */
+  suggestions?: boolean;
 }
 
 /**
@@ -759,6 +764,15 @@ export interface PolishRequest {
 
 export interface PolishResponse {
   text: string;
+}
+
+/* -------------------------------------------------- suggested replies (A83) */
+
+/** Whether the gateway suggests replies. Absent from a gateway older than A83. */
+export interface SuggestionsInfo {
+  enabled: boolean;
+  /** The provider whose model makes them, as `GET /api/config` names it; absent when none is named. */
+  provider_name?: string;
 }
 
 /* --------------------------------------------------------- task board (A62) */

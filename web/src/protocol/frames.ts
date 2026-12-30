@@ -15,6 +15,7 @@ import type {
   Session,
   SessionActivity,
   SessionEvent,
+  SuggestionsInfo,
   User,
   WireError,
 } from './types';
@@ -52,6 +53,8 @@ export interface HelloFrame {
   preferences?: Preferences;
   /** A62: absent from a gateway too old to keep task boards, which offers none. */
   board?: BoardInfo;
+  /** A83: absent from a gateway too old to suggest replies, which offers none. */
+  suggestions?: SuggestionsInfo;
   server_time: number;
 }
 
@@ -240,6 +243,15 @@ export interface BoardRefreshResult {
   status: BoardStatus;
 }
 
+/**
+ * A83: what the person may want to answer, in one line, or null and why. Every
+ * reason, one this build does not know included, reads as no suggestion.
+ */
+export interface SuggestionResult {
+  text: string | null;
+  reason: string | null;
+}
+
 /** Request type -> (params, result) mapping used by the typed socket client. */
 export interface RequestMap {
   'session.subscribe': [{ session_id: string; since_seq?: number }, SubscribeResult];
@@ -367,6 +379,11 @@ export interface RequestMap {
   'board.get': [{ session_id: string }, BoardGetResult];
   /** A62: update the board now; `rebuild: true` starts it over from the latest rounds. */
   'board.refresh': [{ session_id: string; rebuild?: boolean }, BoardRefreshResult];
+  /**
+   * A83: the reply the person may want to give to an agent that has finished.
+   * Handled by the gateway, never by a device; asked for as rule 29 says.
+   */
+  'suggestion.get': [{ session_id: string }, SuggestionResult];
 }
 
 export type RequestType = keyof RequestMap;

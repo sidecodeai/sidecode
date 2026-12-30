@@ -8,6 +8,7 @@ import type {
   PolishResponse,
   Preferences,
   Session,
+  SuggestionsInfo,
   User,
   UserRecord,
   UserRole,
@@ -97,6 +98,8 @@ export interface ConfigResponse {
   polish?: PolishInfo;
   /** A62: absent from a gateway too old to keep task boards, which offers none. */
   board?: BoardInfo;
+  /** A83: absent from a gateway too old to suggest replies, which offers none. */
+  suggestions?: SuggestionsInfo;
   push: { web_enabled: boolean; apns_enabled: boolean };
   version: string;
   client?: ClientBuildInfo;

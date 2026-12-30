@@ -43,9 +43,11 @@ import {
   inTurn,
   roundFace,
   takesFiles,
+  waitsForReply,
 } from './composerState';
 import { DictationDialogs } from './DictationDialogs';
 import { useFieldFit } from './fieldFit';
+import { fillField } from './fillField';
 import type { SessionOptions } from './sessionOptions';
 import { SessionWords } from './SessionWords';
 import { EditingStrip } from './UpNext';
@@ -59,6 +61,7 @@ import { useInputHistory } from './useInputHistory';
 import { useSendGuard } from './usePressGuard';
 import { useQueuedEdit, type Send } from './useQueuedEdit';
 import { useReturns } from './useReturns';
+import { useSuggestion } from './useSuggestion';
 import './composer.css';
 
 interface Props {
@@ -301,6 +304,10 @@ export function Composer({
     useDrafts.getState().setText(key, next);
   };
 
+  const suggestion = useSuggestion(
+    session,
+    waitsForReply({ session, deviceOnline, question, queue, draft, writing: voice.writing }),
+  );
   const placeholder = soundAlone
     ? ''
     : composerPlaceholder({ session, agent, deviceOnline, answering, editing: editing !== null });
@@ -308,7 +315,7 @@ export function Composer({
     boxRef: box,
     fieldRef: field,
     text,
-    placeholder,
+    placeholder: suggestion ?? placeholder,
     followTailRef: followTail,
   });
   const history = useInputHistory({
@@ -388,6 +395,11 @@ export function Composer({
               ime={ime}
               panel={panel}
               onHistoryKey={history.onKeyDown}
+              suggestion={
+                suggestion === null
+                  ? null
+                  : { text: suggestion, onTake: () => fillField(field, () => onEdit(suggestion)) }
+              }
               onReach={voice.reachForField}
               onEdit={onEdit}
               onFiles={files && !returning ? attach : null}

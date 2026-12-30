@@ -57,6 +57,7 @@ src/
   stores/         zustand stores: auth, connection, devices, sessions, chat, outbox, settings, board
                   timeline.ts is the pure event -> renderable-items reducer
                   board.ts holds each conversation's task board and its status (A62)
+                  suggestions.ts holds the reply suggested in each conversation (A83)
   components/     Glass and corners, buttons, a form's fields, dialogs, menus, tooltips, switches, the agents' marks and their rings
   layout/         Top bar shell, the product mark, and the head of a page that is one card
   features/
@@ -124,6 +125,12 @@ table beside it is `src/strings.zh-Hans.ts`.
   was, with why it came back if it had. Older pages are read as the walk needs them, ten at the most
   for one press, and what they bring into the field holds Send for a moment. A touch screen has the
   same as a list behind the plus.
+- **Suggested replies** — with `suggestions` on, a conversation that has waited for a message for
+  600 ms in a page in front is asked for with `suggestion.get` (`src/features/chat/useSuggestion.ts`),
+  once for each `lastSeq` that was answered. The reply stands in the empty field in the
+  placeholder's place; only Tab, the right arrow or, on a touch screen, its button writes it
+  there, and nothing sends it (rule 29). `mock/suggestions.ts` has one for "Fix flaky auth test"
+  once its turn is done.
 - **Uncertain delivery** — a `session.send` whose outcome is unknown is never resent
   automatically. The composer shows "Delivery unconfirmed" with a Retry that reuses the same
   request id.

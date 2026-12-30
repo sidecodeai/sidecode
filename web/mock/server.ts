@@ -89,6 +89,7 @@ import { emptyPreferences, patchPreferences } from './preferences';
 import { FakeShell } from './shell';
 import { clearMark, moveState } from './unseen';
 import { CURRENT, OFF, RUN_MS, UPDATING, answerGet, forgetBoard, refusal, run } from './board';
+import { suggestionFor } from './suggestions';
 import {
   CALLBACK_PATH,
   appsOf,
@@ -139,6 +140,9 @@ const isConnectorPath = (path: string): boolean =>
 
 /** A62: this mock keeps task boards (`mock/board.ts`), for every account. */
 const BOARD = { enabled: true, provider_name: PROVIDER };
+
+/** A83: and suggests replies (`mock/suggestions.ts`). */
+const SUGGESTIONS = { enabled: true, provider_name: PROVIDER };
 
 /** A29, A65: this mock polishes dictation, naming the same provider. */
 const POLISH = { enabled: true, provider_name: PROVIDER };
@@ -823,6 +827,7 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
       stt: STT,
       polish: POLISH,
       board: BOARD,
+      suggestions: SUGGESTIONS,
       push: { web_enabled: true, apns_enabled: false },
       version: GATEWAY_VERSION,
       client: { version: CLIENT_VERSION, build: CLIENT_BUILD, url: '/dist/rc_client-latest.whl' },
@@ -1183,6 +1188,7 @@ function onAppSocket(socket: WebSocket, account: Account): void {
     stt: STT,
     polish: POLISH,
     board: BOARD,
+    suggestions: SUGGESTIONS,
     // A35: absent here would be a gateway too old for the switch, which is what
     // the app draws disabled; this one holds them.
     preferences: preferencesOf(account.username),
@@ -1346,6 +1352,25 @@ function handleBoardFrame(conn: AppConn, type: string, frame: Record<string, unk
   runBoardSoon(session, frame.rebuild === true);
 }
 
+/* ------------------------------------------------------- A83 suggested replies */
+
+/** `suggestion.get`, answered from the conversation as it stands. */
+function handleSuggestion(conn: AppConn, frame: Record<string, unknown>): void {
+  const id = frame.id;
+  if (typeof frame.session_id !== 'string' || frame.session_id === '') {
+    return replyError(conn, id, 'bad_request', 'session_id is required');
+  }
+  const session = findSession(frame.session_id);
+  if (!session) return replyError(conn, id, 'not_found', 'no such session');
+  const preferences = preferencesOf(conn.username);
+  reply(conn, id, suggestionFor({
+    on: preferences.suggestions === true,
+    session,
+    events: state.events.get(session.session_id) ?? [],
+    language: preferences.language ?? 'en',
+  }));
+}
+
 /** What the gateway answers itself. Every other request is the device's, which has to be there. */
 const ANSWERED_HERE: ReadonlySet<string> = new Set([
   'pong',
@@ -1354,6 +1379,7 @@ const ANSWERED_HERE: ReadonlySet<string> = new Set([
   'session.seen',
   'board.get',
   'board.refresh',
+  'suggestion.get',
 ]);
 
 /** Whether a request is for a device that is offline: the one it names, or its session's. */
@@ -1420,6 +1446,10 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
     case 'board.get':
     case 'board.refresh':
       return handleBoardFrame(conn, type, frame);
+
+    // A83: the gateway's own as well, and every way of having nothing is a reply.
+    case 'suggestion.get':
+      return handleSuggestion(conn, frame);
 
     // A47 §6.2: the person has the conversation in front of them. Handled
     // here, never by a device; idempotent, and every socket of the account

@@ -8,7 +8,7 @@ import { getSocket, setSocket } from '../lib/gateway';
 import { watchAway } from '../lib/watchAway';
 import { AppSocket, socketUrl, type SocketStatus } from '../lib/ws';
 import type { PairingStep, PushFrame } from '../protocol/frames';
-import type { BoardInfo, Device, PolishInfo } from '../protocol/types';
+import type { BoardInfo, Device, PolishInfo, SuggestionsInfo } from '../protocol/types';
 import { useAuth } from './auth';
 import { useBoards } from './board';
 import { useChat } from './chat';
@@ -42,7 +42,8 @@ interface ConnectionState {
    * the audio does — absent from a gateway too old to say. Its language list is
    * nothing to choose from since A44 — the provider detects the language — so
    * it is not kept. A65: the provider the audio goes to, for the permission,
-   * like `polish` and `board`, which keep theirs in the objects themselves.
+   * like `polish`, `board` and `suggestions`, which keep theirs in the objects
+   * themselves.
    */
   stt: { enabled: boolean; streaming?: boolean; provider_name?: string };
   /** A29: whether this gateway can polish a dictation. Off until `hello` says so. */
@@ -52,6 +53,8 @@ interface ConnectionState {
    * and on a gateway too old to say, where no board is offered anywhere.
    */
   board: BoardInfo | null;
+  /** A83: whether this gateway suggests replies, or null as for `board`. */
+  suggestions: SuggestionsInfo | null;
   /** server_time minus the local clock at the last hello, in milliseconds. */
   clockSkewMs: number;
   pairing: PairingProgress | null;
@@ -82,6 +85,7 @@ function disconnected(): Disconnected {
     stt: { enabled: false },
     polish: { enabled: false },
     board: null,
+    suggestions: null,
     clockSkewMs: 0,
     pairing: null,
   };
@@ -181,6 +185,7 @@ function handleFrame(frame: PushFrame, set: Setter): void {
         },
         polish: frame.polish ?? { enabled: false },
         board: frame.board ?? null,
+        suggestions: frame.suggestions ?? null,
         clockSkewMs:
           typeof frame.server_time === 'number' ? frame.server_time - Date.now() : 0,
       });

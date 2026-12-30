@@ -134,20 +134,21 @@ describe('who receives what', () => {
     ...over,
   });
 
-  it('reads the speech, polish and board providers the configuration names', () => {
+  it('reads the providers of speech, polish, the board and suggested replies the configuration names', () => {
     expect(
       providerNamesOf(
         config({
           stt: { enabled: true, languages: ['auto'], provider_name: 'OpenAI' },
           polish: { enabled: true, provider_name: 'OpenAI' },
           board: { enabled: true, provider_name: 'OpenAI' },
+          suggestions: { enabled: true, provider_name: 'OpenAI' },
         }),
       ),
-    ).toEqual({ dictation: 'OpenAI', polish: 'OpenAI', board: 'OpenAI' });
+    ).toEqual({ dictation: 'OpenAI', polish: 'OpenAI', board: 'OpenAI', suggestions: 'OpenAI' });
   });
 
   it('names nobody for a configuration that names none, or that the app has not read', () => {
-    const none = { dictation: null, polish: null, board: null };
+    const none = { dictation: null, polish: null, board: null, suggestions: null };
     expect(providerNamesOf(config({ polish: { enabled: true }, board: { enabled: false } }))).toEqual(none);
     expect(providerNamesOf(null)).toEqual(none);
   });

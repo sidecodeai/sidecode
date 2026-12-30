@@ -8,6 +8,7 @@ import {
   inTurn,
   roundFace,
   takesFiles,
+  waitsForReply,
 } from '../src/features/chat/composerState';
 import { strings } from '../src/strings';
 import { claudeAgent, claudeNoShim, codexAgent, sessions } from '../mock/fixtures';
@@ -162,6 +163,41 @@ describe('the placeholder', () => {
     expect(says({ state: 'needs_approval', control: 'terminal' })).toBe(strings.compose.terminal);
     expect(says({ state: 'needs_approval' }, offline)).toBe(strings.compose.offline);
     expect(says({ state: 'running', control: 'terminal' }, offline)).toBe(strings.compose.offline);
+  });
+});
+
+describe('waiting for a message, which a suggested reply needs (A83)', () => {
+  const EMPTY = { text: '', attachments: [], editing: null };
+  const waiting = {
+    session: session({ state: 'idle', control: 'remote' }),
+    deviceOnline: true,
+    question: null,
+    queue: [],
+    draft: EMPTY,
+    writing: false,
+  };
+  type Input = Parameters<typeof waitsForReply>[0];
+
+  it('is an agent at rest, a person who may write to it here, and an empty field', () => {
+    expect(waitsForReply(waiting)).toBe(true);
+    expect(waitsForReply({ ...waiting, session: session({ state: 'idle', control: 'shared' }) })).toBe(true);
+  });
+
+  it.each<[string, Partial<Input>]>([
+    ...[...TURN, 'error', 'stopped', 'readonly'].map((state): [string, Partial<Input>] => [
+      `a session in ${state}`,
+      { session: session({ state: state as SessionState, control: 'remote' }) },
+    ]),
+    ['a session its terminal has', { session: session({ state: 'idle', control: 'terminal' }) }],
+    ['a computer that is offline', { deviceOnline: false }],
+    ['a question', { question: {} as Input['question'] }],
+    ['a queued message', { queue: [{ id: 'q', text: 'next', ts: 1 }] }],
+    ['a word, a space alone included', { draft: { ...EMPTY, text: ' ' } }],
+    ['a file', { draft: { ...EMPTY, attachments: [{} as Input['draft']['attachments'][number]] } }],
+    ['a queued message being edited', { draft: { ...EMPTY, editing: {} as Input['draft']['editing'] } }],
+    ['a dictation', { writing: true }],
+  ])('is not with %s', (_, over) => {
+    expect(waitsForReply({ ...waiting, ...over })).toBe(false);
   });
 });
 

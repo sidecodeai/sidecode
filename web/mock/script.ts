@@ -28,6 +28,10 @@ const CLOSING = [
   'the session lock. Re-running the suite 100× to confirm.',
 ];
 
+/** The agent's last words once it has done what it set out to do. */
+export const FINISHED =
+  'Done. `auth/session.py` now takes an injectable clock and the refresh path holds the session lock:\n\n```python\nwith self._lock:\n    if self._expired(token):\n        raise TokenExpired(token)\n    return self._rotate(token)\n```\n\n100 consecutive runs are green, and `docs/flake-rate.png` shows the way there; `logs/tests.log` has every test of them.';
+
 const LIVE_OUTPUT = [
   '.....................',
   '............... 42%\n',
@@ -372,7 +376,7 @@ export function afterAnswer(run: string): Step[] {
     kind: 'assistant_text',
     block_id: ids.block('text-3'),
     done: true,
-    text: 'Done. `auth/session.py` now takes an injectable clock and the refresh path holds the session lock:\n\n```python\nwith self._lock:\n    if self._expired(token):\n        raise TokenExpired(token)\n    return self._rotate(token)\n```\n\n100 consecutive runs are green, and `docs/flake-rate.png` shows the way there; `logs/tests.log` has every test of them.',
+    text: FINISHED,
   }));
   push(200, (seq, ts) => ({
     seq,
