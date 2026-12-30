@@ -1606,7 +1606,9 @@ from an app counts as the title, for the search too (A55).
 
 A row that is JSON of another shape than its reader knows costs itself, and a file nobody can make
 anything of its own session, never the page or the history (`agents/odd_rows.py`, `SessionFiles`); the
-rows of a running session are read the same way. No row is read further than 16 MiB (`tailing.lines`).
+rows of a running session are read the same way. The log names each kind of such a row once, with the
+reader, the type of the row, the error and the line of ours it came from, and nothing the row holds. No
+row is read further than 16 MiB (`tailing.lines`).
 
 A page and the one after it come from one source: when the Codex daemon starts or stops between them the
 second is `agent_unavailable`, and the app begins again.
