@@ -103,7 +103,36 @@ async def test_an_answer_ended_at_its_length_is_marked(
     chat, _ = model(lambda request: completion("<think>Well", finish_reason=finish_reason))
     with pytest.raises(ModelFailure, match="empty answer") as failure:
         await chat.complete(MESSAGES)
-    assert failure.value.cut_off is cut_off
+    assert (failure.value.answered, failure.value.cut_off) == (True, cut_off)
+
+
+@pytest.mark.parametrize(
+    ("response", "answered"),
+    [
+        (completion(""), True),
+        (httpx.Response(200, json={"choices": [{}]}), True),
+        # An error sent as a success.
+        (httpx.Response(200, json={"error": {"message": "overloaded"}}), False),
+        (httpx.Response(200, json={"choices": []}), False),
+        (httpx.Response(200, text="<html>"), False),
+        (httpx.Response(429), False),
+        (httpx.Response(502), False),
+        (httpx.ReadTimeout("slow"), False),
+    ],
+    ids=["empty", "no message", "error", "no choices", "not json", "429", "502", "time-out"],
+)
+async def test_a_failure_says_whether_the_provider_gave_a_completion(
+    response: httpx.Response | httpx.ReadTimeout, answered: bool
+) -> None:
+    def give(request: httpx.Request) -> httpx.Response:
+        if isinstance(response, httpx.ReadTimeout):
+            raise response
+        return response
+
+    chat, _ = model(give)
+    with pytest.raises(ModelFailure) as failure:
+        await chat.complete(MESSAGES)
+    assert failure.value.answered is answered
 
 
 async def test_reasoning_written_into_the_answer_is_dropped_before_parsing() -> None:

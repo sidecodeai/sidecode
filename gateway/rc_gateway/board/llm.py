@@ -2,12 +2,14 @@
 
 Two messages, no streaming, a low temperature and a fixed ceiling on the answer. What comes back
 is text for `prompt.parse`; the call itself only says whether there was an answer. Neither the
-messages nor the answer are ever logged. The project summaries (A74) ask their model with the same
-client, under their own name and timeout and without a ceiling.
+messages nor the answer are ever logged. The project summaries (A74) and the suggested replies (A83)
+ask their models with the same client, each under its own name, timeout and ceiling, the summaries
+without one.
 """
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -29,11 +31,14 @@ ENDED_AT_LENGTH = "length"
 class ModelFailure(RuntimeError):
     """The model could not be asked, or gave no usable answer: the update failed, not the board.
 
-    ``cut_off`` says that the answer ended at its length before it said anything.
+    ``answered`` says that the provider gave a completion with nothing to read in it, which is
+    billed like any other; ``cut_off``, that such a one ended at its length. An error that was sent
+    as a success is no completion.
     """
 
-    def __init__(self, message: str, *, cut_off: bool = False) -> None:
+    def __init__(self, message: str, *, answered: bool = False, cut_off: bool = False) -> None:
         super().__init__(message)
+        self.answered = answered
         self.cut_off = cut_off
 
 
@@ -49,6 +54,22 @@ class Completion:
 
 class BoardModel(Protocol):
     async def complete(self, messages: Sequence[Message]) -> Completion: ...
+
+
+async def complete_within(
+    seconds: float, model: BoardModel, messages: Sequence[Message], *, feature: str
+) -> Completion:
+    """One call, over in ``seconds`` whatever comes back meanwhile.
+
+    The client's own timeout counts from one byte to the next, and a provider may send blank lines
+    for as long as it has no answer.
+    """
+    try:
+        async with asyncio.timeout(seconds):
+            return await model.complete(messages)
+    except TimeoutError as exc:
+        log.warning(f"{feature} model took too long", seconds=seconds)
+        raise ModelFailure(f"the {feature} model took too long") from exc
 
 
 class ChatModel:
@@ -121,22 +142,25 @@ class ChatModel:
                 f"the {self.feature} model answered with something other than JSON"
             ) from exc
         choice = _choice(payload)
+        if choice is None:
+            raise ModelFailure(f"the {self.feature} model answered without a completion")
         cut_off = choice.get("finish_reason") == ENDED_AT_LENGTH
         # Reasoning a model wrote into its answer is not part of the JSON that is parsed.
         text = drop_reasoning(_content(choice))
         if not text.strip():
             raise ModelFailure(
-                f"the {self.feature} model returned an empty answer", cut_off=cut_off
+                f"the {self.feature} model returned an empty answer", answered=True, cut_off=cut_off
             )
         prompt_tokens, completion_tokens = _usage(payload)
         return Completion(text, prompt_tokens, completion_tokens, cut_off)
 
 
-def _choice(payload: Any) -> dict[str, Any]:
-    """``choices[0]`` of a chat completion."""
+def _choice(payload: Any) -> dict[str, Any] | None:
+    """``choices[0]`` of a chat completion, or ``None`` when the payload is not one."""
     choices = payload.get("choices") if isinstance(payload, dict) else None
-    first = choices[0] if isinstance(choices, list) and choices else None
-    return first if isinstance(first, dict) else {}
+    if not isinstance(choices, list) or not choices:
+        return None
+    return choices[0] if isinstance(choices[0], dict) else {}
 
 
 def _content(choice: dict[str, Any]) -> str:

@@ -1,10 +1,11 @@
 """Who each AI feature sends data to, by the name the apps show (A65).
 
 The operator names each provider in the root ``.env``: ``STT_PROVIDER_NAME``,
-``POLISH_PROVIDER_NAME``, ``BOARD_PROVIDER_NAME`` and ``LIVE_PROVIDER_NAME``. ``GET /api/config``
-and the app ``hello`` report the first three as ``provider_name`` in ``stt``, ``polish`` and
-``board``; ``GET /api/live/status`` reports the fourth. An app puts the name into what it shows
-before the feature sends anything, so a name that is not set is left out rather than guessed.
+``POLISH_PROVIDER_NAME``, ``BOARD_PROVIDER_NAME``, ``SUGGEST_PROVIDER_NAME`` and
+``LIVE_PROVIDER_NAME``. ``GET /api/config`` and the app ``hello`` report the first four as
+``provider_name`` in ``stt``, ``polish``, ``board`` and ``suggestions``; ``GET /api/live/status``
+reports the fifth. An app puts the name into what it shows before the feature sends anything, so a
+name that is not set is left out rather than guessed.
 
 A gateway with a hosted service offers no AI feature whose provider has no name, and logs the
 variable it is missing; a self-hosted gateway may leave every name unset.
@@ -26,6 +27,7 @@ MAX_CHARS = 40
 STT = "stt"
 POLISH = "polish"
 BOARD = "board"
+SUGGESTIONS = "suggestions"
 LIVE = "live"
 
 #: Each feature's variable, in the order the configuration lists them.
@@ -33,6 +35,7 @@ VARIABLES: dict[str, str] = {
     STT: "STT_PROVIDER_NAME",
     POLISH: "POLISH_PROVIDER_NAME",
     BOARD: "BOARD_PROVIDER_NAME",
+    SUGGESTIONS: "SUGGEST_PROVIDER_NAME",
     LIVE: "LIVE_PROVIDER_NAME",
 }
 
@@ -44,6 +47,7 @@ class ProviderNames:
     stt: str = ""
     polish: str = ""
     board: str = ""
+    suggestions: str = ""
     live: str = ""
 
 

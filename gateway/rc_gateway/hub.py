@@ -14,7 +14,7 @@ import asyncio
 import contextlib
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Collection, Coroutine
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Protocol
@@ -74,6 +74,7 @@ from .frames import (
     SESSION_HISTORY,
     SESSION_RESULT_TYPES,
     SILENT_TIMEOUT_SECONDS,
+    SUGGESTION_GET,
     TERMINAL_ATTACH,
     TERMINAL_CLOSE,
     TERMINAL_DETACH,
@@ -239,6 +240,17 @@ class BoardHooks(Protocol):
     def on_app_detached(self, connection: AppConnection) -> None: ...
 
 
+class SuggestionHooks(Protocol):
+    """The suggested replies' hook (A83), which answers off the app's socket: a suggestion takes
+    a device's time and a model's."""
+
+    async def handle_app_frame(self, connection: AppConnection, frame: Frame) -> None: ...
+
+    def on_app_detached(self, connection: AppConnection) -> None: ...
+
+    async def on_device_online(self, device_id: str, reported: Collection[str]) -> None: ...
+
+
 @dataclass
 class _Pending:
     device_id: str
@@ -356,8 +368,11 @@ class Hub:
     ) -> None:
         #: The task board's hooks, when this gateway keeps boards (A62).
         self.board: BoardHooks | None = None
+        #: The suggested replies' hook, when this gateway suggests any (A83).
+        self.suggestions: SuggestionHooks | None = None
         #: A71: told of every summary the gateway indexes, on the device's read loop, so they must
-        #: only touch memory. The MCP connector's ``wait_for_session`` listens here.
+        #: only touch memory. The MCP connector's ``wait_for_session`` listens here, and the
+        #: suggested replies (A83), whose answers end where a conversation goes on.
         self.session_listeners: list[Callable[[IndexedSession], None]] = []
         #: A74: told of every session that leaves the gateway, by its id, under the same rule.
         self.session_drop_listeners: list[Callable[[str], None]] = []
@@ -760,6 +775,9 @@ class Hub:
         )
         if self.board is not None:
             self.board.on_device_online(connection.device_id)
+        if self.suggestions is not None:
+            reported = {text_field(summary, "session_id") for summary in summaries}
+            await self.suggestions.on_device_online(connection.device_id, reported)
         await self._advance_pairing(connection.device_id, "online")
         if has_available_agent(connection.agents):
             await self._advance_pairing(connection.device_id, "agents")
@@ -1012,6 +1030,8 @@ class Hub:
             self._apps.pop(connection.id, None)
         if self.board is not None:
             self.board.on_app_detached(connection)
+        if self.suggestions is not None:
+            self.suggestions.on_app_detached(connection)
         # A close the device is still working on outlives the socket that asked for it: it is what
         # keeps the last words of the session from marking it (A39), whoever is listening.
         for key in [
@@ -1032,6 +1052,7 @@ class Hub:
         stt: Frame,
         polish: Frame,
         board: Frame,
+        suggestions: Frame,
         apps: Frame,
         preferences: Frame,
     ) -> Frame:
@@ -1063,6 +1084,8 @@ class Hub:
             "polish": polish,
             # A62: whether this gateway keeps task boards; absent before it, which means none.
             "board": board,
+            # A83: whether it suggests replies; absent before it, which means none.
+            "suggestions": suggestions,
             # A31: repeated here so a gateway upgraded under a connected app is caught at the
             # next connection, not only before sign-in.
             "apps": apps,
@@ -1090,6 +1113,9 @@ class Hub:
         if kind in BOARD_REQUESTS:
             await self._handle_board(connection, frame)
             return
+        if kind == SUGGESTION_GET:
+            await self._handle_suggestion(connection, frame)
+            return
         if kind in FORWARDED_TYPES:
             await self._forward(connection, frame)
             return
@@ -1104,14 +1130,23 @@ class Hub:
     async def _handle_board(self, connection: AppConnection, frame: Frame) -> None:
         """`board.get` and `board.refresh` are the gateway's to answer, never a device's (A62)."""
         if self.board is None:
-            identifier = request_id(frame)
-            if identifier:
-                await self._send_app(
-                    connection,
-                    error_reply(identifier, ERROR_UNSUPPORTED, "this gateway keeps no task boards"),
-                )
+            await self._refuse_unsupported(connection, frame, "this gateway keeps no task boards")
             return
         await self.board.handle_app_frame(connection, frame)
+
+    async def _handle_suggestion(self, connection: AppConnection, frame: Frame) -> None:
+        """`suggestion.get` is the gateway's to answer as well (A83)."""
+        if self.suggestions is None:
+            await self._refuse_unsupported(connection, frame, "this gateway suggests no replies")
+            return
+        await self.suggestions.handle_app_frame(connection, frame)
+
+    async def _refuse_unsupported(
+        self, connection: AppConnection, frame: Frame, message: str
+    ) -> None:
+        identifier = request_id(frame)
+        if identifier:
+            await self._send_app(connection, error_reply(identifier, ERROR_UNSUPPORTED, message))
 
     async def send_app(self, connection: AppConnection, frame: Frame) -> None:
         """Send one frame to one app socket, held back like every other (A62's `board.updated`)."""

@@ -48,6 +48,7 @@ from .session_registry import SessionRegistry
 from .state import VERSION, GatewayState
 from .stt import MimoTranscriber, OpenAiTranscriber, Transcriber
 from .stt_realtime import RealtimeTranscriber
+from .suggestions import mount_suggestions, renew_suggestion_consent
 from .summaries import clear_summaries, mount_summaries
 from .uploads import BoundedUploads
 from .users import UserStore
@@ -149,6 +150,9 @@ def create_app(state: GatewayState | None = None) -> FastAPI:
             await resolved.summaries.start()
         else:
             await clear_summaries(resolved)
+        await renew_suggestion_consent(resolved)
+        if resolved.suggestions is not None:
+            resolved.suggestions.start()
         log.info(
             "gateway ready",
             version=VERSION,
@@ -157,6 +161,7 @@ def create_app(state: GatewayState | None = None) -> FastAPI:
             polish=resolved.config.polish.enabled,
             board=resolved.board is not None,
             summaries=resolved.summaries is not None,
+            suggestions=resolved.suggestions is not None,
             ios_min=resolved.config.ios_minimum_version,
             macos_min=resolved.config.macos_minimum_version,
             android_min=resolved.config.android_minimum_version,
@@ -180,6 +185,9 @@ def create_app(state: GatewayState | None = None) -> FastAPI:
             if resolved.summaries is not None:
                 # These ask the hub too; the calls that waited for them ended with the connector.
                 await resolved.summaries.stop()
+            if resolved.suggestions is not None:
+                # And these, whose answers go to the hub's sockets.
+                await resolved.suggestions.stop()
             # The hub first: it lets the notifications already on their way out finish, which
             # needs the push service still running. The index last, so the sequence numbers those
             # frames recorded reach the disk.
@@ -215,6 +223,7 @@ def create_app(state: GatewayState | None = None) -> FastAPI:
     mount_board(app, resolved)
     # A74, ahead of the connector, which offers project summaries only where they are made.
     mount_summaries(resolved)
+    mount_suggestions(resolved)
     # A71, ahead of the SPA fallback, which must never answer the connector's paths.
     mount_mcp(app, resolved)
     app.include_router(static_routes.router)

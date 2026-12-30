@@ -34,6 +34,7 @@ from .users import UserStore
 if TYPE_CHECKING:
     from .board.service import BoardService
     from .mcp.grant_store import GrantStore
+    from .suggestions.service import SuggestionService
     from .summaries.service import SummaryService
 
 VERSION = __version__
@@ -64,6 +65,9 @@ class GatewayState:
     board: BoardService | None = None
     #: The project summaries (A74), when this gateway makes them: ``summaries.mount_summaries``.
     summaries: SummaryService | None = None
+    #: The suggested replies (A83), when this gateway makes any; mounted by
+    #: ``suggestions.mount_suggestions``.
+    suggestions: SuggestionService | None = None
     apns: ApnsProvider | None = None
     #: Refused `/ws/device` upgrades, so an orphaned daemon is visible without flooding the log.
     device_rejects: RejectionLog = field(default_factory=RejectionLog)
@@ -93,6 +97,11 @@ class GatewayState:
         """A62: the `board` object of `GET /api/config` and of the app `hello`."""
         return named({"enabled": self.board is not None}, self.config.provider_names.board)
 
+    def suggestions_view(self) -> dict[str, Any]:
+        """A83: the `suggestions` object of `GET /api/config` and of the app `hello`."""
+        name = self.config.provider_names.suggestions
+        return named({"enabled": self.suggestions is not None}, name)
+
     def apps_view(self) -> dict[str, Any]:
         """A31, A45: the oldest build of each separately installed app this gateway works with."""
         return apps_view(self.config)
@@ -102,7 +111,7 @@ class GatewayState:
         return (await self.preference_store.get(username)).view()
 
     async def device_preferences_view(self, username: str) -> dict[str, Any]:
-        """The same for the account's devices, without what only the apps read (A62)."""
+        """The same for the account's devices, without what only the apps read (A62, A83)."""
         return (await self.preference_store.get(username)).device_view()
 
     async def publish_preferences(
@@ -112,8 +121,11 @@ class GatewayState:
 
         The apps need it to redraw the switch they did not flip; the devices need it to act on,
         which is the whole point of storing it here rather than in an app. The task board acts
-        on its own switch turning on or off (A62).
+        on its own switch turning on or off (A62), and the suggested replies on theirs turning
+        off, before anyone is told (A83).
         """
+        if self.suggestions is not None and not preferences.suggestions_on:
+            self.suggestions.end_account(username)
         await self.hub.broadcast_user(
             username, {"type": "preferences.updated", "preferences": preferences.view()}
         )
@@ -144,6 +156,7 @@ class GatewayState:
             "stt": self.stt_view(),
             "polish": self.polish_view(),
             "board": self.board_view(),
+            "suggestions": self.suggestions_view(),
             "apps": self.apps_view(),
             "push": {
                 "web_enabled": self.push.web_enabled,

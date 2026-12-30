@@ -1,4 +1,5 @@
 {
   "resume_after_limit": true,
-  "task_board": true
+  "task_board": true,
+  "suggestions": true
 }

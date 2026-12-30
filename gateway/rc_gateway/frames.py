@@ -78,6 +78,8 @@ BOARD_GET = "board.get"
 BOARD_REFRESH = "board.refresh"
 BOARD_UPDATED = "board.updated"
 BOARD_REQUESTS = frozenset({BOARD_GET, BOARD_REFRESH})
+#: A83: what the person may want to answer now, which the gateway answers itself too.
+SUGGESTION_GET = "suggestion.get"
 #: A38: a terminal belongs to a machine, never to a session, so all five name the device.
 #: ``terminal.detach`` is deliberately absent: only the gateway sends it, on its own account.
 TERMINAL_OPEN = "terminal.open"

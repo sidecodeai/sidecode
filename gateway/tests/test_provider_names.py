@@ -1,5 +1,6 @@
 """AI provider names (A65): read from the environment, reported to the apps, and a new task board
-provider asking every account again.
+provider asking every account again. A new provider of the suggested replies does the same
+(``suggestions/test_provider.py``).
 
 All of it holds on a self-hosted gateway, which may also leave every name unset.
 """
@@ -89,7 +90,7 @@ def environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **values: str) 
         monkeypatch.setenv(name, value)
 
 
-def test_the_configuration_reads_the_four_names(
+def test_the_configuration_reads_every_name(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     environment(monkeypatch, tmp_path)
@@ -100,10 +101,15 @@ def test_the_configuration_reads_the_four_names(
         STT_PROVIDER_NAME=" OpenAI ",
         POLISH_PROVIDER_NAME="OpenAI",
         BOARD_PROVIDER_NAME="Board Co",
+        SUGGEST_PROVIDER_NAME="Suggest Co",
         LIVE_PROVIDER_NAME="Voice Co",
     )
     assert load_config(load_env_file=False).provider_names == ProviderNames(
-        stt="OpenAI", polish="OpenAI", board="Board Co", live="Voice Co"
+        stt="OpenAI",
+        polish="OpenAI",
+        board="Board Co",
+        suggestions="Suggest Co",
+        live="Voice Co",
     )
 
 
@@ -122,8 +128,10 @@ def test_the_gateway_does_not_start_with_a_name_an_app_could_not_show(
 
 @pytest.fixture
 def named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    """A self-hosted gateway that names every provider; its board is off (no ``BOARD_MODEL``)."""
+    """A self-hosted gateway that names every provider; its board and its suggestions are off, for
+    neither has a model."""
     monkeypatch.delenv("BOARD_MODEL", raising=False)
+    monkeypatch.delenv("SUGGEST_MODEL", raising=False)
     config = make_config(tmp_path, provider_names=PROVIDER_NAMES)
     state = build_state(config, transcriber=FakeTranscriber(), polisher=FakePolisher())
     with TestClient(create_app(state)) as client:
@@ -142,9 +150,10 @@ def test_the_configuration_and_the_hello_name_each_provider(named: TestClient) -
     assert config["polish"] == {"enabled": True, "provider_name": "Polish Co"}
     # A feature that is off still names its provider: the name is the operator's to give.
     assert config["board"] == {"enabled": False, "provider_name": "Board Co"}
+    assert config["suggestions"] == {"enabled": False, "provider_name": "Suggest Co"}
     with named.websocket_connect("/ws/app", headers=auth) as app:
         hello = drain_until(app, "hello")
-    for feature in ("stt", "polish", "board"):
+    for feature in ("stt", "polish", "board", "suggestions"):
         assert hello[feature] == config[feature]
 
 
@@ -155,6 +164,7 @@ def test_an_unnamed_provider_is_left_out_and_still_offered_on_a_self_hosted_gate
     assert config["stt"] == {"enabled": True, "languages": ["auto"], "streaming": False}
     assert config["polish"] == {"enabled": True}
     assert "provider_name" not in config["board"]
+    assert "provider_name" not in config["suggestions"]
     upload = client.post(
         "/api/stt/transcribe", files={"audio": ("a.wav", b"RIFF", "audio/wav")}, headers=auth
     )
@@ -195,7 +205,7 @@ async def seed(data_dir: Path, *, recorded: str | None) -> None:
         await preferences.patch(username, {"task_board": ON[username]})
         await boards.create(session_id, DEVICE, username, viewed_at=now)
     if recorded is not None:
-        await preferences.record_board_provider(recorded)
+        await preferences.record_provider("task_board", recorded)
 
 
 async def board_switches(data_dir: Path) -> dict[str, bool | None]:
@@ -211,22 +221,26 @@ async def kept_boards(data_dir: Path) -> list[str]:
 
 
 async def recorded_name(data_dir: Path) -> str:
-    return await PreferenceStore(data_dir / "preferences.sqlite3").board_provider()
+    return await PreferenceStore(data_dir / "preferences.sqlite3").permitted_provider("task_board")
 
 
-async def test_the_store_records_the_name_and_lists_the_accounts_whose_board_is_on(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("permission", "other"), [("task_board", "suggestions"), ("suggestions", "task_board")]
+)
+async def test_the_store_records_each_permissions_name_and_lists_the_accounts_that_gave_it(
+    tmp_path: Path, permission: str, other: str
 ) -> None:
     store = PreferenceStore(tmp_path / "preferences.sqlite3")
     # A gateway that never recorded a name had none.
-    assert await store.board_provider() == ""
-    await store.patch("admin", {"task_board": True})
-    await store.patch("dana", {"task_board": False})
-    await store.patch("erin", {"language": "en"})
-    assert await store.board_accounts() == ["admin"]
-    await store.record_board_provider("Board Co")
-    await store.record_board_provider("New Co")
-    assert await store.board_provider() == "New Co"
+    assert await store.permitted_provider(permission) == ""
+    await store.patch("admin", {permission: True})
+    await store.patch("dana", {permission: False})
+    await store.patch("erin", {other: True})
+    assert await store.accounts_permitting(permission) == ["admin"]
+    await store.record_provider(permission, "Board Co")
+    await store.record_provider(permission, "New Co")
+    assert await store.permitted_provider(permission) == "New Co"
+    assert await store.permitted_provider(other) == ""
 
 
 def start(data_dir: Path, board_name: str) -> None:

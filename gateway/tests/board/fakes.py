@@ -82,6 +82,28 @@ def tool(seq: int, title: str, status: str = "succeeded", **extra: Any) -> Event
     }
 
 
+def device_command(seq: int, typed: str = "/status") -> list[Event]:
+    """A command the device answered itself (A82): what the person typed, and the report."""
+    return [person(seq, typed), _report(seq + 1, typed)]
+
+
+def codex_command(seq: int, typed: str = "/status") -> list[Event]:
+    """The same from Codex, whose block is there while it looks and changes when it knows."""
+    echo = person(seq, typed, delivery="delivered")
+    report = _report(seq + 2, typed, first_seq=seq + 1, block_id=f"command:{echo['block_id']}")
+    return [echo, report]
+
+
+OwnCommand = Callable[..., list[Event]]
+#: What makes the events of a command no agent was asked, from a `seq` on.
+OWN_COMMANDS: tuple[OwnCommand, ...] = (device_command, codex_command)
+
+
+def _report(seq: int, typed: str, **extra: Any) -> Event:
+    name = typed.split()[0]
+    return tool(seq, name, tool=name, tool_kind="other", output="Model: Opus 5.6", **extra)
+
+
 def rounds(count: int, *, start: int = 1, per_round: int = 3) -> list[Event]:
     """``count`` rounds of a message, a tool call and a reply, from seq ``start`` on."""
     events: list[Event] = []
@@ -224,7 +246,9 @@ class FakePreferences:
 
 
 class FakeModel:
-    """Answers each update from a script, ``{"items": []}`` once it runs out."""
+    """Answers each call from a script, ``otherwise`` once it runs out."""
+
+    otherwise = '{"items": []}'
 
     def __init__(self) -> None:
         self.calls: list[list[Message]] = []
@@ -240,7 +264,7 @@ class FakeModel:
         try:
             if self.gate is not None:
                 await self.gate.wait()
-            outcome = self.script.pop(0) if self.script else '{"items": []}'
+            outcome = self.script.pop(0) if self.script else self.otherwise
             if isinstance(outcome, Exception):
                 raise outcome
             return Completion(outcome, input_tokens=1200, output_tokens=40)

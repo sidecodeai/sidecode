@@ -101,6 +101,7 @@ APP_FRAME_TYPES = (
     "board.get",
     "board.refresh",
     "board.updated",
+    "suggestion.get",
 )
 DEVICE_FRAME_TYPES = (
     "hello",
@@ -272,6 +273,8 @@ PATH_SCHEMAS = {
     "app/reply.board.get.json": ("app_frames.json", "ReplyBoardGet"),
     "app/reply.board.get.off.json": ("app_frames.json", "ReplyBoardGet"),
     "app/reply.board.refresh.json": ("app_frames.json", "ReplyBoardRefresh"),
+    "app/reply.suggestion.get.json": ("app_frames.json", "ReplySuggestionGet"),
+    "app/reply.suggestion.get.none.json": ("app_frames.json", "ReplySuggestionGet"),
     "objects/board.json": ("objects.json", "Board"),
 }
 # fixtures_invalid/<prefix>__<reason>.json -> (schema file, definition or None)

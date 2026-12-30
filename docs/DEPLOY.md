@@ -141,10 +141,12 @@ names the missing one.
 | `POLISH_MAX_OUTPUT_TOKENS` | empty | Optional cap on one polish answer, sent as `max_tokens`. Empty sends none, which suits thinking models, whose reasoning counts against the cap and can use it all before they answer; a whole number above zero bounds what one request may cost. Anything else stops the gateway at startup |
 | `BOARD_MODEL` | empty | The model task boards are made by (A62), on the polish provider above; with the provider and this set, `GET /api/config` reports `board.enabled: true`. Empty leaves the feature off |
 | `SUMMARY_MODEL` | empty | The model project summaries for connected apps are made by (A74), on the polish provider above; with the provider, this and `MCP_ENABLED`, connected apps have the tool `get_project_summary`: [Project summaries](#project-summaries). Empty leaves the feature off and deletes the summaries at the next start |
+| `SUGGEST_MODEL` | empty | The model replies are suggested by (A83), on the polish provider above; with the provider and this set, `GET /api/config` reports `suggestions.enabled: true`: [Suggested replies](#suggested-replies). Empty leaves the feature off |
 | `LIVE_ASSISTANT_ENABLED` | `false` | Switches on the experimental voice assistant, which also needs `LIVE_OPENAI_API_KEY`, and `LIVE_ALLOWED_USERS` to name who may use it; these and the other `LIVE_*` settings are described under [Voice assistant](#voice-assistant-experimental) |
 | `STT_PROVIDER_NAME` | empty | The name the apps show for the speech provider before dictation through the gateway sends any audio (A65), reported as `stt.provider_name` by `GET /api/config` and `hello`. Plain text of at most 40 characters; a control character or a longer value stops the gateway. Unset, the apps use wording that names no provider: [AI provider names](#ai-provider-names) |
 | `POLISH_PROVIDER_NAME` | empty | The same for dictation polish, reported as `polish.provider_name` |
 | `BOARD_PROVIDER_NAME` | empty | The same for the task board, reported as `board.provider_name`. Setting, changing or clearing it turns every account's task board off at the next start |
+| `SUGGEST_PROVIDER_NAME` | empty | The same for suggested replies, reported as `suggestions.provider_name`. Setting, changing or clearing it turns every account's suggested replies off at the next start |
 | `LIVE_PROVIDER_NAME` | empty | The same for the voice assistant, reported as `provider_name` by `GET /api/live/status` |
 | `MCP_ENABLED` | `true` | The MCP connector (A71): `/mcp`, its OAuth routes, the `/connect` page's API and Settings › Connected apps. `false` answers all of them `404` and keeps the connections already made, unusable until it is `true` again; it also turns project summaries off. It needs no other setting: [MCP.md](MCP.md) |
 | `IOS_MIN_APP_VERSION` | the build's own constant | Overrides the oldest iOS app this gateway supports (`major.minor.patch`, A31). Normally left unset: the constant `IOS_MINIMUM_APP_VERSION` in `rc_gateway/compat.py` is raised in the release that breaks compatibility |
@@ -303,10 +305,10 @@ needs no manual step either, and brings no new environment variable with it. The
 is turned on, which takes `BOARD_MODEL` beside `POLISH_BASE_URL` and `POLISH_API_KEY` (the board
 uses the polish provider); without them the gateway creates no such file and keeps no boards.
 `summaries.sqlite3` (A74) is another: it is created on the first start with `SUMMARY_MODEL` beside
-the same two. A release that adds a column —
-`devices.update_failed_build` in 1.4.7 (A36), `devices.terminal` in 1.5.0 (A38), the six Settings
-columns of `preferences` in 1.7.0 (A41) — is applied the
-same way. From 1.4.7 the gateway also
+the same two. Suggested replies (A83) have no file: they are never stored. A release that adds a
+column — `devices.update_failed_build` in 1.4.7 (A36), `devices.terminal` in 1.5.0 (A38), the six
+Settings columns of `preferences` in 1.7.0 (A41), its permission for suggested replies
+(`suggestions`, A83) — is applied the same way. From 1.4.7 the gateway also
 brings every connected device to the wheel it serves by itself (A36), so an image update is followed
 by the devices updating themselves, one `Updating…` at a time on the device rows. Under A56 a
 device is asked once it has been quiet for two minutes (no session it drives or is attached to has
@@ -508,8 +510,8 @@ empty answer` with a `reason`: "the model reached its output limit before answer
 The gateway asks the provider for its model list each time an app's Settings asks for it (requests
 a few seconds apart share one fetch), so a model you add upstream is offered the next time Settings
 opens; while the provider fails, the apps get the last list it gave.
-Only polish, the task board and the project summaries below use this key: the gateway still runs no
-agent and holds no agent credential.
+Only polish and, below, the task board, the project summaries and the suggested replies use this
+key: the gateway still runs no agent and holds no agent credential.
 
 ## Task board
 
@@ -557,6 +559,35 @@ request, takes longer or stops at a length limit of its own shows as `model_fail
 a session writes one `session summary` log line and each overview one `project overview` line, with
 ids, counts, the tokens the provider reported and the outcome.
 
+## Suggested replies
+
+Off until `SUGGEST_MODEL` is set beside the polish provider (A83, [ARCHITECTURE.md](ARCHITECTURE.md)
+§ "Suggested replies"):
+
+```
+SUGGEST_MODEL=gpt-4.1-mini
+```
+
+With it set, `GET /api/config` and every app's `hello` report `suggestions.enabled: true`, and each
+account turns suggested replies on in an app, after the app has said what they send; they are off by
+default. From then on, when an app shows a conversation whose agent has finished and waits for a
+message, the gateway reads its newest rounds from the device and sends your provider, with the
+operator's key, at most four of them and 8,000 characters: the person's messages, the agent's
+replies, the names of the tools it ran and its errors, never what a tool was given or its output. What
+comes back is one line the person may want to answer with. The app shows it in grey in the empty
+message field, and only the person takes it over and sends it. Nothing of it is stored: the gateway
+holds the last answer of a conversation in memory, until the conversation goes on, the account turns
+the feature off or the gateway restarts.
+
+What it costs is one model call for each state of a conversation an app shows, however many apps
+show it and also when nothing is suggested or the answer is empty; a call that fails is made again
+when an app next asks. One account causes at most ten calls a minute. The calls are plain chat
+completions with a `temperature` and `max_tokens` 1000. The model has ten seconds and those 1000
+tokens for its answer, its reasoning included, so a small, fast one suits best. One that refuses the
+request, takes longer or is cut off suggests nothing, and the apps show no error: look in the log.
+Each time the gateway has to look further than what it holds itself, it writes one `suggestion run`
+line, with ids, counts, the tokens the provider reported and the outcome.
+
 ## Voice assistant (experimental)
 
 A voice assistant in the web app and in the apps ([LIVE_ASSISTANT.md](LIVE_ASSISTANT.md)) that tells
@@ -593,21 +624,22 @@ and keeps the conversations on its device.
 
 Before an AI feature sends anything, each app names the provider that receives it (A65): the
 speech provider for dictation the gateway transcribes, and the providers of dictation polish, the
-task board and the voice assistant. The operator gives the names:
+task board, the suggested replies and the voice assistant. The operator gives the names:
 
 ```
 STT_PROVIDER_NAME=Example AI
 POLISH_PROVIDER_NAME=Example AI
 BOARD_PROVIDER_NAME=Example AI
+SUGGEST_PROVIDER_NAME=Example AI
 LIVE_PROVIDER_NAME=Example AI
 ```
 
 Each is plain text of at most 40 characters, trimmed: a control or other invisible character, or a
 longer value, stops the gateway at startup with the variable's name. `GET /api/config` and every
-app's `hello` report the first three as `stt.provider_name`, `polish.provider_name` and
-`board.provider_name`, and `GET /api/live/status` reports the fourth as `provider_name`. A name
-that is not set is left out, and the apps then use wording that names no provider. A gateway may
-leave every name unset and offers its features as before.
+app's `hello` report the first four as `stt.provider_name`, `polish.provider_name`,
+`board.provider_name` and `suggestions.provider_name`, and `GET /api/live/status` reports the last
+as `provider_name`. A name that is not set is left out, and the apps then use wording that names no
+provider. A gateway may leave every name unset and offers its features as before.
 
 A person turns the task board on after their app has named the board's provider, so the gateway
 records the `BOARD_PROVIDER_NAME` those permissions were given under, in
@@ -618,6 +650,13 @@ connect. Every board is deleted with them, also from a `boards.sqlite3` that no 
 keeps. It logs `task boards turned off for a new provider` with the number of `accounts` it turned
 off, and each person decides again under the new name. A gateway that never set a name and still
 sets none keeps every board.
+
+Suggested replies are turned on the same way, and the `SUGGEST_PROVIDER_NAME` they were turned on
+under is recorded beside the board's. A start under another name turns every account's suggested
+replies off before it serves anyone, whether or not the gateway still suggests any, and logs
+`suggested replies turned off for a new provider` with the number of `accounts`. There is nothing
+to delete with them. The two names stand apart: changing one leaves the permissions given under
+the other as they are.
 
 ## App compatibility
 
@@ -699,6 +738,8 @@ to `HEAD`.
 | Voice button missing | `GET /api/config` shows `stt.enabled: false` | `STT_PROVIDER` is `none` |
 | Connected apps have no `get_project_summary` | `gateway ready` says `summaries: false` | `SUMMARY_MODEL`, `POLISH_BASE_URL` or `POLISH_API_KEY` is empty, or `MCP_ENABLED` is `false`. When it says `true`, the assistant still has the list of tools it read before: refresh or connect it again |
 | Project summaries stay `behind` with `model_failed` | `summary model refused the request` with `status`, `summary model unreachable`, or `summary model took too long`; or a `session summary` or `project overview` line with `outcome: cut_off` | Wrong `SUMMARY_MODEL`, or the provider refuses, is down or needs more than 90 seconds; with `cut_off`, the model reached its own limit on an answer's length. § "Project summaries" says what a model must take. The session, or the project's overview, is tried again after 1, 5 and then 30 minutes, when asked for |
+| No app offers suggested replies | `gateway ready` says `suggestions: false` | `SUGGEST_MODEL`, `POLISH_BASE_URL` or `POLISH_API_KEY` is empty |
+| Suggested replies are on, and none ever appears | `suggestion model refused the request` with `status`, `suggestion model unreachable` or `suggestion model took too long`; or `suggestion run` lines whose `outcome` is `model_failed` or `invalid_output` | Wrong `SUGGEST_MODEL`, or the provider refuses or is down, or the model does not finish in ten seconds and 1000 output tokens, most often because it thinks first: take a small, fast one. The outcomes `none` and `not_waiting` are no fault: nothing plain was asked, or the conversation does not wait for a message |
 | Upload rejected with 413 | nginx returns it before the gateway logs anything | `client_max_body_size` is still at nginx's 1 MB default; set it to `80m` in the proxy host's Advanced tab |
 | Dictation fails mid-utterance | `stt backend unreachable` or `stt backend rejected the request` | Wrong `STT_BASE_URL`, missing `STT_API_KEY`, or an unknown `STT_MODEL` |
 | Dictation refused with `too_many_requests` | `stt upgrade rate limited` or `transcription rate limited` | Thirty speech requests a minute per address, or eight live streams for one account. Check `TRUSTED_PROXIES` if everyone shares one bucket |

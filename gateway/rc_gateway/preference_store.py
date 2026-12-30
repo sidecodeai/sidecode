@@ -10,8 +10,9 @@ needs no seeding and a deleted account leaves nothing behind. A41 added the Sett
 preferences beside A35's switch; each of them is absent until somebody sets it, so an app can tell
 "nobody has chosen" from "chosen, and this is the value", and write its own up the first time.
 
-Beside the accounts the file keeps the task board provider's name the permissions were last given
-under (A65), so a gateway that starts under another name can ask every account again.
+Two of them, ``task_board`` and ``suggestions``, are permissions to send conversations to an AI
+provider. Beside the accounts the file keeps the provider's name each was last given under (A65), so
+a gateway that starts under another name can ask every account again (``ai_permissions.py``).
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from .migrations import Migration, apply_migrations
 
 #: Columns added since this table's first release; see rc_gateway/migrations.py. A deployment
 #: started before A41 has the switch alone, and gains the Settings preferences here; one started
-#: before A62 gains the task board's permission.
+#: before A62 gains the task board's permission, and one before A83 the suggested replies'.
 MIGRATIONS: tuple[Migration, ...] = (
     ("preferences", "language", "TEXT"),
     ("preferences", "stt_language", "TEXT"),
@@ -38,6 +39,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     ("preferences", "polish_strength", "TEXT"),
     ("preferences", "timeline_detail", "TEXT"),
     ("preferences", "task_board", "INTEGER"),
+    ("preferences", "suggestions", "INTEGER"),
 )
 
 #: The preferences that are absent until they are set, in the order the schema lists them.
@@ -49,13 +51,14 @@ OPTIONAL_FIELDS: tuple[str, ...] = (
     "polish_strength",
     "timeline_detail",
     "task_board",
+    "suggestions",
 )
 
 #: Every preference the wire knows, so a PATCH body is validated against one list.
 FIELDS: tuple[str, ...] = ("resume_after_limit", *OPTIONAL_FIELDS)
 
-#: The preferences only the gateway and the apps act on: a device is never sent them (A62).
-APP_ONLY_FIELDS: frozenset[str] = frozenset({"task_board"})
+#: The preferences only the gateway and the apps act on: a device is never sent them (A62, A83).
+APP_ONLY_FIELDS: frozenset[str] = frozenset({"task_board", "suggestions"})
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,8 @@ class Preferences:
     #: Whether the gateway keeps task boards for the account (A62). Absent reads as off, and only
     #: the person's turning the board on or off writes it; an app never writes it from its own.
     task_board: bool | None = None
+    #: Whether the gateway suggests replies for the account (A83), kept as ``task_board`` is.
+    suggestions: bool | None = None
 
     def view(self) -> dict[str, Any]:
         """The wire object: the switch always, and every preference somebody has set."""
@@ -102,6 +107,11 @@ class Preferences:
         """Whether the account's task board is on: set, and set to true (A62)."""
         return self.task_board is True
 
+    @property
+    def suggestions_on(self) -> bool:
+        """Whether the account's suggested replies are on: set, and set to true (A83)."""
+        return self.suggestions is True
+
 
 DEFAULTS = Preferences()
 
@@ -116,8 +126,12 @@ _UPSERT = f"""
         updated_at=excluded.updated_at
 """
 
-#: The key of the task board provider's name in ``preference_meta`` (A65).
-BOARD_PROVIDER_KEY = "board_provider_name"
+#: The permissions given to a provider by name, each with the key in ``preference_meta`` of the name
+#: it was last given under (A65, A83).
+PROVIDER_KEYS: dict[str, str] = {
+    "task_board": "board_provider_name",
+    "suggestions": "suggest_provider_name",
+}
 
 
 class PreferenceStore:
@@ -151,7 +165,8 @@ class PreferenceStore:
                     polish_model TEXT,
                     polish_strength TEXT,
                     timeline_detail TEXT,
-                    task_board INTEGER
+                    task_board INTEGER,
+                    suggestions INTEGER
                 )
                 """
             )
@@ -200,38 +215,41 @@ class PreferenceStore:
         with self._connect() as connection:
             connection.execute("DELETE FROM preferences WHERE username=?", (username,))
 
-    async def board_accounts(self) -> list[str]:
-        """The accounts whose task board is on (A62)."""
-        return await asyncio.to_thread(self._board_accounts)
+    async def accounts_permitting(self, permission: str) -> list[str]:
+        """The accounts that have ``permission``, one of ``PROVIDER_KEYS``, on."""
+        return await asyncio.to_thread(self._accounts_permitting, permission)
 
-    def _board_accounts(self) -> list[str]:
+    def _accounts_permitting(self, permission: str) -> list[str]:
+        if permission not in PROVIDER_KEYS:
+            raise ValueError(f"{permission} is not given to a provider")
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT username FROM preferences WHERE task_board=1 ORDER BY username"
+                f"SELECT username FROM preferences WHERE {permission}=1 ORDER BY username"
             ).fetchall()
         return [str(row["username"]) for row in rows]
 
-    async def board_provider(self) -> str:
-        """The task board provider's name the permissions were last given under, "" for none
-        (A65). A gateway that never recorded one had none."""
-        return await asyncio.to_thread(self._board_provider)
+    async def permitted_provider(self, permission: str) -> str:
+        """The provider's name ``permission`` was last given under, "" for none (A65). A gateway
+        that never recorded one had none."""
+        return await asyncio.to_thread(self._permitted_provider, PROVIDER_KEYS[permission])
 
-    def _board_provider(self) -> str:
+    def _permitted_provider(self, key: str) -> str:
         with self._connect() as connection:
             row = connection.execute(
-                "SELECT value FROM preference_meta WHERE key=?", (BOARD_PROVIDER_KEY,)
+                "SELECT value FROM preference_meta WHERE key=?", (key,)
             ).fetchone()
         return "" if row is None else str(row["value"])
 
-    async def record_board_provider(self, name: str) -> None:
-        await asyncio.to_thread(self._record_board_provider, name)
+    async def record_provider(self, permission: str, name: str) -> None:
+        """Take note that ``permission`` is given to the provider called ``name`` from now on."""
+        await asyncio.to_thread(self._record_provider, PROVIDER_KEYS[permission], name)
 
-    def _record_board_provider(self, name: str) -> None:
+    def _record_provider(self, key: str, name: str) -> None:
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO preference_meta(key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (BOARD_PROVIDER_KEY, name),
+                (key, name),
             )
 
 
@@ -247,6 +265,7 @@ def _from_row(row: sqlite3.Row | None) -> Preferences:
         polish_strength=_text(row["polish_strength"]),
         timeline_detail=_text(row["timeline_detail"]),
         task_board=_flag(row["task_board"]),
+        suggestions=_flag(row["suggestions"]),
     )
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -18,13 +19,13 @@ from fastapi.testclient import TestClient
 
 from rc_gateway.app import build_state, create_app
 from rc_gateway.badge import BadgeChange
-from rc_gateway.provider_names import ProviderNames
 from rc_gateway.push import PushService
 from rc_gateway.push_store import ApnsRegistration, PushStore
 from rc_gateway.state import GatewayState
 
 from .conftest import (
     FIXTURE_DIR,
+    PROVIDER_NAMES,
     ApnsRecorder,
     FakePolisher,
     FakeWebPushSender,
@@ -202,7 +203,7 @@ def test_named_providers_match_the_schema_in_the_configuration_and_the_hello(
     tmp_path: Path,
 ) -> None:
     """A65: each name as the operator wrote it, up to the schema's 40 characters, any script."""
-    names = ProviderNames(stt="x" * 40, polish="示例语音服务", board="Board Co", live="Voice Co")
+    names = replace(PROVIDER_NAMES, stt="x" * 40, polish="示例语音服务")
     config = make_config(tmp_path, provider_names=names)
     write_wheel(tmp_path)
     with TestClient(create_app(build_state(config))) as configured:
@@ -218,8 +219,16 @@ def test_named_providers_match_the_schema_in_the_configuration_and_the_hello(
             hello = drain_until(app, "hello")
         check(hello, "app_frames.json", "Hello")
     for body in (served, hello):
-        named = {feature: body[feature]["provider_name"] for feature in ("stt", "polish", "board")}
-        assert named == {"stt": "x" * 40, "polish": "示例语音服务", "board": "Board Co"}
+        named = {
+            feature: body[feature]["provider_name"]
+            for feature in ("stt", "polish", "board", "suggestions")
+        }
+        assert named == {
+            "stt": "x" * 40,
+            "polish": "示例语音服务",
+            "board": "Board Co",
+            "suggestions": "Suggest Co",
+        }
 
 
 def test_pushed_app_frames_match_the_schema(client: TestClient, auth: dict[str, str]) -> None:

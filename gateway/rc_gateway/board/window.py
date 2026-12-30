@@ -3,19 +3,25 @@
 A round is a message the person sent — a `user_message` whose `source` is `remote`, `terminal` or
 `queue` — and every top-level event after it, in display order (`first_seq ?? seq`, A8), until the
 next one. A new board reads the newest rounds; a later update reads the rounds after the last one
-it read, with a few before them for context.
+it read, with a few before them for context. A command the device answered itself, `/status` say,
+is no part of the conversation: the agent never saw it, so neither the person's message nor the
+device's report is there for whoever reads the rounds.
 
 Everything rendered here was written by the person, by coding agents or by programs the agents ran,
 so every string is untrusted: it is flattened to one line, its angle brackets are replaced so it
 cannot open or close the gateway's tags, and it is cut to its limit. Tool input and output,
-thinking and notices are never rendered at all.
+thinking and notices are never rendered at all. The project summaries (A74) and the suggested
+replies (A83) choose their own rounds and have them rendered here, the replies with fewer lines
+(``suggestions/lines.py``).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+import re
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from functools import partial
+from typing import Any, Protocol
 
 from .limits import CONTEXT_ROUNDS, ROUNDS, WINDOW_MAX_CHARS
 
@@ -23,6 +29,8 @@ Event = dict[str, Any]
 
 #: The `user_message` sources that are the person's own words: each starts a round.
 PERSON_SOURCES = frozenset({"remote", "terminal", "queue"})
+#: What names the block of a command the device answered itself, as its tool and as its title.
+_COMMAND = re.compile(r"/\S+")
 
 CONTEXT = "context"
 NEW = "new"
@@ -68,6 +76,13 @@ def untrusted(text: object, limit: int) -> str:
     return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
+def untrusted_ends(text: object, head: int, tail: int) -> str:
+    """The same for text whose end counts as well: over ``head`` and ``tail`` characters together,
+    what is between them is left out."""
+    flat = clean(text).translate(_BRACKETS)
+    return flat if len(flat) <= head + tail else f"{flat[:head]} … {flat[-tail:]}"
+
+
 def seq_of(event: Event) -> int:
     seq = event.get("seq")
     return seq if isinstance(seq, int) and not isinstance(seq, bool) else -1
@@ -81,17 +96,49 @@ def _position(event: Event) -> int:
 
 
 def display_order(events: Iterable[Event]) -> list[Event]:
-    """The top-level events, in the order an app draws them."""
+    """The top-level events, in the order an app draws them, without the commands the device
+    answered itself."""
     top = [
         event
         for event in events
         if isinstance(event, dict) and seq_of(event) >= 0 and not event.get("parent_block_id")
     ]
-    return sorted(top, key=lambda event: (_position(event), seq_of(event)))
+    return _without_commands(sorted(top, key=lambda event: (_position(event), seq_of(event))))
 
 
 def is_person_message(event: Event) -> bool:
     return event.get("kind") == "user_message" and event.get("source") in PERSON_SOURCES
+
+
+def _reported_command(event: Event) -> str | None:
+    """The `/name` whose report the event is, when the device answered a command itself."""
+    title = event.get("title")
+    if event.get("kind") != "tool_call" or event.get("tool") != title:
+        return None
+    return title if isinstance(title, str) and _COMMAND.fullmatch(title) else None
+
+
+def _types(event: Event, command: str) -> bool:
+    return is_person_message(event) and str(event.get("text")).split(maxsplit=1)[:1] == [command]
+
+
+def _without_commands(ordered: Iterable[Event]) -> list[Event]:
+    """The events without each report and the message it answers, the last one before it that types
+    its command.
+
+    Other events may stand between the two: a turn goes on meanwhile, and a report the device has
+    to ask for takes a while. A command that no report answers was the text of a turn and stays.
+    """
+    kept: list[Event] = []
+    for event in ordered:
+        command = _reported_command(event)
+        if command is None:
+            kept.append(event)
+            continue
+        typed = next((at for at in reversed(range(len(kept))) if _types(kept[at], command)), None)
+        if typed is not None:
+            del kept[typed]
+    return kept
 
 
 @dataclass(frozen=True)
@@ -195,12 +242,18 @@ def select(events: Sequence[Event], *, reached_start: bool, through_seq: int) ->
 
 
 @dataclass(frozen=True)
-class _Line:
+class Line:
     kind: str
     text: str
 
 
-def _word(value: object) -> str:
+#: How a line quotes something the agent said.
+Quote = Callable[[object], str]
+_in_passing: Quote = partial(untrusted, limit=AGENT_CHARS)
+_as_report: Quote = partial(untrusted, limit=REPORT_CHARS)
+
+
+def status_word(value: object) -> str:
     return untrusted(value, WORD_CHARS) or "?"
 
 
@@ -221,7 +274,7 @@ def _question_line(event: Event) -> str:
     questions = event.get("questions")
     first = questions[0] if isinstance(questions, list) and questions else None
     prompt = first.get("prompt") if isinstance(first, dict) else ""
-    return f"QUESTION {_word(event.get('status'))}: {untrusted(prompt or '', REQUEST_CHARS)}"
+    return f"QUESTION {status_word(event.get('status'))}: {untrusted(prompt or '', REQUEST_CHARS)}"
 
 
 def _plan_line(event: Event) -> str | None:
@@ -235,22 +288,22 @@ def _plan_line(event: Event) -> str | None:
     return f"AGENT PLAN: {'; '.join(marks)}" if marks else None
 
 
-def _line(event: Event, *, report: bool, plan: bool) -> str | None:
+def board_line(event: Event, *, said: Quote, plan: bool) -> str | None:
+    """What the board's model reads of one event, or ``None`` when it says nothing."""
     kind = event.get("kind")
     if kind == "user_message":
         return _user_line(event)
     if kind == "assistant_text":
         if event.get("done") is not True:
             return None
-        limit = REPORT_CHARS if report else AGENT_CHARS
-        return f"AGENT: {untrusted(event.get('text') or '', limit)}"
+        return f"AGENT: {said(event.get('text') or '')}"
     if kind == "tool_call":
         title = event.get("title") or event.get("tool") or ""
-        head = f"TOOL {_word(event.get('status'))} {_word(event.get('tool_kind'))}"
+        head = f"TOOL {status_word(event.get('status'))} {status_word(event.get('tool_kind'))}"
         return f"{head}: {untrusted(title, TOOL_TITLE_CHARS)}"
     if kind == "approval":
         title = event.get("title") or event.get("tool") or ""
-        return f"APPROVAL {_word(event.get('status'))}: {untrusted(title, REQUEST_CHARS)}"
+        return f"APPROVAL {status_word(event.get('status'))}: {untrusted(title, REQUEST_CHARS)}"
     if kind == "question":
         return _question_line(event)
     if kind == "error":
@@ -262,6 +315,12 @@ def _line(event: Event, *, report: bool, plan: bool) -> str | None:
     return None
 
 
+class Told(Protocol):
+    """What a model is told of one event: a line, or ``None`` for nothing."""
+
+    def __call__(self, event: Event, *, said: Quote, plan: bool) -> str | None: ...
+
+
 def _last_at(events: Sequence[Event], wanted: str, *, done: bool = False) -> int:
     for at in range(len(events) - 1, -1, -1):
         event = events[at]
@@ -270,33 +329,37 @@ def _last_at(events: Sequence[Event], wanted: str, *, done: bool = False) -> int
     return -1
 
 
-def _fold_tools(lines: list[_Line]) -> list[_Line]:
+def _fold_tools(lines: list[Line]) -> list[Line]:
     """Keep a round's first and last tool lines, and say how many were left out between them."""
     tools = [at for at, line in enumerate(lines) if line.kind == "tool_call"]
     if len(tools) <= TOOL_HEAD + TOOL_TAIL:
         return lines
     hidden = set(tools[TOOL_HEAD:-TOOL_TAIL])
     first_hidden = tools[TOOL_HEAD]
-    folded: list[_Line] = []
+    folded: list[Line] = []
     for at, line in enumerate(lines):
         if at == first_hidden:
-            folded.append(_Line("tool_call", f"TOOL … ({len(hidden)} more)"))
+            folded.append(Line("tool_call", f"TOOL … ({len(hidden)} more)"))
         elif at not in hidden:
             folded.append(line)
     return folded
 
 
-def round_lines(item: Round) -> list[_Line]:
-    """One round as the model reads it, a line per event that says something."""
+def round_lines(item: Round, *, report: Quote = _as_report, told: Told = board_line) -> list[Line]:
+    """One round as the model reads it, a line per event that says something.
+
+    ``report`` quotes the last thing the agent said in it, which gets more room than the rest, and
+    ``told`` makes the line of an event.
+    """
     events = item.events
-    report = _last_at(events, "assistant_text", done=True)
+    reported = _last_at(events, "assistant_text", done=True)
     plan = _last_at(events, "todos")
-    lines: list[_Line] = []
+    lines: list[Line] = []
     for at, event in enumerate(events):
-        text = _line(event, report=at == report, plan=at == plan)
+        text = told(event, said=report if at == reported else _in_passing, plan=at == plan)
         if text is not None:
             kind = "user" if is_person_message(event) else str(event.get("kind"))
-            lines.append(_Line(kind, text))
+            lines.append(Line(kind, text))
     return _fold_tools(lines)
 
 
@@ -320,7 +383,7 @@ class Rendered:
     rounds_context: int
 
 
-def _compose(bodies: Sequence[tuple[str, list[_Line]]], queued: Sequence[str]) -> str:
+def _compose(bodies: Sequence[tuple[str, list[Line]]], queued: Sequence[str]) -> str:
     out: list[str] = []
     for number, (label, lines) in enumerate(bodies, start=1):
         out.append(f"--- round {number} · {label} ---" if label else f"--- round {number} ---")
@@ -329,12 +392,12 @@ def _compose(bodies: Sequence[tuple[str, list[_Line]]], queued: Sequence[str]) -
     return "\n".join(out)
 
 
-def _cut(lines: list[_Line], room: int) -> list[_Line]:
+def _cut(lines: list[Line], room: int) -> list[Line]:
     """A round over the cap alone: its person's message and as many of its last lines as fit."""
     head = [line for line in lines if line.kind == "user"]
     rest = [line for line in lines if line.kind != "user"]
     used = sum(len(line.text) + 1 for line in head) + _CUT_MARKER_ROOM + 1
-    tail: list[_Line] = []
+    tail: list[Line] = []
     for line in reversed(rest):
         if used + len(line.text) + 1 > room:
             break
@@ -343,32 +406,48 @@ def _cut(lines: list[_Line], room: int) -> list[_Line]:
     left_out = len(rest) - len(tail)
     if not left_out:
         return lines
-    return [*head, _Line("cut", f"… ({left_out} lines left out)"), *tail]
+    return [*head, Line("cut", f"… ({left_out} lines left out)"), *tail]
+
+
+def _fit(
+    bodies: Sequence[tuple[str, list[Line]]], queued: Sequence[str], max_chars: int
+) -> list[tuple[str, list[Line]]]:
+    """What of ``bodies`` is at most ``max_chars`` as text.
+
+    Over the cap, context rounds go first, oldest first, then the others, oldest first; the newest
+    round always stays, and on its own over the cap it keeps its person's message and its end.
+    """
+    kept = list(bodies)
+    while len(kept) > 1 and len(_compose(kept, queued)) > max_chars:
+        context = next((at for at, (label, _) in enumerate(kept) if label == CONTEXT), 0)
+        del kept[context]
+    if kept and len(_compose(kept, queued)) > max_chars:
+        label, lines = kept[-1]
+        others = len(_compose([(label, [])], queued))
+        kept[-1] = (label, _cut(lines, max_chars - others))
+    return kept
 
 
 def render(window: Window, queued: Sequence[str]) -> Rendered:
-    """The window as text, at most `WINDOW_MAX_CHARS` of it.
-
-    Over the cap, context rounds go first, oldest first, then new rounds, oldest first; the newest
-    round always stays, and on its own over the cap it keeps its person's message and its end.
-    """
-    bodies = [(label, round_lines(item)) for label, item in window.rounds]
-    partial = False
-    while len(bodies) > 1 and len(_compose(bodies, queued)) > WINDOW_MAX_CHARS:
-        context = next((at for at, (label, _) in enumerate(bodies) if label == CONTEXT), None)
-        if context is None:
-            partial = True
-        del bodies[0 if context is None else context]
-    if bodies and len(_compose(bodies, queued)) > WINDOW_MAX_CHARS:
-        label, lines = bodies[-1]
-        others = len(_compose([(label, [])], queued))
-        bodies[-1] = (label, _cut(lines, WINDOW_MAX_CHARS - others))
+    """The window as text, at most `WINDOW_MAX_CHARS` of it."""
+    read = [(label, round_lines(item)) for label, item in window.rounds]
+    bodies = _fit(read, queued, WINDOW_MAX_CHARS)
     return Rendered(
         text=_compose(bodies, queued),
-        partial=partial,
-        rounds_new=sum(1 for label, _ in bodies if label == NEW),
-        rounds_context=sum(1 for label, _ in bodies if label == CONTEXT),
+        partial=_count(bodies, NEW) < _count(read, NEW),
+        rounds_new=_count(bodies, NEW),
+        rounds_context=_count(bodies, CONTEXT),
     )
+
+
+def _count(bodies: Sequence[tuple[str, list[Line]]], wanted: str) -> int:
+    return sum(1 for label, _ in bodies if label == wanted)
+
+
+def newest(rounds: Sequence[Sequence[Line]], max_chars: int) -> str:
+    """The lines of some rounds, oldest first, as at most ``max_chars`` of text: what a suggested
+    reply is made from (A83)."""
+    return _compose(_fit([("", list(lines)) for lines in rounds], (), max_chars), ())
 
 
 def transcript(events: Iterable[Event]) -> str:

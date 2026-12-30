@@ -50,7 +50,11 @@ MEMBER_PASSWORD = "another-correct-horse-staple"
 FIXTURE_DIR = Path(__file__).resolve().parents[2] / "protocol" / "fixtures"
 #: A65: every AI feature's provider named, which a hosted gateway needs before it offers any.
 PROVIDER_NAMES = ProviderNames(
-    stt="Speech Co", polish="Polish Co", board="Board Co", live="Voice Co"
+    stt="Speech Co",
+    polish="Polish Co",
+    board="Board Co",
+    suggestions="Suggest Co",
+    live="Voice Co",
 )
 
 

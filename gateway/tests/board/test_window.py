@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from rc_gateway.board.limits import CONTEXT_ROUNDS, ROUNDS, WINDOW_MAX_CHARS
 from rc_gateway.board.window import (
     CONTEXT,
@@ -21,7 +23,7 @@ from rc_gateway.board.window import (
     untrusted,
 )
 
-from .fakes import person, reply, rounds, tool
+from .fakes import OWN_COMMANDS, OwnCommand, device_command, person, reply, rounds, tool
 
 Event = dict[str, Any]
 #: What an angle bracket in untrusted text becomes.
@@ -86,6 +88,57 @@ def test_sub_agent_events_are_left_out() -> None:
         seqs(item)
         for item in split_rounds(display_order([person(1, "go"), inner]), reached_start=True)
     ] == [[1]]
+
+
+# ---- commands the device answered itself ----
+
+
+def in_rounds(*events: Event) -> list[list[int]]:
+    found = split_rounds(display_order(events), reached_start=True)
+    return [seqs(item) for item in found]
+
+
+@pytest.mark.parametrize("command", OWN_COMMANDS)
+def test_a_command_the_device_answered_is_no_round(command: OwnCommand) -> None:
+    asked = command(4)
+    assert in_rounds(*rounds(1), *asked) == [[1, 2, 3]]
+    assert in_rounds(*rounds(1), *asked, *rounds(1, start=7)) == [[1, 2, 3], [7, 8, 9]]
+    window = select([*rounds(1), *asked], reached_start=True, through_seq=3)
+    assert window.has_new is False
+    # A conversation of nothing else has nothing to read.
+    assert select(asked, reached_start=True, through_seq=0).has_new is False
+
+
+@pytest.mark.parametrize("command", OWN_COMMANDS)
+def test_a_command_during_a_turn_leaves_its_round_whole(command: OwnCommand) -> None:
+    turn = [person(1, "go"), tool(2, "make"), *command(3), tool(6, "pytest"), reply(7, "done")]
+    assert in_rounds(*turn) == [[1, 2, 6, 7]]
+
+
+@pytest.mark.parametrize("command", OWN_COMMANDS)
+def test_a_command_is_none_of_the_rounds_a_fetch_looks_for(command: OwnCommand) -> None:
+    asked = [event for at in range(3) for event in command(100 + 3 * at)]
+    assert enough([*rounds(ROUNDS - 1), *asked], through_seq=0) is False
+    assert enough([*rounds(ROUNDS), *asked], through_seq=0) is True
+
+
+def test_a_report_answers_the_last_message_that_types_its_command() -> None:
+    later = person(3, "and the docs")
+    echo, report = device_command(2, "/usage today")
+    late = {**report, "seq": 5}
+    assert in_rounds(person(1, "go"), echo, later, reply(4, "on it"), late) == [[1], [3, 4]]
+    twice = [person(1, "/usage"), person(2, "/usage"), {**late, "seq": 3}, {**late, "seq": 4}]
+    assert in_rounds(*twice) == []
+    # The message was on a page that was not fetched.
+    assert in_rounds(late) == []
+
+
+def test_a_command_that_became_a_turn_keeps_its_round() -> None:
+    turn = [person(1, "/context"), reply(2, "18,100 of 400,000 tokens")]
+    assert in_rounds(*turn, *device_command(3)) == [[1, 2]]
+    # What another agent wrote is no command, and a tool that only mentions one is no report.
+    other = [person(3, "/status", "agent"), tool(4, "/status")]
+    assert in_rounds(*turn, *other) == [[1, 2, 3, 4]]
 
 
 # ---- selection ----
@@ -430,6 +483,13 @@ def test_a_transcript_holds_every_round_and_labels_none() -> None:
     many = [person(seq, "x" * 3000) for seq in range(1, 200)]
     assert transcript(many).count("USER: ") == 199
     assert len(transcript(many)) > WINDOW_MAX_CHARS
+
+
+@pytest.mark.parametrize("command", OWN_COMMANDS)
+def test_a_transcript_goes_without_the_commands_the_device_answered(command: OwnCommand) -> None:
+    turn = [person(1, "go"), reply(5, "done")]
+    assert transcript([*turn, *command(2)]) == transcript([*turn, *command(6)]) == transcript(turn)
+    assert transcript(command(1)) == ""
 
 
 def test_a_transcript_of_events_that_say_nothing_is_empty() -> None:

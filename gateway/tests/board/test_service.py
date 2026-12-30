@@ -11,6 +11,8 @@ import asyncio
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
+
 from rc_gateway.board.limits import (
     BACKOFF_SECONDS,
     CONCURRENT_CALLS,
@@ -24,8 +26,10 @@ from rc_gateway.board.store import BoardRow
 
 from .fakes import (
     DEVICE,
+    OWN_COMMANDS,
     OWNER,
     SESSION,
+    OwnCommand,
     Rig,
     answer,
     make_rig,
@@ -35,6 +39,7 @@ from .fakes import (
     settle,
     stored,
     told,
+    tool,
     until,
 )
 
@@ -198,6 +203,49 @@ async def test_nothing_new_in_what_was_read_calls_nothing_and_keeps_the_cursors(
     assert len(rig.host.history_reads()) == 2 and len(rig.model.calls) == 1
     row = await row_of(rig)
     assert (row.revision, row.checked_seq, row.through_seq) == (1, last + 3, last)
+
+
+@pytest.mark.parametrize("command", OWN_COMMANDS)
+async def test_a_command_the_device_answered_calls_nothing_and_is_read_over(
+    tmp_path: Path, command: OwnCommand
+) -> None:
+    rig = await make_rig(tmp_path)
+    last = behind(rig, 2)
+    connection = rig.app()
+    await rig.get(connection)
+    await told(rig, connection, "current")
+    asked = command(last + 1)
+    end = int(asked[-1]["seq"])
+    rig.host.history[SESSION].extend(asked)
+    rig.sessions.put(last_seq=end)
+    await rig.advance(MIN_INTERVAL_SECONDS)
+    sent = len(rig.host.updates(connection))
+    assert (await rig.get(connection))["result"]["status"]["state"] == "updating"
+    await told(rig, connection, "current", after=sent)
+    row = await row_of(rig)
+    assert (row.revision, row.checked_seq, row.through_seq) == (1, end, end)
+    assert len(rig.host.history_reads()) == 2 and len(rig.model.calls) == 1
+
+
+@pytest.mark.parametrize("command", OWN_COMMANDS)
+async def test_a_command_during_a_turn_does_not_reach_the_model(
+    tmp_path: Path, command: OwnCommand
+) -> None:
+    rig = await make_rig(tmp_path)
+    rig.host.history[SESSION] = [
+        person(1, "Fix the login bug"),
+        tool(2, "make"),
+        *command(3),
+        reply(6, "Fixed"),
+    ]
+    rig.sessions.put(last_seq=6)
+    await rig.get(rig.app())
+    await stored(rig, revision(1))
+    assert (
+        "--- round 1 · new ---\nUSER: Fix the login bug\nTOOL succeeded shell: make\nAGENT: Fixed\n"
+        in rig.model.conversation()
+    )
+    assert "/status" not in rig.model.conversation()
 
 
 async def test_the_pages_go_back_only_as_far_as_the_selection_needs(tmp_path: Path) -> None:

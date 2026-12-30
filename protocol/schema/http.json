@@ -152,7 +152,8 @@
         "polish_model": { "type": "string", "maxLength": 128 },
         "polish_strength": { "type": "string", "enum": ["moderate", "strong"] },
         "timeline_detail": { "type": "string", "enum": ["simple", "detailed"] },
-        "task_board": { "type": "boolean" }
+        "task_board": { "type": "boolean" },
+        "suggestions": { "type": "boolean" }
       }
     },
     "ConfigResponse": {
@@ -163,6 +164,7 @@
         "stt": { "$ref": "app_frames.json#/$defs/SttInfo" },
         "polish": { "$ref": "app_frames.json#/$defs/PolishInfo" },
         "board": { "$ref": "app_frames.json#/$defs/BoardInfo" },
+        "suggestions": { "$ref": "app_frames.json#/$defs/SuggestionsInfo" },
         "apps": { "$ref": "objects.json#/$defs/AppsInfo" },
         "push": {
           "type": "object",

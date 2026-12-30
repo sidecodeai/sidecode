@@ -76,6 +76,7 @@ CHECKS: dict[str, Callable[[Any], bool]] = {
     "polish_strength": _word("moderate", "strong"),
     "timeline_detail": _word("simple", "detailed"),
     "task_board": _boolean,
+    "suggestions": _boolean,
 }
 
 

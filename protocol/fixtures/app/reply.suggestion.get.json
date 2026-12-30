@@ -1,0 +1,9 @@
+{
+  "type": "reply",
+  "id": "0e4a2f7c-95d1-4c37-8a6b-3f1d2b7c9e58",
+  "ok": true,
+  "result": {
+    "text": "Yes, run the full suite and commit it",
+    "reason": null
+  }
+}

@@ -11,7 +11,7 @@ import pytest
 from rc_gateway.board.llm import ModelFailure
 from rc_gateway.summaries.limits import BACKOFF_SECONDS, CHUNK_CHARS
 
-from ..board.fakes import person
+from ..board.fakes import OWN_COMMANDS, OwnCommand, person, reply
 from .fakes import (
     DEVICE,
     OTHER_DEVICE,
@@ -136,6 +136,36 @@ async def test_events_that_are_never_stored_are_looked_for_once_and_cost_no_call
     assert rig.host.cursors() == [0, 2]
     assert len(rig.model.session_calls) == 1
     assert (await rig.stored())[SESSION].checked_seq == 4
+
+
+@pytest.mark.parametrize("command", OWN_COMMANDS)
+async def test_a_command_the_device_answered_is_read_over_and_costs_no_call(
+    tmp_path: Path, command: OwnCommand
+) -> None:
+    rig = await make_rig(tmp_path)
+    rig.open()
+    rig.say("m-1", "m-2")
+    before = row_of(await done(rig.ask()))
+    await rig.advance(61)
+    asked = command(3)
+    rig.add(*asked)
+    row = row_of(await done(rig.ask()))
+    assert row["summary_status"] == "current"
+    assert row["untrusted"]["summary"] == before["untrusted"]["summary"]
+    assert len(rig.model.session_calls) == 1
+    assert (await rig.stored())[SESSION].through_seq == asked[-1]["seq"]
+
+
+@pytest.mark.parametrize("command", OWN_COMMANDS)
+async def test_a_command_during_a_turn_does_not_reach_the_model(
+    tmp_path: Path, command: OwnCommand
+) -> None:
+    rig = await make_rig(tmp_path)
+    rig.open()
+    rig.add(person(1, "m-1"), *command(2), reply(5, "m-5"))
+    await done(rig.ask())
+    [call] = rig.model.session_calls
+    assert call.conversation == "--- round 1 ---\nUSER: m-1\nAGENT: m-5"
 
 
 async def test_a_session_that_said_nothing_yet_is_current_without_a_summary(

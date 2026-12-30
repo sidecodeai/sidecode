@@ -249,15 +249,15 @@ not apply to them; project and local settings do. Change it with `[claude] setti
   and no tunnel is involved.
 - **Credentials stay where they belong.** The agents' model credentials never leave the device, and
   the gateway cannot run an agent. The only model API keys it can hold are the operator's own: one
-  for speech-to-text, one for dictation polish, the task board and project summaries, and one for
-  the experimental voice assistant, and each is used for that alone.
+  for speech-to-text, one for dictation polish, the task board, project summaries and suggested
+  replies, and one for the experimental voice assistant, and each is used for that alone.
 - **The gateway forwards, it does not read.** It parses the routing envelope and the session
   summaries it indexes; message text, tool input and tool output pass through opaquely. What reads
   more is what somebody turned on. A connected app ([docs/MCP.md](docs/MCP.md)) is given the
-  messages it asks for. Where the operator has set them up, the voice assistant, the task board and
-  project summaries read conversations and send what they need to the operator's model provider, and
-  dictation polish sends it the conversation's last messages with the dictated text. None of these
-  passes on a tool's output, though an agent's reply may quote some.
+  messages it asks for. Where the operator has set them up, the voice assistant, the task board,
+  project summaries and suggested replies read conversations and send what they need to the
+  operator's model provider, and dictation polish sends it the conversation's last messages with the
+  dictated text. None of these passes on a tool's output, though an agent's reply may quote some.
 - **Accounts are separate.** Every device, session, pairing code and notification belongs to one
   account, and a request naming another account's resource is answered as if it did not exist.
 - **Pairing codes are single use**, expire in ten minutes and are stored hashed. Device tokens are

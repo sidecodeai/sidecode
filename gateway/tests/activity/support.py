@@ -54,5 +54,5 @@ async def hello(rig: HubRig, username: str = "admin", hub: Hub | None = None) ->
     """What an app of the account is sent first."""
     account = UserRecord(username, role="admin", state="active", created_at=1, last_login_at=None)
     return await (hub or rig.hub).app_hello_payload(
-        account, "1", stt={}, polish={}, board={}, apps={}, preferences={}
+        account, "1", stt={}, polish={}, board={}, suggestions={}, apps={}, preferences={}
     )

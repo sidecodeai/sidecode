@@ -87,6 +87,8 @@ own client over an in-process transport.
 | `rc_gateway/signins.py` | signing an account out everywhere: its login sessions and its connected apps |
 | `rc_gateway/board/` | the task board (A62): `board.get` and `board.refresh`, the boards followed for seven days, the updates that read a session's history from its device and ask the operator's model, their pacing and policy, `boards.sqlite3`, and every account's board turned off when `BOARD_PROVIDER_NAME` changes (A65) (`docs/ARCHITECTURE.md` § "The task board") |
 | `rc_gateway/summaries/` | project summaries for connected apps (A74): which sessions a folder's project has, reading each one's history forwards from its cursor in parts, the summaries and overviews a model writes, whose the deployment's policy says, one piece of work per project that its callers share, the limits and `summaries.sqlite3`; its tool is `mcp/tools/projects.py` (`docs/ARCHITECTURE.md` § "Project summaries") |
+| `rc_gateway/suggestions/` | suggested replies (A83): `suggestion.get`, whether a session waits for the person's message, its newest four rounds read from the device, what the model is told and how its answer is checked, the answers held in memory for a session's state, one call at a time per session and ten a minute per account, counted before the device is read, and at most eight requests waiting per socket |
+| `rc_gateway/ai_permissions.py` | turning an account permission (`task_board`, `suggestions`) off for every account when the gateway starts under another name of its provider (A65) |
 
 ## Docker
 

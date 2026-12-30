@@ -152,6 +152,9 @@
           "$ref": "#/$defs/BoardRefresh"
         },
         {
+          "$ref": "#/$defs/SuggestionGet"
+        },
+        {
           "$ref": "#/$defs/BoardUpdated"
         }
       ]
@@ -305,6 +308,10 @@
           "description": "Whether this gateway keeps task boards (A62); absent on a gateway older than A62, which offers no board.",
           "$ref": "#/$defs/BoardInfo"
         },
+        "suggestions": {
+          "description": "Whether this gateway suggests replies (A83); absent on a gateway older than A83, which suggests none.",
+          "$ref": "#/$defs/SuggestionsInfo"
+        },
         "apps": {
           "$ref": "objects.json#/$defs/AppsInfo"
         },
@@ -358,8 +365,23 @@
         "enabled"
       ]
     },
+    "SuggestionsInfo": {
+      "description": "Whether the gateway suggests replies (A83).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "provider_name": {
+          "$ref": "#/$defs/ProviderName"
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    },
     "ProviderName": {
-      "description": "A65: the third-party AI service behind the feature, as the operator wrote it in the gateway's .env (STT_PROVIDER_NAME, POLISH_PROVIDER_NAME, BOARD_PROVIDER_NAME): plain text, trimmed, at most 40 characters. Present whenever set, whatever enabled says; absent when unset, which means unnamed.",
+      "description": "A65: the third-party AI service behind the feature, as the operator wrote it in the gateway's .env (STT_PROVIDER_NAME, POLISH_PROVIDER_NAME, BOARD_PROVIDER_NAME, SUGGEST_PROVIDER_NAME): plain text, trimmed, at most 40 characters. Present whenever set, whatever enabled says; absent when unset, which means unnamed.",
       "type": "string",
       "minLength": 1,
       "maxLength": 40
@@ -2349,6 +2371,98 @@
         "id",
         "session_id"
       ]
+    },
+    "SuggestionGet": {
+      "description": "App -> gateway, handled by the gateway (A83): what the person may want to answer in a session whose agent has finished and waits.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/RequestBase"
+        }
+      ],
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "suggestion.get"
+        },
+        "session_id": {
+          "$ref": "objects.json#/$defs/Id"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "session_id"
+      ]
+    },
+    "ResultSuggestionGet": {
+      "description": "A text to suggest, or null and why there is none.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[^\\r\\n]+$"
+        },
+        "reason": {
+          "enum": [
+            null,
+            "none",
+            "not_waiting",
+            "off",
+            "unsupported",
+            "subscription_required",
+            "quota_exceeded",
+            "billing_not_configured",
+            "device_offline",
+            "history_unavailable",
+            "model_failed",
+            "rate_limited"
+          ]
+        }
+      },
+      "required": [
+        "text",
+        "reason"
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "properties": {
+            "text": {
+              "type": "null"
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "ReplySuggestionGet": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ReplyOk"
+        }
+      ],
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/$defs/ResultSuggestionGet"
+        }
+      }
     },
     "BoardRefresh": {
       "description": "App -> gateway, handled by the gateway (A62): update the board now; rebuild starts it over. Records and watches as board.get does.",

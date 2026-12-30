@@ -8,6 +8,7 @@
     "polish_model": "gpt-5.4-mini",
     "polish_strength": "moderate",
     "timeline_detail": "detailed",
-    "task_board": true
+    "task_board": true,
+    "suggestions": true
   }
 }

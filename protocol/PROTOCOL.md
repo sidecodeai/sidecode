@@ -325,9 +325,15 @@ gateway itself, as soon as it can (A36), or by an app retrying after a failure (
 object. A gateway older than A62 sends neither, and an app then offers no board anywhere; with
 `enabled: false` an app draws no board in a conversation and shows the setting disabled with a note.
 
+`suggestions` (A83) says whether this gateway suggests replies (6.2): `enabled` is true when its
+operator has configured a model for them. `hello` carries the same object. A gateway older than A83
+sends neither, and an app then offers no suggestions anywhere; with `enabled: false` an app asks for
+none and shows the setting disabled with a note.
+
 `provider_name` (A65) names the third-party AI service behind a feature, as the operator wrote it in
 the gateway's `.env`: `stt.provider_name` from `STT_PROVIDER_NAME`, `polish.provider_name` from
-`POLISH_PROVIDER_NAME` and `board.provider_name` from `BOARD_PROVIDER_NAME`; `GET
+`POLISH_PROVIDER_NAME`, `board.provider_name` from `BOARD_PROVIDER_NAME` and
+`suggestions.provider_name` from `SUGGEST_PROVIDER_NAME` (A83); `GET
 /api/live/status` carries `provider_name` from `LIVE_PROVIDER_NAME` beside `enabled`, `available`
 and `reason` (`docs/LIVE_ASSISTANT.md`). Each is plain text, trimmed, at most 40 characters —
 `Example AI`, say — and a gateway refuses to start with a longer one. It is present whenever it is
@@ -341,7 +347,8 @@ not its provider is named. With every name set, the objects read:
 {
   "stt": { "enabled": true, "languages": ["auto"], "streaming": false, "provider_name": "Example AI" },
   "polish": { "enabled": true, "provider_name": "Example AI" },
-  "board": { "enabled": true, "provider_name": "Example AI" }
+  "board": { "enabled": true, "provider_name": "Example AI" },
+  "suggestions": { "enabled": true, "provider_name": "Example AI" }
 }
 ```
 
@@ -361,6 +368,9 @@ not its provider is named. With every name set, the objects read:
     "enabled": true
   },
   "board": {
+    "enabled": true
+  },
+  "suggestions": {
     "enabled": true
   },
   "apps": {
@@ -426,6 +436,14 @@ one — an unset name becoming set, and a set one becoming unset, included — i
 for every account through the off path above, every board deleted, before it serves anyone; each
 person then agrees again to the service now named.
 
+`suggestions` (A83) is the account's permission for suggested replies (6.2) and is kept as
+`task_board` is: absent reads as false; only the person's turning it on, after the app has said what
+is sent, or off writes it, never an app's local value; it is account-wide and outlives a sign-out; an
+app lets the person turn it off whenever it is on and writes `true` only when the account can use it;
+a `PATCH` needs a login alone; devices ignore it; and a gateway that starts with another
+`SUGGEST_PROVIDER_NAME` than it last had turns it off for every account before it serves anyone.
+Turned off, the gateway forgets the suggestions it holds for the account.
+
 `fixtures/http/preferences.response.json`
 
 ```json
@@ -438,7 +456,8 @@ person then agrees again to the service now named.
     "polish_model": "gpt-5.4-mini",
     "polish_strength": "moderate",
     "timeline_detail": "detailed",
-    "task_board": true
+    "task_board": true,
+    "suggestions": true
   }
 }
 ```
@@ -3325,7 +3344,7 @@ account's session or device is answered `not_found`, exactly as one naming nothi
 
 | Type | Payload | When |
 | --- | --- | --- |
-| `hello` | `protocol`, `gateway_version`, `user`, `devices`, `sessions`, `stt`, `polish`, `board`, `apps`, `preferences`, `server_time` | First frame. `polish` (A29) may be absent on a gateway older than it, which means disabled; `apps` (A31) likewise, which means no minimum; `preferences` (A35) likewise, which means the switches it holds are not offered; `stt.streaming` (A57) likewise, which means live partials (3.5); `board` (A62) likewise, which means no task board (3.2); `stt.provider_name`, `polish.provider_name` and `board.provider_name` (A65) likewise, which means unnamed (3.2) |
+| `hello` | `protocol`, `gateway_version`, `user`, `devices`, `sessions`, `stt`, `polish`, `board`, `suggestions`, `apps`, `preferences`, `server_time` | First frame. `polish` (A29) may be absent on a gateway older than it, which means disabled; `apps` (A31) likewise, which means no minimum; `preferences` (A35) likewise, which means the switches it holds are not offered; `stt.streaming` (A57) likewise, which means live partials (3.5); `board` (A62) likewise, which means no task board (3.2); `suggestions` (A83) likewise, which means no suggested replies (3.2); `stt.provider_name`, `polish.provider_name` and `board.provider_name` (A65) likewise, which means unnamed (3.2) |
 | `device.updated` | `device` | A device connects, disconnects, is renamed or re-detects agents |
 | `device.removed` | `device_id` | A device is deleted |
 | `session.updated` | `session` | Any change to a session summary |
@@ -3461,6 +3480,9 @@ informational and for routing.
   "board": {
     "enabled": true
   },
+  "suggestions": {
+    "enabled": true
+  },
   "apps": {
     "ios": {
       "minimum_version": "0.1.0",
@@ -3592,6 +3614,7 @@ waits for an approval.
 | `session.seen` | `id`, `session_id` | `{}` |
 | `board.get` | `id`, `session_id` | `{board, status}`: the stored `Board` or null, and its `BoardStatus` (A62) |
 | `board.refresh` | `id`, `session_id`, `rebuild?` | `{status}` (A62) |
+| `suggestion.get` | `id`, `session_id` | `{text, reason}`: what the person may want to answer now, or `text: null` and why (A83) |
 | `pong` | – | none |
 
 `events` are the buffered events with `seq > since_seq`. Omitting `since_seq` returns an empty array,
@@ -3696,6 +3719,60 @@ sockets then receive `board.updated` with `board: null` and `state: off`), and w
 opened it for 30 days and none watches it. An update that ends after its board was deleted, or
 after the account turned the board off, writes nothing and sends nothing. Devices change nothing
 for A62.
+
+`suggestion.get` (A83) asks what the person may want to answer in a session whose agent has finished
+and waits. The gateway answers it itself, for a session the socket's account owns: another account's
+session is `not_found`, as an unknown one is, a gateway whose `suggestions.enabled` is false answers
+`unsupported`, and a missing `session_id` is `bad_request`. Every other outcome is a reply with
+`text`, a string of 1 to 100 characters in one line, or null, and `reason`, null beside a text:
+
+| `reason` | Meaning |
+| --- | --- |
+| `none` | Nothing is to be suggested here: the agent asked for nothing the conversation answers, or the model was not sure |
+| `not_waiting` | The session is not at rest after an answer of its agent: a turn runs or waits for the person, something is queued, the last round ended in an error or was stopped, or no round has ended yet |
+| `off` | The account's `suggestions` is off (3.2) |
+| `subscription_required`, `quota_exceeded`, `billing_not_configured`, `unsupported` | The deployment's policy, as the `unavailable` reasons of 4.12 |
+| `device_offline`, `history_unavailable`, `model_failed`, `rate_limited` | It cannot be told now |
+
+An app draws all of them alike, as no suggestion, and reads an unknown one so. The gateway reads the
+session's newest events from the device with `session.history` (6.4), `brief: true`, one page of at
+most 200, 5 s, and gives the model the newest four rounds (a round as in the task board's reading
+above), at most 8,000 characters: the person's messages, the agent's replies, the tools' names with
+how each ended, and the errors, and nothing else of what the board reads. The policy is asked before
+the device is read, and the model is given 10 s. An answer that breaks the bounds above, begins
+with `/`, `!`, `#`, `@` or `&`, which an agent's prompt gives a meaning of its own, or repeats the
+person's last message is none. The gateway keeps the answer, a `none` as well, in
+memory alone with the last event it read, so that the same state of a session is asked of the model
+once however many apps look at it; requests for one session at the same time share one answer, and at
+most ten model calls a minute are made for one account. Neither the text nor what it was made from is
+stored or logged. No device takes part beyond the history it answers.
+
+`fixtures/app/suggestion.get.json`
+
+```json
+{
+  "type": "suggestion.get",
+  "id": "0e4a2f7c-95d1-4c37-8a6b-3f1d2b7c9e58",
+  "session_id": "ad2c9abb-4a1e-470a-835c-228778fc17f0"
+}
+```
+
+`fixtures/app/reply.suggestion.get.json`
+
+```json
+{
+  "type": "reply",
+  "id": "0e4a2f7c-95d1-4c37-8a6b-3f1d2b7c9e58",
+  "ok": true,
+  "result": {
+    "text": "Yes, run the full suite and commit it",
+    "reason": null
+  }
+}
+```
+
+`fixtures/app/reply.suggestion.get.none.json` answers the same request with `text: null` and
+`reason: none`.
 
 `fixtures/app/board.get.json`
 
@@ -5392,9 +5469,10 @@ one app connection that asked. The gateway relays bytes and never reads them.
     on screen when its turn ends never keeps a dot: that conversation draws none and is left out of
     the count while its `session.seen` is on its way, so nothing flickers during the round trip.
     Signing out clears the badge (A47).
-23. **A third-party AI service gets nothing until the person agrees, and the app names it.** Four
+23. **A third-party AI service gets nothing until the person agrees, and the app names it.** Five
     features send what the person says or wrote to a third-party AI service through the gateway:
-    gateway transcription, AI polish, the voice assistant and the task board. Each asks first, on a
+    gateway transcription, AI polish, the voice assistant, the task board and suggested replies
+    (A83). Each asks first, on a
     screen of its own in the words of 8.1: what is sent and when, who receives it — the gateway's
     `provider_name` for that feature (3.2) in the named words, the unnamed words where it reports
     none — **Agree and continue** and **Not now**. Nothing is sent for a feature, and no microphone
@@ -5439,6 +5517,9 @@ one app connection that asked. The gateway relays bytes and never reads them.
       sends its messages: written `true` only from its disclosure, kept at sign-out, withdrawn by its
       switch, which deletes every board, and turned off by the gateway itself when the board's
       provider changes.
+    - **Suggested replies have the account's permission too,** `suggestions` (3.2), for the same
+      reason and by the same rules: turning the switch on in Settings shows the page of 8.1, and
+      agreeing on it writes `true`. Nothing outside Settings offers the feature (rule 29).
     - **Project summaries ask nothing (A74).** `get_project_summary` (3.10) has a model read the
       person's open sessions only when an app the person connected calls it. It is offered as every
       other tool of the connector is: no app has a permission page, a switch or a provider's name
@@ -5532,8 +5613,24 @@ one app connection that asked. The gateway relays bytes and never reads them.
     their way to what the line carries in about a second, so that a Stop pressed meanwhile does not
     wait behind them. To a device whose `uploads` is not true the bounds of 2.6 stand, and the app
     says why with the file's name: the computer's client is older, and an update lifts them.
+29. **A suggested reply is grey, and only ever a suggestion (A83).** While `suggestions.enabled` and
+    the account's `suggestions` are true, an app asks `suggestion.get` for the conversation it shows
+    once that conversation waits for a message: its window or screen is in front, the session is
+    `idle`, the person may write to it from here, nothing is queued or on its way, no approval,
+    question or plan waits, and the field is empty and has no file. It asks when a conversation in that
+    state is opened or comes to the front and 600 ms after one comes to that state, once for each state
+    of the transcript, and never again because of a null. What comes back is dropped when any of that no
+    longer holds or the transcript has gone on.
+    The text stands in the empty field in the place and the colour of the placeholder, in at most two
+    lines, with a small key cap **Tab** behind it on a computer and a small button (U12) in the field on
+    a phone. Tab, or the right arrow without another key, puts it into the field as if the person had
+    written it, the caret behind it; so does the button. Nothing else takes it, and Send stays
+    off while the field is empty: a suggestion is never sent before it was taken. Typing, a dictation, a
+    file or an input recalled from the history hides it, and it is back when the field is empty again and
+    nothing else has changed. It is not shown while a queued message is edited. A screen reader is told
+    of it as the field's hint (U13), not as the field's words.
 
-### 8.1 The words of the AI permissions, the dictation notices and the connection page (A65, A66, A71)
+### 8.1 The words of the AI permissions, the dictation notices and the connection page (A65, A66, A71, A83)
 
 Every app draws these words as they are, in both languages, on the screens the second table gives
 it, each from its own string table. `%@` is the gateway's `provider_name`, drawn verbatim — or, in
@@ -5600,6 +5697,18 @@ web's that says the same. M23 is intentionally unused.
 | B7 | new | Task board disclosure: fourth bullet | This permission is your account's, on every device, because the gateway makes the boards. Signing out does not withdraw it; turning the board off in Settings does, and deletes every board. | 此许可属于你的账户、对所有设备生效，因为看板由网关生成。退出登录不会撤回它；在“设置”中关闭看板会撤回它，并删除所有看板。 |
 | B8 | new | Settings › General › Reading › Task board: sentence, named | Lists what you asked for in each conversation, what is being done and what is left. For conversations you opened in the last 7 days, recent messages go through this gateway to %@, a third-party AI model provider, after each round and when you open them. Tool output is not sent. Nothing is sent while it is off, and turning it off deletes every board. | 为每个对话列出你提出的要求、正在做的和还剩下的。对你最近 7 天打开过的对话，每轮结束后和你打开时，最近的消息会经由此网关发送给第三方 AI 模型服务商 %@。工具输出不会发送。关闭时不会发送任何内容，关闭后会删除所有看板。 |
 | B9 | existing | Settings › General › Reading › Task board: sentence, unnamed | Lists what you asked for in each conversation, what is being done and what is left. For conversations you opened in the last 7 days, recent messages go through this gateway to a third-party AI model after each round and when you open them. Tool output is not sent. Nothing is sent while it is off, and turning it off deletes every board. | 为每个对话列出你提出的要求、正在做的和还剩下的。对你最近 7 天打开过的对话，每轮结束后和你打开时，最近的消息会经由此网关发送给第三方 AI 模型。工具输出不会发送。关闭时不会发送任何内容，关闭后会删除所有看板。 |
+| U1 | new (A83) | Suggested replies permission: title | Turn on suggested replies? | 开启智能提示？ |
+| U2 | new (A83) | Suggested replies permission: lead | When your agent has finished and waits for you, a reply you may want to give appears in grey in the empty message field. | 当 Agent 完成一轮、等你回复时，空输入框里会用灰字提示你可能想说的话。 |
+| U3 | new (A83) | Suggested replies permission: first bullet, named | When you have a conversation open and its agent has finished, its last few messages (yours, the agent's replies, the names of the tools it ran and its errors) go through this gateway to %@, a third-party AI model provider. Tool output is not sent. | 当你打开着一个对话、并且 Agent 已完成一轮时，该对话的最近几条消息（你的消息、Agent 的回复、它运行的工具名称和报错）会经由此网关发送给第三方 AI 模型服务商 %@。工具输出不会发送。 |
+| U4 | new (A83) | Suggested replies permission: first bullet, unnamed | When you have a conversation open and its agent has finished, its last few messages (yours, the agent's replies, the names of the tools it ran and its errors) go through this gateway to a third-party AI model chosen by this gateway's operator. Tool output is not sent. | 当你打开着一个对话、并且 Agent 已完成一轮时，该对话的最近几条消息（你的消息、Agent 的回复、它运行的工具名称和报错）会经由此网关发送给该网关运营者选用的第三方 AI 模型。工具输出不会发送。 |
+| U5 | new (A83) | Suggested replies permission: second bullet | A suggestion is never sent by itself. You put it into the field, change it if you like, and send it. | 提示不会自动发送。由你把它填入输入框，可以修改，再由你发送。 |
+| U6 | new (A83) | Suggested replies permission: third bullet | Replies can include anything an agent printed, such as secrets. Suggestions are made by AI and can be wrong. | 回复可能包含 Agent 打印的任何内容，例如密钥。提示由 AI 生成，可能有误。 |
+| U8 | new (A83) | Suggested replies permission: last paragraph | This permission is your account's, on every device. Signing out does not withdraw it; turning suggested replies off in Settings does. | 此许可属于你的账户、对所有设备生效。退出登录不会撤回它；在“设置”中关闭智能提示即可撤回。 |
+| U9 | new (A83) | Settings › General › Reading › Suggested replies: the switch's title | Suggested replies | 智能提示 |
+| U10 | new (A83) | Settings › General › Reading › Suggested replies: sentence, named | Suggests in the empty message field what you may want to answer when your agent waits for you. The last few messages of the conversation you have open go through this gateway to %@, a third-party AI model provider. Tool output is not sent. Nothing is sent while it is off. | 当 Agent 等你回复时，在空输入框里提示你可能想说的话。你打开着的对话的最近几条消息会经由此网关发送给第三方 AI 模型服务商 %@。工具输出不会发送。关闭时不会发送任何内容。 |
+| U11 | new (A83) | Settings › General › Reading › Suggested replies: sentence, unnamed | Suggests in the empty message field what you may want to answer when your agent waits for you. The last few messages of the conversation you have open go through this gateway to a third-party AI model. Tool output is not sent. Nothing is sent while it is off. | 当 Agent 等你回复时，在空输入框里提示你可能想说的话。你打开着的对话的最近几条消息会经由此网关发送给第三方 AI 模型。工具输出不会发送。关闭时不会发送任何内容。 |
+| U12 | new (A83) | The message field, phones: the button that takes a suggestion, its spoken name | Use suggestion | 填入提示 |
+| U13 | new (A83) | The message field: a suggestion as a screen reader says it | Suggested reply: %@ | 智能提示：%@ |
 | X2 | new | Add device, under its first paragraph | Messages you send go to your computer. The coding agent there sends them to its own AI provider, under your account with that provider. SideCode sends your messages to an AI service only for the AI features you turn on, and each one asks you first. | 你发送的消息会发到你的电脑。电脑上的 Coding Agent 会把它们发送给自己的 AI 服务商，使用的是你在该服务商的账户。只有在你开启的 AI 功能中，随码才会把你的消息发送给 AI 服务，并且每项功能都会先征求你的同意。 |
 | N1 | new; replaces "No on-device model for this language. Switch to gateway transcription in Settings." | Notice: the dictation language has no recognition on the device | %@ can't be recognised on this device. | 本机无法识别%@。 |
 | N2 | new | Notice: dictation is turned off on the device (iOS) | Dictation is turned off on this device. Turn on Enable Dictation in Settings > General > Keyboard. | 本机已关闭听写。请在“设置”>“通用”>“键盘”中打开“启用听写”。 |
@@ -5657,6 +5766,8 @@ Each screen draws its lines in this order, and each client has these:
 | Voice assistant switch's sentence | A10 or A11 | yes | yes | yes | yes | yes, new |
 | Task board disclosure | B1, B2, bullets B3 or B4, B5, B6, B7; S1, S2 | yes | yes | yes | yes | yes |
 | Task board switch's sentence | B8 or B9 | yes | yes | yes | yes | yes |
+| Suggested replies permission | U1, U2, bullets U3 or U4, U5, U6; U8; S1, S2 | yes | yes | yes | yes | yes |
+| Suggested replies switch and its sentence | U9, U10 or U11; behind the task board's | yes | yes | yes | yes | yes |
 | Pairing line | X2 | yes | yes | yes | yes | yes |
 | Notices N1 (with N7, and N8 where offered), N3 (S5), N5 (S6); S4 on each | N1, N3, N5 | yes | yes | — | — | — |
 | Notices N2, N4 (S5); S4 on each | N2, N4 | yes | — | — | — | — |
@@ -5795,6 +5906,13 @@ with A65: the words carry `%@` for the gateway's name.
 - [ ] Reports `board.enabled` in `hello` and `GET /api/config`; answers `board.get` and
       `board.refresh` itself under session ownership (`not_found` otherwise) and `unsupported` when it
       keeps no boards; never answers a plan or quota refusal as a reply error (A62).
+- [ ] Reports `suggestions.enabled` and `suggestions.provider_name` in `hello` and `GET /api/config`;
+      answers `suggestion.get` itself under session ownership (`not_found` otherwise), `unsupported`
+      when it suggests none, and every policy, device and model outcome as `text: null` with its
+      `reason`; asks the policy before the device and the device before the model; calls the model
+      once for one state of a session, at most ten times a minute for an account; stores and logs
+      no text; turns `suggestions` off for every account when it starts with another
+      `SUGGEST_PROVIDER_NAME` (A83).
 - [ ] Reads a board's input only with `session.history` (brief, newest pages, ≤ 3 × 200 events) on
       its own account, and only for a session an app of the account opened in the last seven days
       while `task_board` was on; updates such a session's board 20 s after each turn ends whether or
@@ -6369,6 +6487,9 @@ with A65: the words carry `%@` for the gateway's name.
       item text as plain text; keeps the highest `revision`, decoded as a 64-bit integer, and
       clears the board on a frame with `board: null`; never writes `task_board` from a local value,
       and always lets the person turn it off while it is on (A62).
+- [ ] Asks for a suggested reply only under rule 29, draws every `text: null` as no suggestion, puts a
+      text into the field only by Tab, the right arrow or its button, never sends one that was not
+      taken, and writes `suggestions: true` only from the page of 8.1 (A83).
 - [ ] Labels `antigravity` "Antigravity" in every interface language, with the generic letter
       mark until the app ships an official one; names the provider `google` "Google"; and draws
       Antigravity from its capabilities and `control` alone, with nothing of its own beyond the
@@ -7714,3 +7835,15 @@ off its screen. A new model is used from the turn's next request on, a new effor
 on. The `Session` says the new values at once, and the rows of the turn that still name the old effort
 do not bring it back. `/compact`, `/rename` and `/exit` still need an idle terminal. No message changes
 and an app needs nothing new. See 6.3 and 9.
+
+**2026-12-30 A83 — A reply is suggested where the agent waits for one.** An agent often ends with a
+question whose answer is plain, "Shall I commit this?", and the person has to type the whole of it.
+`suggestion.get` (6.2) asks the gateway for the reply the person may want to give; the gateway has a
+model read the newest four rounds of that session and answers with one line, or with none when
+nothing is plain. An app draws it in grey in the empty field; Tab, the right arrow or a button takes
+it, and nothing sends it but the person (rule 29). It is off until the person turns it on in Settings on a page that says
+what is sent and to whom (8.1, the U lines), and the permission is the account's `suggestions` (3.2).
+A deployment's policy admits it as it does the task board's updates. The gateway makes one call for one state of a
+session, keeps its answer in memory alone and logs no text; devices change nothing. A gateway or an app from before
+the amendment offers none. `fixtures/app/suggestion.get.json`, `reply.suggestion.get.json` and
+`reply.suggestion.get.none.json` are the worked examples. See 3.2, 6.1, 6.2, 8 (rules 23 and 29), 8.1 and 9.

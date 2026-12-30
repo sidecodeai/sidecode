@@ -128,8 +128,8 @@ async def test_a_database_from_before_the_settings_preferences_gains_the_columns
     # The row written before A41 keeps the switch it had, with no Settings preference set.
     assert await store.get("ada") == Preferences(resume_after_limit=True)
     # And the columns the migration added are usable, on that row and after a reopen.
-    written = await store.patch("ada", {"language": "zh-Hans"})
-    assert written == Preferences(resume_after_limit=True, language="zh-Hans")
+    written = await store.patch("ada", {"language": "zh-Hans", "suggestions": True})
+    assert written == Preferences(resume_after_limit=True, language="zh-Hans", suggestions=True)
     assert await PreferenceStore(path).get("ada") == written
 
 
@@ -174,11 +174,10 @@ def test_patch_sets_the_switch_and_returns_the_whole_object(
     patch = fixture("http", "preferences.patch.request.json")
     response = client.patch("/api/preferences", json=patch, headers=auth)
     assert response.status_code == 200
-    assert response.json() == {"preferences": {"resume_after_limit": True, "task_board": True}}
-    assert client.get("/api/preferences", headers=auth).json()["preferences"] == {
-        "resume_after_limit": True,
-        "task_board": True,
+    assert response.json() == {
+        "preferences": {"resume_after_limit": True, "task_board": True, "suggestions": True}
     }
+    assert client.get("/api/preferences", headers=auth).json() == response.json()
 
 
 def test_preferences_need_a_credential(client: TestClient) -> None:
@@ -253,6 +252,9 @@ def test_a_non_boolean_switch_is_a_bad_request(client: TestClient, auth: dict[st
         {"task_board": "on"},
         {"task_board": 1},
         {"task_board": None},
+        {"suggestions": "on"},
+        {"suggestions": 1},
+        {"suggestions": None},
     ],
 )
 def test_a_value_the_schema_does_not_allow_is_refused_and_stores_nothing(
@@ -362,13 +364,14 @@ def test_a_change_reaches_every_app_and_device_of_the_account(
     assert theirs["preferences"] == {"resume_after_limit": True}
 
 
-def test_the_task_board_switch_reaches_the_apps_and_never_a_device(
-    client: TestClient, auth: dict[str, str]
+@pytest.mark.parametrize("permission", ["task_board", "suggestions"])
+def test_a_permission_of_the_gateways_own_reaches_the_apps_and_never_a_device(
+    client: TestClient, auth: dict[str, str], permission: str
 ) -> None:
-    """A62: absent reads as off, the apps are told when it changes, and devices ignore it."""
+    """A62, A83: absent reads as off, the apps are told when it changes, and devices ignore it."""
     enrolled = enroll_device(client, auth)
     headers = {"Authorization": f"Bearer {enrolled['device_token']}"}
-    assert "task_board" not in client.get("/api/preferences", headers=auth).json()["preferences"]
+    assert permission not in client.get("/api/preferences", headers=auth).json()["preferences"]
     with client.websocket_connect("/ws/device", headers=headers) as device:
         device.send_json(device_hello())
         drain_until(device, "preferences")
@@ -377,28 +380,31 @@ def test_the_task_board_switch_reaches_the_apps_and_never_a_device(
             # The device hears of the change the switch makes, and only of that one.
             client.patch(
                 "/api/preferences",
-                json={"task_board": True, "timeline_detail": "detailed"},
+                json={permission: True, "timeline_detail": "detailed"},
                 headers=auth,
             )
             announced = drain_until(app, "preferences.updated")
             pushed = drain_until(device, "preferences")
-    assert announced["preferences"]["task_board"] is True
+    assert announced["preferences"][permission] is True
     assert pushed["preferences"] == {"resume_after_limit": False, "timeline_detail": "detailed"}
     with client.websocket_connect("/ws/device", headers=headers) as device:
         device.send_json(device_hello())
         device.receive_json()
-        assert "task_board" not in device.receive_json()["preferences"]
+        assert permission not in device.receive_json()["preferences"]
 
 
-def test_the_task_board_turns_off_on_a_gateway_that_keeps_no_boards(
-    client: TestClient, auth: dict[str, str]
+@pytest.mark.parametrize(
+    ("permission", "feature"), [("task_board", "board"), ("suggestions", "suggestions")]
+)
+def test_a_permission_turns_off_on_a_gateway_that_does_not_offer_the_feature(
+    client: TestClient, auth: dict[str, str], permission: str, feature: str
 ) -> None:
-    """A62: turning it off is a preference write any signed-in account may make, boards or not."""
-    assert client.get("/api/config", headers=auth).json()["board"] == {"enabled": False}
-    client.patch("/api/preferences", json={"task_board": True}, headers=auth)
-    response = client.patch("/api/preferences", json={"task_board": False}, headers=auth)
+    """A62, A83: turning it off is a preference write any signed-in account may make."""
+    assert client.get("/api/config", headers=auth).json()[feature] == {"enabled": False}
+    client.patch("/api/preferences", json={permission: True}, headers=auth)
+    response = client.patch("/api/preferences", json={permission: False}, headers=auth)
     assert response.status_code == 200
-    assert response.json()["preferences"]["task_board"] is False
+    assert response.json()["preferences"][permission] is False
 
 
 def test_a_one_field_change_announces_the_whole_object(

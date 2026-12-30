@@ -7,7 +7,7 @@ do. `protocol/PROTOCOL.md` is the normative contract; this document explains the
 
 | Component | Runs on | Owns |
 | --- | --- | --- |
-| `rc_gateway` | Your VPS, in Docker | Authentication, device enrollment, routing between apps and devices, the session index, a bounded replay buffer, the speech-to-text proxy, dictation polish, push, the MCP connector and its OAuth server (A71), the project summaries for connected apps (A74), and serving the web app and the installer |
+| `rc_gateway` | Your VPS, in Docker | Authentication, device enrollment, routing between apps and devices, the session index, a bounded replay buffer, the speech-to-text proxy, dictation polish, push, the MCP connector and its OAuth server (A71), the project summaries for connected apps (A74), the suggested replies (A83), and serving the web app and the installer |
 | `rc-client` | Every developer machine | Agent discovery, session lifecycle, the Claude, Codex, Grok Build and pi adapters, terminal-session mirroring and attaching, the full event history, and the local `seq` counter |
 | `web` | A browser | The four screens, live rendering of the block timeline, voice capture, Web Push |
 | SideCode apps | iPhone, iPad, Android, Mac, Windows | Distributed separately, not in this repository. The same screens natively, speaking the same `WS /ws/app` and `/api` surface as the web app to any gateway, the official one or yours; on-device or gateway dictation; their own notifications (§ "Push") |
@@ -23,7 +23,8 @@ history, and pushes it to the gateway as `session.event`. The gateway appends it
 replay buffer, stamps `device_id` (amendment A5), and fans it out to the app connections subscribed
 to that session. Nothing of the event is stored beyond the buffer and the session's latest summary
 object. (Two features keep something made from conversations: the task board, once the person has
-turned it on, and the project summaries a connected app asks for, both below.)
+turned it on, and the project summaries a connected app asks for, both below. A suggested reply is
+held in memory alone.)
 
 **App to device.** An app sends a request such as `session.send` on `/ws/app`. The gateway resolves
 the owning device, adds `device_id` when the request is addressed by `session_id`, stamps an opaque
@@ -42,8 +43,9 @@ The gateway routes without looking inside: it parses the envelope (`type`, `id`,
 `session_id`, `seq`) and the `Session` summaries it indexes, and treats message text, tool input and
 tool output as opaque bytes bounded by size limits. One reader follows the events themselves, in
 memory: the line a list draws under a session's title (A73, "What a session is doing, in one line").
-The voice assistant, the task board, the MCP connector and the project summaries read conversations
-for what they do, and dictation polish is given messages by the app; each has its section below.
+The voice assistant, the task board, the MCP connector, the project summaries and the suggested
+replies read conversations for what they do, and dictation polish is given messages by the app; each
+has its section below.
 
 ### What one process is allowed to hold
 
@@ -742,14 +744,13 @@ sense with the screen in front of the speaker — "the green blinking thing" for
 status dot. Sent as-is it makes the agent guess. So the gateway can hold one more key of the
 operator's (A29): `POLISH_BASE_URL` and `POLISH_API_KEY` name an OpenAI-compatible provider, and
 with them set the gateway serves that provider's models at `GET /api/polish/models` and polishes a
-dictation at `POST /api/polish`. Apart from the voice assistant, the task board and the project
-summaries below, this is the only language model the gateway calls, it does so only when an app
-asks, and the request is the app's own words: the dictated text, the model and strength the user
-chose in Settings, a language hint, and up to twenty of the conversation's most recent user and
-assistant messages exactly as the app shows them.
-The gateway never reads a device's history for this, stores nothing from the call, and hands the
-answer back to the app alone — it is a draft in the composer, and sending it is still the person's
-action.
+dictation at `POST /api/polish`. Apart from the voice assistant, the task board, the project
+summaries and the suggested replies below, this is the only language model the gateway calls, it
+does so only when an app asks, and the request is the app's own words: the dictated text, the model
+and strength the user chose in Settings, a language hint, and up to twenty of the conversation's
+most recent user and assistant messages exactly as the app shows them. The gateway never reads a
+device's history for this, stores nothing from the call, and hands the answer back to the app alone
+— it is a draft in the composer, and sending it is still the person's action.
 
 Two strengths, fixed in the protocol so both apps and the prompt agree. *Moderate* removes fillers,
 false starts and repetitions, corrects what the recogniser plainly misheard, punctuates, and keeps
@@ -787,19 +788,23 @@ list of the person's requests and where each stands, made by a language model fr
 conversation's recent rounds. It lives in `gateway/rc_gateway/board/`, and nothing of it runs on a
 device: `rc-client` did not change.
 
-*Where the input comes from.* The replay buffer cannot be the source: only sixteen sessions have one,
-it is empty after a restart, and it holds deltas and status. The gateway instead reads the
+*Where the input comes from.* The replay buffer cannot be the source: only sixteen sessions have
+one, it is empty after a restart, and it holds deltas and status. The gateway instead reads the
 conversation from the device itself, with the same `session.history` an app sends (brief, A60), on
 its own account as A56's catch-up does, through `Hub.ask_device`: the newest page of 200 events,
 then older ones only while the selection could still need them, at most three, 5 s and 4 MiB each,
 and one board read per device at a time. A round is a message the person sent (`source` `remote`,
 `terminal` or `queue`) and everything after it in display order (`first_seq ?? seq`) until the next
-one. A new board reads the newest ten rounds; a later update reads the rounds after the last one it
-read and two before them for context; the session's queued messages, from the hub's A6 snapshot,
-come last. The window is rendered as plain lines, at most 20,000 characters (context rounds dropped
-first, then the oldest new ones, never the newest), and every string in it is untrusted: flattened
-to one line, its angle brackets replaced so it can open no tag, and cut. Tool input and output,
-thinking and notices are never rendered at all.
+one. A command the device answered itself (`/status`, `/skills` and Codex's reports, A82) is in no
+round: `window.py` drops the message that typed it and the block that answers it before anything
+counts rounds, so one alone asks the model nothing, one in the middle of a turn does not cut its
+round in two, and the project summaries and the suggested replies read the same conversation. A
+command that became a turn of the agent keeps its round. A new board reads the newest ten rounds; a
+later update reads the rounds after the last one it read and two before them for context; the
+session's queued messages, from the hub's A6 snapshot, come last. The window is rendered as plain
+lines, at most 20,000 characters (context rounds dropped first, then the oldest new ones, never the
+newest), and every string in it is untrusted: flattened to one line, its angle brackets replaced so
+it can open no tag, and cut. Tool input and output, thinking and notices are never rendered at all.
 
 *What the model does.* One chat completion: a fixed system message that names both inputs as data,
 and a user message with the current board as JSON and the window. The answer is parsed leniently
@@ -953,6 +958,86 @@ and an overview's alike. A session or an overview that is held back is answered 
 with the reason and the time when asking again helps. The chat client, the hourly count, the
 back-off, the history reader and the rendering are the board's own, with other numbers.
 
+## Suggested replies
+
+An agent often ends with a question whose answer is plain, "Shall I commit this?", and the person
+had to type the whole of it. A suggested reply (A83) is the line they may want to answer with, made
+by a language model from the newest rounds of the conversation and drawn by the app in grey in the
+empty message field. The gateway never sends one: only the person takes it over, and it then goes
+out as a message they wrote. It lives in `gateway/rc_gateway/suggestions/` and is built from the task
+board's parts with other numbers (`limits.py`); nothing of it runs on a device.
+
+*What starts it.* An app's `suggestion.get` and nothing else: no timer, and nothing a session does.
+An app asks when it shows a conversation that waits for a message (PROTOCOL 8, rule 29). Each
+request is answered in a task of its own, since a device and a model can take their time, so the
+socket reads on meanwhile. A socket has at most eight of them waiting (`waiting.py`): one more is
+answered `rate_limited` on the spot, and those of a socket that closes end with it. What was being
+made for them goes on, for the other apps that show the conversation and for this one if it returns.
+
+*Who may, on whose model.* First the account's own permission, the preference `suggestions`, off
+until the person turned it on in an app that had said what is sent and to whom. Then a policy the
+service is given, by the task board's own interface (`board/policy.py`): a self-hosted gateway's
+`OperatorPolicy` suggests replies to every account on the operator's polish provider with
+`SUGGEST_MODEL`. A deployment that passes a policy of its own may refuse an account with one of the
+board's four reasons; the refusal is the reply's `reason` beside a null `text`, never a reply error,
+and one that came with a call answers for its account for 60 seconds before the policy is asked again
+(`board/admission.py`, which the project summaries use too). With no model there is no service at
+all: `suggestion.get` answers `unsupported`.
+
+*When the model is called.* Only for a session that waits for the person's next message, which is
+decided here and never by the model (`moment.py`). The index must have it `idle` with nothing
+queued, and the last round of its history must have ended with the agent's own finished words: no
+approval or question open, no error after them, and a turn that was completed, not stopped. What is
+cheap comes first (`service.py`, `runner.py`): the permission, the policy, the session's state and
+the answer held for it take no request to anyone; then come the calls of the last minute, and only
+after them the device. Requests for one session at the same time share one piece of work,
+and one that finds the session has gone on meanwhile looks again.
+
+*Where the input comes from.* From the device, as for the task board and through the same reader
+(`board/history.py`): one page of the brief `session.history`, its newest 200 events, in at most
+5 s. Of it the model is given the newest four rounds, at most 8,000 characters, the oldest left out
+first, rendered by the board's `window.py` with fewer lines (`lines.py`): only what the permission
+page names, which is what the person and the agent wrote, the names of the tools with how each
+ended, and the errors. A tool's title is not told, because for a shell it is the command; neither
+are approvals, questions, plans and what other agents or background tasks wrote into the
+conversation, all of which the board reads. Every string is flattened and quoted as the data it is.
+Of the agent's last words both the beginning and the end are kept, because what it asks stands at
+the end.
+
+*What the model does.* One chat completion of at most 1000 output tokens and ten seconds, with a
+fixed system message that names the conversation as data (`prompt.py`): the reply the person would
+most likely give, in the language they write in, or none when the agent asked for nothing the
+conversation answers. The gateway checks what comes back (`answer.py`): one printable line of at
+most 100 characters that does not repeat the person's last message and does not begin with `/`, `!`,
+`#`, `@` or `&`, which an agent's prompt gives a meaning of its own: `!` runs a shell command without
+an approval. Anything else is none.
+
+*What is kept.* Nothing on disk. In memory (`held.py`) stands the last answer of a session, "nothing
+to suggest" as well, with the last event it was made from, so one state of a session is asked of the
+model once however many apps show it. It is forgotten as soon as the conversation goes on: when the
+device reports the session as no longer at rest, and when a device that was away says hello and the
+session did not come back at rest with the number it had, so a link that drops costs no second call.
+A command the device answered itself begins no turn: the history is read once more and the same
+answer given. At most 2,000 sessions have one, and the one longest unasked goes first. A completion
+with nothing usable in it is held as "nothing to suggest", because it was paid for; a call that
+failed, by an error sent as a success as well, is not held, so the next request tries again. Turning
+the preference off, disabling or deleting the account, and removing the session or the device forget
+the answers and end those being made, as a turn that begins does, and a restart forgets them all.
+The one log line a suggestion writes (`suggestion run`) holds ids, counts and timings, never what
+was read or suggested.
+
+*Limits.* At most ten model calls a minute for an account. A call is counted before the device is
+asked for the history and not given back when none is made after all, so at most ten histories are
+read in a minute too, two at a time from one device. The board's pacing of an update a minute and
+its back-off do not apply: a person looks at the session and an answer that comes late is of no use,
+so an app that gets none shows nothing and does not ask again for that state.
+
+*A changed provider.* The permission was given to a provider by name, as the task board's was (A65).
+`ai_permissions.py` runs at each start, before anyone is served and whether or not the feature is
+on: when `SUGGEST_PROVIDER_NAME`, or for the board `BOARD_PROVIDER_NAME`, is not the name recorded
+in `preferences.sqlite3`, it turns that permission off for every account and then records the new
+name.
+
 ## A terminal on a device
 
 A device row opens a shell on that machine (A38, `docs/DESIGN.md` § "The terminal"). It is not
@@ -1021,6 +1106,12 @@ word lists of `language`, `polish_strength` and `timeline_detail`, booleans for 
 a non-empty `stt_language` of at most 32 characters, a `polish_model` of at most 128 where empty
 means no model — and answers `bad_request` to anything else. The device client reads the switch
 and ignores the rest.
+
+Two more are permissions to send conversations to an AI provider, `task_board` (A62) and
+`suggestions` (A83). They are absent, which reads as off, until the person answers the app's own
+page about them, and an app never writes one up by itself. The gateway and the apps act on them, so
+no device is sent them. Beside the rows stands the provider's name each was last given under, and a
+start under another name turns that one off for everybody ([Suggested replies](#suggested-replies)).
 
 `GET` and `PATCH /api/preferences` read and write the caller's own account and nothing else: no
 path here names a username. A `PATCH` sets the fields it names and leaves the others alone; if
@@ -1145,8 +1236,8 @@ sessions delivered to that person's phone.
 
 | Where | What |
 | --- | --- |
-| Gateway `DATA_DIR` | `auth.sqlite3` (issued login sessions and the MCP connector's grants and token hashes, A71), `devices.sqlite3` (devices, pairing codes — both hashed — and, between a clean stop and the next start, the ids of the devices that were online and when, A56), `sessions.sqlite3` (the latest summary per session, with its `unseen` mark in a column of its own, A47), `push.sqlite3` (Web Push subscriptions, APNs tokens, a delivery journal), `users.sqlite3` (the accounts and their hashed passwords), `preferences.sqlite3` (one row of preferences per account, A35, A41), `boards.sqlite3` (one task board per session an app opened with the account's board on, A62), `summaries.sqlite3` (on a gateway that makes project summaries, one per open session a connected app asked about, A74), `session_secret` and `vapid_private.pem`. The databases and both secrets are created at 0600 |
-| Gateway memory | Live connections, the per-session replay buffer, the overviews of projects (A74), and a cache in front of the login-session store that also holds the event which closes a socket the moment its session is signed out |
+| Gateway `DATA_DIR` | `auth.sqlite3` (issued login sessions and the MCP connector's grants and token hashes, A71), `devices.sqlite3` (devices, pairing codes — both hashed — and, between a clean stop and the next start, the ids of the devices that were online and when, A56), `sessions.sqlite3` (the latest summary per session, with its `unseen` mark in a column of its own, A47), `push.sqlite3` (Web Push subscriptions, APNs tokens, a delivery journal), `users.sqlite3` (the accounts and their hashed passwords), `preferences.sqlite3` (one row of preferences per account, A35, A41, and the provider names the task board and the suggested replies were allowed under, A65), `boards.sqlite3` (one task board per session an app opened with the account's board on, A62), `summaries.sqlite3` (on a gateway that makes project summaries, one per open session a connected app asked about, A74), `session_secret` and `vapid_private.pem`. The databases and both secrets are created at 0600 |
+| Gateway memory | Live connections, the per-session replay buffer, the overviews of projects (A74), the last suggested reply of a session (A83), and a cache in front of the login-session store that also holds the event which closes a socket the moment its session is signed out |
 | Device `~/.rc-client` | `config.toml` at 0600 (gateway origin, device id, device token, name), `state/rc-client.sqlite3` (sessions, events, a key-value table, and request ids for `session.send` idempotency), `state/attachments/`, `state/channel.sock` and `state/claude-mcp.json` for the attachment, `state/daemon.lock` (the single-instance lock), `bin/claude` when the shim is installed, `logs/` |
 | Browser | The session cookie, plus whatever the service worker caches of the built app |
 
@@ -1205,7 +1296,7 @@ deliberately absent: a device is one person's machine.
 
 ## The contract
 
-`protocol/PROTOCOL.md` is normative. Its amendments (A1…A74, dated at the end of it) are all part of
+`protocol/PROTOCOL.md` is normative. Its amendments (A1…A83, dated at the end of it) are all part of
 the frozen contract; the first eleven, which shaped the architecture above, are:
 
 | Amendment | Ruling |

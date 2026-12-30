@@ -22,7 +22,7 @@ from ..preference_store import Preferences
 from .follow import FollowedSet
 from .history import Frame
 from .limits import CONCURRENT_CALLS
-from .pacing import HourlyCalls, Verdicts
+from .pacing import RecentCalls, Verdicts
 from .policy import BoardPolicy
 from .store import BoardRow, BoardStore
 from .watchers import Watchers
@@ -77,7 +77,7 @@ class Context:
     clock: Callable[[], float]
     watchers: Watchers
     followed: FollowedSet = field(default_factory=FollowedSet)
-    hourly: HourlyCalls = field(default_factory=HourlyCalls)
+    hourly: RecentCalls = field(default_factory=RecentCalls)
     verdicts: Verdicts = field(default_factory=Verdicts)
     #: The reason of each session's last failure that earned a back-off, for the status it reads.
     #: Memory only: after a restart a board still backing off reads the generic `model_failed`,

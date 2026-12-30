@@ -13,6 +13,9 @@
   "board": {
     "enabled": true
   },
+  "suggestions": {
+    "enabled": true
+  },
   "apps": {
     "ios": {
       "minimum_version": "0.1.0",
