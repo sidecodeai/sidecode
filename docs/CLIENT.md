@@ -1418,8 +1418,9 @@ are counted apart from the limit attempts above and are kept in memory, so a res
 of them starts the count again. Everything else drops the resume at once, as before: a Claude that
 cannot start, a request the device cannot read. A terminal that really was closed therefore costs
 three minutes of rows, `rescheduled` each time, before the `dropped` that it always got. A resume the
-person took back during such a wait, by a message, in an app or with the switch, stays away: whatever
-its send then meets, it is neither put off nor `dropped`. Resumes that fall due together, as those of
+person took back during such a wait, by a message, in an app or with the switch, is neither put off
+nor `dropped` when its send fails; if the bridge comes in time it still goes out, since the apps have
+been told `fired`. Resumes that fall due together, as those of
 several sessions one limit stopped do, go out one after another, and one that was taken back or moved
 before its turn came is not sent.
 
