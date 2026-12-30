@@ -34,7 +34,10 @@ class BoardRefusal(Exception):
 
 class BoardPolicy(Protocol):
     async def quick(self, username: str) -> str | None:
-        """The reason the account's boards cannot be updated, from local state alone, or None."""
+        """The reason the account's boards cannot be updated, from local state alone, or None.
+
+        Asked again after ``admit`` as well, by work that has waited since.
+        """
         ...
 
     async def admit(self, username: str) -> BoardModel:

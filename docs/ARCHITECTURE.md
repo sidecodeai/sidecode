@@ -997,8 +997,11 @@ queued, and the last round of its history must have ended with the agent's own f
 approval or question open, no error after them, and a turn that was completed, not stopped. What is
 cheap comes first (`service.py`, `runner.py`): the permission, the policy, the session's state and
 the answer held for it take no request to anyone; then come the calls of the last minute, and only
-after them the device. Requests for one session at the same time share one piece of work,
-and one that finds the session has gone on meanwhile looks again.
+after them the device. A policy's answer may change while the device is waited for, which can take
+over a minute for one that updates and is behind other reads. So what the gateway holds of the policy
+itself is asked again right before the history is requested (`board/asking.py`) and once more before
+the model is; a call the model already has may finish. Requests for one session at the same time
+share one piece of work, and one that finds the session has gone on meanwhile looks again.
 
 *Where the input comes from.* From the device, as for the task board and through the same reader
 (`board/history.py`): one page of the brief `session.history`, its newest 200 events, in at most

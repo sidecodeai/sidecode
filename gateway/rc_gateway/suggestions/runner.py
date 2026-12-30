@@ -7,6 +7,10 @@ from. Only then is the model asked, and its answer held, "nothing to suggest" as
 nothing to read in it, which was paid for like any other. A call that failed is not held: the next
 request tries again.
 
+The wait for a device can last over a minute, and a plan may end in it. So what the gateway holds
+of the policy itself is asked again when the wait is over, before the device is read, and once more
+before anything is made of what was read. A call the model already has may finish.
+
 The call is counted before the history is asked for, and not given back when none is made after
 all, so the limit on calls holds for what a device has to read as well. Each device is asked for
 two at a time, and one that is slow or reconnects holds up no other.
@@ -21,8 +25,10 @@ import asyncio
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from ..board.admission import Admissions
+from ..board.asking import while_allowed
 from ..board.context import BoardHost, PreferenceLookup
 from ..board.history import read_page
 from ..board.llm import BoardModel, Completion, ModelFailure, complete_within
@@ -154,6 +160,7 @@ class Runner:
         self._check_calls(wanted.username)
         model = await self._admissions.admit(wanted.username)
         events, reached_start = await self._read(wanted)
+        await self._admissions.recheck(wanted.username)
         record.events = len(events)
         moment = read_moment(events, reached_start=reached_start)
         if moment is None:
@@ -198,7 +205,7 @@ class Runner:
         reads = self._reads.setdefault((username, device_id), asyncio.Semaphore(READS_PER_DEVICE))
         async with reads:
             page = await read_page(
-                self._host.ask_device,
+                while_allowed(self._host, partial(self._admissions.recheck, username)),
                 device_id,
                 wanted.session_id,
                 {},

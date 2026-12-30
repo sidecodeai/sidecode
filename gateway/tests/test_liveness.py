@@ -114,6 +114,26 @@ async def test_a_protocol_error_close_still_gets_the_grace(tmp_path: Path) -> No
 
 
 @pytest.mark.asyncio
+async def test_a_device_is_ready_once_its_grace_is_over_one_way_or_the_other(
+    tmp_path: Path,
+) -> None:
+    rig = await hub_rig(tmp_path, offline_grace=GRACE)
+    assert await rig.hub.device_ready(rig.device_id) is True
+
+    await rig.hub.detach_device(rig.device)
+    ready = _spawn(rig.hub.device_ready(rig.device_id))
+    await _yield_until(ready.done)
+    assert not ready.done()
+    replacement = fake_device(rig.device_id)
+    await rig.hub.attach_device(replacement)
+    assert await ready is True
+
+    await rig.hub.detach_device(replacement)
+    assert await rig.hub.device_ready(rig.device_id) is False
+    await rig.hub.stop()
+
+
+@pytest.mark.asyncio
 async def test_a_request_during_the_grace_reaches_the_replacement(tmp_path: Path) -> None:
     rig = await hub_rig(tmp_path, offline_grace=GRACE)
     await rig.hub.handle_device_frame(

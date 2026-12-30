@@ -53,6 +53,13 @@ class Admissions:
         """Why the account's work is not done now, from what the gateway holds itself."""
         return self.refused(username) or await self._policy.quick(username)
 
+    async def recheck(self, username: str) -> None:
+        """``BoardRefusal`` where ``quick`` has a reason by now, for work that has waited since it
+        was admitted."""
+        reason = await self.quick(username)
+        if reason is not None:
+            raise BoardRefusal(reason)
+
     async def admit(self, username: str) -> BoardModel:
         """The model the account's work is done with, or ``BoardRefusal``."""
         self.check(username)

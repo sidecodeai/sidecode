@@ -23,7 +23,6 @@ from ..board.fakes import (
     OWNER,
     SESSION,
     FakeModel,
-    Frame,
     OwnCommand,
     person,
     reply,
@@ -405,14 +404,7 @@ async def test_sessions_asked_about_together_stay_under_the_limits() -> None:
 async def test_a_device_that_reconnects_holds_up_no_other_of_the_account() -> None:
     """A read waits through the hub's grace for its device, for up to a minute."""
     rig = make_rig()
-    back, answered = asyncio.Event(), rig.host.ask_device
-
-    async def ask_device(device_id: str, request: Frame, timeout: float) -> Frame | None:
-        if device_id == OTHER_DEVICE:
-            await back.wait()
-        return await answered(device_id, request, timeout)
-
-    rig.host.ask_device = ask_device  # type: ignore[method-assign]
+    rig.host.graces[OTHER_DEVICE] = back = asyncio.Event()
     connection = fake_app(OWNER)
     for number in range(READS_PER_DEVICE + 1):
         await rig.ask(connection, rig.also(f"s{number}", device=OTHER_DEVICE))
@@ -421,6 +413,49 @@ async def test_a_device_that_reconnects_holds_up_no_other_of_the_account() -> No
     assert rig.host.replies(connection) == []
     back.set()
     await until(lambda: len(rig.host.replies(connection)) == READS_PER_DEVICE + 1)
+
+
+async def test_a_plan_that_ends_while_the_device_reconnects_reads_and_calls_nothing() -> None:
+    rig, policy = ruled()
+    rig.host.graces[DEVICE] = back = asyncio.Event()
+    connection = fake_app(OWNER)
+    identifier = await rig.ask(connection)
+    await settle()
+    assert policy.admits == 1 and rig.host.replies(connection) == []
+    policy.no = "subscription_required"
+    back.set()
+    reply = await rig.answered(connection, identifier)
+    assert reply["result"] == without("subscription_required")
+    assert rig.host.asks == [] and rig.model.calls == []
+
+
+async def test_a_plan_that_ends_while_others_are_read_reads_no_more_and_calls_nothing() -> None:
+    """Those read already are not handed to the model, and those behind them are not read."""
+    rig, policy = ruled()
+    rig.host.gate = asyncio.Event()
+    connection = fake_app(OWNER)
+    asked = [
+        await rig.ask(connection, rig.also(f"s{number}")) for number in range(READS_PER_DEVICE + 2)
+    ]
+    await settle()
+    assert policy.admits > 0 and len(rig.host.asks) == READS_PER_DEVICE
+    policy.no = "subscription_required"
+    rig.host.gate.set()
+    for identifier in asked:
+        reply = await rig.answered(connection, identifier)
+        assert reply["result"] == without("subscription_required")
+    assert len(rig.host.asks) == READS_PER_DEVICE and rig.model.calls == []
+
+
+async def test_a_plan_that_ends_while_the_model_answers_lets_it_finish() -> None:
+    rig, policy = ruled()
+    rig.model.gate = asyncio.Event()
+    connection = fake_app(OWNER)
+    identifier = await rig.ask(connection)
+    await until(lambda: bool(rig.model.calls))
+    policy.no = "subscription_required"
+    rig.model.gate.set()
+    assert (await rig.answered(connection, identifier))["result"] == SUGGESTED
 
 
 async def test_another_accounts_history_does_not_wait() -> None:

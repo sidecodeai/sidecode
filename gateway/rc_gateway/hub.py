@@ -783,6 +783,11 @@ class Hub:
             await self._advance_pairing(connection.device_id, "agents")
         return True
 
+    async def device_ready(self, device_id: str) -> bool:
+        """Whether the device is connected, once its A13 grace is over one way or the other."""
+        await self._await_device(device_id)
+        return self._connected_device(device_id) is not None
+
     async def ask_device(self, device_id: str, request: Frame, timeout: float) -> Frame | None:
         """Ask a device something on the gateway's own account (A9, A62).
 

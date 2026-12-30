@@ -139,11 +139,18 @@ class FakeHost:
         self.failing: str | None = None
         #: Set to hold every history read until it is set.
         self.gate: asyncio.Event | None = None
+        #: The devices in their A13 grace, online to everybody, each with the event of its return.
+        self.graces: dict[str, asyncio.Event] = {}
         self.reading = 0
         self.most_reading = 0
 
     def own(self, session_id: str = SESSION, username: str = OWNER, device: str = DEVICE) -> None:
         self.owners[session_id] = (device, username)
+
+    async def device_ready(self, device_id: str) -> bool:
+        if device_id in self.graces:
+            await self.graces[device_id].wait()
+        return device_id in self.online
 
     async def ask_device(self, device_id: str, request: Frame, timeout: float) -> Frame | None:
         self.asks.append(dict(request))
