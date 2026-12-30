@@ -1905,6 +1905,10 @@ leaves the conversation, sets the draft aside for a queued message, or sends wha
 goes without it. While a queued message is being edited, the draft that waits aside takes what comes
 back, by the same rule.
 
+**A message may be files alone.** Send takes a draft that has files and no words, and the message then
+shows its files and nothing else. An answer to a question takes no files and a command carries none,
+so these two need words, and in the native apps so does a queued message that is being edited.
+
 **Attachments are named for what they are.** A photo from the library is `photo-1.jpg`,
 `photo-2.jpg`, … in the order attached, with the extension of what is actually sent, never the
 library's own identifier; a camera shot is `photo.jpg`. The Camera item is offered only where a
