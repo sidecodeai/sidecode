@@ -314,9 +314,8 @@ def test_launchd_plist_uses_the_agreed_label_and_paths(client_home: Path) -> Non
     assert str(client_home) in rendered
     assert launchd.plist_path().name == "dev.remote-control.client.plist"
     assert launchd.plist_path().parent.name == "LaunchAgents"
-    # `ProcessType: Background` throttles the job's CPU and disk, which stalled
-    # the event loop long enough for the gateway to call the link dead.
-    assert "ProcessType" not in rendered
+    # Anything else, nothing included, has launchd throttle the job and every agent it starts.
+    assert plistlib.loads(rendered.encode())["ProcessType"] == "Interactive"
 
 
 def test_launchd_gives_a_stopping_daemon_time_before_it_kills_it(client_home: Path) -> None:

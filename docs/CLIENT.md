@@ -159,15 +159,17 @@ says why.
 `~/Library/LaunchAgents/dev.remote-control.client.plist`, with stdout and stderr in
 `~/.rc-client/logs/`. It starts at login and restarts on failure.
 
-The plist deliberately sets no `ProcessType`. It used to say `Background`, which puts the job in
-macOS's lowest scheduling band and throttles its disk I/O; on a loaded machine that was enough to
-stall the event loop for tens of seconds at a time and drop the gateway link. Left unset, launchd
-treats the job as `Adaptive`. **An install made before this change keeps the old plist**: re-run
-`rc-client service install` to pick it up, which rewrites the file and restarts the service.
+The plist sets `ProcessType` to `Interactive`, which is no limit at all, as for an app. Left unset,
+launchd throttles a job's CPU and disk a little (`man launchd.plist`), and what the job starts takes
+after it: on macOS 27 the device and every agent it ran had priority 20, where the same agent in a
+terminal has 31. On a loaded Mac they waited behind everything else, and the event loop stood still
+for up to 25 seconds. `Background`, which the plist said at first, is the lowest band of all and
+dropped the gateway link. An install made before this change gets it with its next update, which
+rewrites the plist.
 
-The Codex daemon's own agent, `dev.remote-control.codex-daemon`, dropped `ProcessType` for the same
-reason: it is the app-server every Codex round trip goes through, and throttling it throttles them.
-An existing install picks that up on the next `rc-client codex setup`.
+The Codex daemon's own agent, `dev.remote-control.codex-daemon`, says the same: it is the app-server
+every Codex round trip goes through. An existing install picks that up on the next
+`rc-client codex setup`.
 
 The plist sets `ExitTimeOut` to twelve seconds, which is how long launchd waits for a daemon it has
 asked to stop before it kills it. Left to itself it waits five, and a stop that finds the device

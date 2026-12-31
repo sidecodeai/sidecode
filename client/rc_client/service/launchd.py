@@ -27,10 +27,10 @@ POLL_INTERVAL = 0.5
 # `UNLOAD_TIMEOUT`, so a daemon that had to be killed is gone when the next one is loaded.
 EXIT_TIMEOUT = 12
 RECOVERY_HINT = "run `rc-client service start` to bring it up"
-# No `ProcessType`: `Background` puts the job in the lowest scheduling band and
-# throttles its disk I/O, which on a loaded machine stalls the event loop long
-# enough for the gateway to call the link dead. Left unset, launchd treats it as
-# `Adaptive`, which is what a job that has to answer a person promptly needs.
+# `Interactive` is no limit at all, as for an app. The agents the device starts take after it, with
+# all they start, and they are to be as quick as in the person's terminal. Without a `ProcessType`
+# launchd throttles a job's CPU and disk a little, and on a loaded machine that is enough to stall
+# the event loop; `Background` stalled it until the gateway called the link dead.
 PLIST_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" \
 "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -45,6 +45,7 @@ PLIST_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
   <key>ThrottleInterval</key><integer>5</integer>
+  <key>ProcessType</key><string>Interactive</string>
   <key>ExitTimeOut</key><integer>{exit_timeout}</integer>
   <key>WorkingDirectory</key><string>{home}</string>
   <key>StandardOutPath</key><string>{stdout}</string>
