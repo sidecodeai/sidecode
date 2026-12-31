@@ -4232,10 +4232,10 @@ the one before at once, with `trigger: "remote"`; several such messages are answ
 
 - `session.stop` ends the turn and not what waits: Claude Code goes on with the messages it has not
   taken, as the next turn, as it does in a terminal. The message of a `mode: "interrupt"` follows them.
-- A turn stays open while the subagents and the tasks it left in the background are at work, though
-  Claude Code itself is idle. A message goes in at once then and is answered within that turn,
-  `accepted: "sent"`, as in an attached terminal (A51). So does the next message of the queue, and a
-  command.
+- A turn stays open while the subagents it left in the background are at work, though Claude Code
+  itself is idle; a command it left running there does not hold it open. A message goes in at once then
+  and is answered within that turn, `accepted: "sent"`, as in an attached terminal (A51). So does the
+  next message of the queue, and a command.
 - A turn Claude Code begins by itself, for the end of something it had left in the background, is a
   turn as any other is, with `trigger: "agent"`.
 - While Claude Code starts, is being stopped or cannot be reached, the message is queued, and

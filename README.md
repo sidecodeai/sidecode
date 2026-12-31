@@ -208,13 +208,15 @@ The checks every change has to pass, and a smoke flow for a release, are in
 - **Slash commands** — typing `/` in the composer lists what the session's agent offers, the way its
   terminal does, behind the app's own: `/model`, `/effort`, `/fast`, `/permissions`, `/rename`,
   `/new` and `/clear` open the app's control for it and send nothing. `/status` and `/skills` are
-  answered by the device, during a turn too. `/resume` looks through the agent's past sessions on
-  that computer, by title and folder, and opens one with its history.
+  answered by the device, during a turn too; any other command sent then waits in Up next and runs
+  when its turn comes. `/resume` looks through the agent's past sessions on that computer, by title
+  and folder, and opens one with its history.
 - **Timeline** — streamed assistant Markdown, collapsible thinking, one-line tool rows that expand
   to input and output, diffs with per-file counts, todo snapshots, approval cards, question cards,
   turn markers and usage.
-- **Turn control** — stop, queue while a turn runs, steer a Codex turn mid-flight, or interrupt and
-  send. Queued messages are visible, editable and removable.
+- **Turn control** — stop, queue while a turn runs, steer a Claude Code, Codex, pi or Antigravity
+  turn mid-flight, or interrupt and send. What is queued, a message or a slash command, is visible,
+  editable and removable.
 - **Input history** — Up and Down in the message field walk through what you sent in the
   conversation, from a terminal too, and come back to your draft; on a touch screen the plus lists
   the same.

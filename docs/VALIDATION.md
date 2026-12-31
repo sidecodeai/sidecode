@@ -67,8 +67,10 @@ as an app on `WS /ws/app` with `Authorization: Bearer <token>`:
    `turn_started`, streamed text and `turn_completed` with usage arrive.
 2. Ask it to create a file, answer the approval card with Allow, and confirm the file exists.
 3. Send a long task and Stop it: the turn ends with `stop_reason: "interrupted"`.
-4. Send while it runs with the queue mode: the queue snapshot shows it, and the next turn starts
-   with `trigger: "queue"`.
+4. Send while it runs: the answer is `steered`, and Claude Code, 2.1.291 or later, reads the message
+   at its next step (A84). Send with the queue mode: the queue snapshot shows it, and the next turn
+   starts with `trigger: "queue"`. Send `/compact` that way too: its line waits in the queue and
+   runs when its turn comes (A85).
 5. Reload the conversation: history arrives in ascending `seq`.
 6. Repeat 1 and 3 with Codex.
 7. Mirroring: run `claude -p "Reply with exactly OK"` in another repository. A session appears with
