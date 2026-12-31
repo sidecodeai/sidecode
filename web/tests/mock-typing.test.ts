@@ -13,6 +13,7 @@ import {
   TYPING_MS,
   lockedKeys,
   promptOnScreen,
+  refusesEscape,
   settingKeys,
   terminalBusy,
   typedSession,
@@ -104,6 +105,13 @@ describe('A42 the Escape behind Stop', () => {
     expect(promptOnScreen(running)).toBe(false);
     // Idle: nothing to stop, and nothing to refuse either.
     expect(promptOnScreen(claudeShared)).toBe(false);
+  });
+
+  it('has nothing to refuse where nothing is typed', () => {
+    expect(refusesEscape({ ...claudeShared, state: 'needs_approval' }, claudeAgent)).toBe(ANSWER_THE_PROMPT);
+    expect(refusesEscape({ ...claudeShared, state: 'running' }, claudeAgent)).toBeNull();
+    expect(refusesEscape({ ...codexShared, state: 'needs_approval' }, codexAgent)).toBeNull();
+    expect(refusesEscape({ ...claudeShared, control: 'remote', state: 'needs_approval' }, claudeAgent)).toBeNull();
   });
 
   it('is carried only where the shim gave the CLI a terminal', () => {

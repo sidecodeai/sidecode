@@ -116,9 +116,9 @@ table beside it is `src/strings.zh-Hans.ts`.
   waiting and opens the conversation again once that is back.
 - **Sending** — the composer always sends `mode:"auto"` and lets the device decide: send now
   when idle, steer when the agent advertises `steer`, queue otherwise. The empty field says
-  which. "Interrupt and send now" is a separate, explicit action. The one exception is a queued
-  message taken back from the Up next list to be edited, which goes back with `mode:"queue"` and
-  its `queue_ts` (amendment A43).
+  which. "Interrupt and send now" is a separate, explicit action. Two go with `mode:"queue"`
+  instead: an entry taken back from the Up next list to be edited, under its `queue_ts` (amendment
+  A43), and a slash command sent while a turn runs (A85).
 - **Earlier messages** — Up on the first line of the field and Down on the last walk through what
   was sent in the conversation (`src/stores/inputHistory.ts`). The walk is a part of the draft, so
   what was being written waits behind it and is back once a message has left or the conversation
@@ -128,7 +128,8 @@ table beside it is `src/strings.zh-Hans.ts`.
 - **Slash commands** — a draft that begins with a slash lists the app's own commands first and the
   agent's behind them (`src/features/chat/commands.ts`), as `fixtures/interface/app-commands.json`
   has it. The app's (`appCommands.ts`) open its own controls and send nothing, so they run during a
-  turn too; the agent's wait for its end unless they are `anytime` (A82). A command that only a
+  turn too, as the agent's do that are `anytime` (A82). Any other of the agent's waits in Up next
+  then, or stays in the field where the agent lacks `queue_commands` (A85). A command that only a
   terminal knows stays in the field with a line that says so.
 - **Past sessions** — `/resume ` opens the agent's sessions on that computer in the place of the
   command list (`src/features/chat/usePastSessions.ts`). The words behind it are asked for with

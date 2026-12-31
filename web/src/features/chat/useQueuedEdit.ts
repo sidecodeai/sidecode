@@ -1,22 +1,35 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
-import { queueRemoveText, sendRefusal } from '../../lib/errors';
-import { useDrafts, type QueuedEdit } from '../../stores/drafts';
+import { queueRemoveText } from '../../lib/errors';
+import { draftOf, draftsEpoch, useDrafts, type QueuedEdit } from '../../stores/drafts';
 import type { SendMode } from '../../protocol/frames';
-import type { QueuedMessage } from '../../protocol/types';
-import type { AttachmentDraft } from './attachments';
+import type { Command, QueuedMessage } from '../../protocol/types';
+import { lineRefusal } from './agentLine';
+import { isRead, type AttachmentDraft } from './attachments';
 
 export type Send = (
   text: string,
-  attachments: AttachmentDraft[],
+  attachments: readonly AttachmentDraft[],
   mode: SendMode,
   queueTs?: number,
 ) => Promise<void>;
+
+/** How what an edit has made of a queued message leaves the field. */
+export interface PutBack {
+  /** The request that takes the words. Back into the line they go under the entry's `ts`. */
+  by: (queueTs: number) => Promise<void>;
+  /** Why that was refused, for the person to read. */
+  reasonOf: (err: unknown) => string | null;
+  /** Its files do not go along and stay in the field: a command takes none (A85). */
+  leavesFiles: boolean;
+}
 
 interface Options {
   /** The session key the draft, and therefore the edit, belongs to. */
   draftKey: string;
   editing: QueuedEdit | null;
   field: RefObject<HTMLTextAreaElement | null>;
+  /** What the session's agent offers now. */
+  commands: readonly Command[];
   /** Take the message out of the line; rejects with the device's refusal. */
   onTake: ((queuedId: string) => Promise<void>) | undefined;
   onSend: Send;
@@ -37,6 +50,7 @@ export function useQueuedEdit({
   draftKey,
   editing,
   field,
+  commands,
   onTake,
   onSend,
   onErrors,
@@ -82,42 +96,52 @@ export function useQueuedEdit({
   );
 
   /**
-   * The words go back as `mode: "queue"` under the entry's `ts`, which puts
-   * them where they were even behind a steering agent — or, from the menu,
-   * as an interrupt, which has no place in the line to keep. The field holds
-   * them until the gateway answers: accepted or uncertain, the edit ends and
-   * the draft that waited aside comes back; refused, the words stay where they
-   * are and the edit goes on. The reason waits there with them, as the person may
-   * have left the page by then.
+   * The field holds the words until the gateway answers: accepted or uncertain,
+   * the edit ends and the draft that waited aside comes back, and the files that
+   * stay join its own as those of a refused send do; refused, the words stay where
+   * they are and the edit goes on. The reason waits there with them, as the person
+   * may have left the page by then. If they have signed out, nothing of it is the
+   * next one's.
    */
   const putBack = useCallback(
-    (text: string, files: AttachmentDraft[], mode: 'queue' | 'interrupt') => {
+    ({ by, reasonOf, leavesFiles }: PutBack) => {
       const drafts = useDrafts.getState();
       const edit = drafts.drafts[draftKey]?.editing;
       if (!edit || edit.sending) return;
+      const account = draftsEpoch();
       drafts.setEditSending(draftKey, true);
       onErrors([]);
-      const sent =
-        mode === 'queue' ? onSend(text, files, mode, edit.ts) : onSend(text, files, mode);
-      sent
+      by(edit.ts)
         .then(() => {
+          if (account !== draftsEpoch()) return;
+          // Those that are there now: one can be taken out while the words are on their way.
+          const { attachments } = draftOf(draftKey)(useDrafts.getState());
+          const leaves = leavesFiles ? attachments.filter(isRead) : [];
           useDrafts.getState().endEdit(draftKey);
+          if (leaves.length > 0) {
+            useDrafts.getState().refuse(draftKey, { text: '', attachments: leaves, reason: null });
+          }
           onEnd();
         })
         .catch((err: unknown) => {
-          const reason = sendRefusal(err);
+          if (account !== draftsEpoch()) return;
           useDrafts.getState().setEditSending(draftKey, false);
-          useDrafts.getState().refuse(draftKey, { text: '', attachments: [], reason });
+          useDrafts.getState().refuse(draftKey, { text: '', attachments: [], reason: reasonOf(err) });
         });
     },
-    [draftKey, onSend, onErrors, onEnd],
+    [draftKey, onErrors, onEnd],
   );
 
   /** Cancel is a put-back of the words as they were queued, and nothing else. */
   const cancel = useCallback(() => {
     const edit = useDrafts.getState().drafts[draftKey]?.editing;
-    if (edit) putBack(edit.original, [], 'queue');
-  }, [draftKey, putBack]);
+    if (!edit) return;
+    putBack({
+      by: (queueTs) => onSend(edit.original, [], 'queue', queueTs),
+      reasonOf: (err) => lineRefusal(err, { text: edit.original, attachments: [] }, commands),
+      leavesFiles: false,
+    });
+  }, [draftKey, commands, putBack, onSend]);
 
   return { begin, putBack, cancel };
 }

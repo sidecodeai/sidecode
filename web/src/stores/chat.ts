@@ -25,6 +25,7 @@ import type {
   Usage,
 } from '../protocol/types';
 import { foldChat, foldLate, foldPage, foldSession } from './chatFold';
+import { dropFromQueue, moveToQueue } from './chatQueue';
 import {
   REPAIR_PAGES,
   absorbMissed,
@@ -52,7 +53,7 @@ import {
 } from './timeline';
 import { useCommands } from './commands';
 import { useSessions, sessionKey, type SessionKey } from './sessions';
-import { useOutbox, type PendingSend, type SentFile } from './outbox';
+import { unanswered, useOutbox, type PendingSend, type SentFile } from './outbox';
 import { bringFiles, letGo, useUploads } from './uploads';
 
 const HISTORY_PAGE = 200;
@@ -86,6 +87,10 @@ export interface ChatSession {
   todos: TodoItem[];
   /** The `seq` of the todos snapshot held: a snapshot not newer than it is stale. */
   todosSeq: number;
+  /**
+   * What waits: the device's last snapshot, with what its answers and the
+   * messages themselves have said since (`chatQueue.ts`).
+   */
   queue: QueuedMessage[];
   /**
    * The `seq` of the queue snapshot held. History never carries a queue event
@@ -199,6 +204,9 @@ let epoch = 0;
 /** The conversations with a repair in flight: a burst of skipped events asks once. */
 const repairsInFlight = new Set<string>();
 
+/** The messages being taken out of the line: one that is pressed twice is asked for once. */
+const removalsInFlight = new Map<string, Promise<void>>();
+
 /** A78: whether files of a message are on their way, whose row says how far they are and can stop them. */
 function isBringing({ timeline }: ChatSession): boolean {
   const { uploads } = useUploads.getState();
@@ -275,11 +283,12 @@ interface ChatState {
   retrySend: (id: string) => Promise<void>;
   /** The person gives up a message nobody confirmed, so it goes, words and all. */
   dismissSend: (id: string) => void;
-  /** A27: run one slash command; the row appears under the request's own id. */
+  /** A27: run one slash command now; the row appears under the request's own id. */
   runCommand: (key: string, name: string, argument?: string) => Promise<void>;
   stop: (key: string) => Promise<void>;
   approve: (key: string, requestId: string, optionId: string, message?: string) => Promise<void>;
   answer: (key: string, requestId: string, answers: QuestionAnswers) => Promise<void>;
+  /** A43: take a message out of the line; it leaves Up next once the device has answered. */
   removeQueued: (key: string, queuedId: string) => Promise<void>;
   /** Sign-out: nothing of the previous account stays in the tab (`signOut`). */
   reset: () => void;
@@ -304,6 +313,15 @@ function upsertSessionFrom(key: string, events: readonly SessionEvent[]): void {
   if (!session) return;
   const next = foldSession(session, events);
   if (next !== session) sessions.upsert(next);
+}
+
+/** The session's summary counts what Up next lists, also where that changed without a snapshot. */
+function countQueue(key: string, before: readonly QueuedMessage[] | undefined): void {
+  const queue = useChat.getState().sessions[key]?.queue;
+  const { sessions, upsert } = useSessions.getState();
+  const session = sessions[key];
+  if (!queue || queue === before || !session || session.queued === queue.length) return;
+  upsert({ ...session, queued: queue.length });
 }
 
 export const useChat = create<ChatState>((set, get) => ({
@@ -407,6 +425,7 @@ export const useChat = create<ChatState>((set, get) => ({
       return adopt(folded, applyEvent(folded.timeline, event));
     });
     upsertSessionFrom(key, [event]);
+    countQueue(key, entry.queue);
     // A skipped `seq` is asked for at once.
     repairIfOpen(get, key);
   },
@@ -608,9 +627,12 @@ export const useChat = create<ChatState>((set, get) => ({
    * A27: `session.command` echoes the command as a `user_message` under this
    * request's id, exactly as `session.send` echoes a message, so the row is
    * drawn now and replaced in place when the device confirms it. The result is
-   * `{}` and the outcome arrives as events; there is nothing to queue and
-   * nothing to retry, so a refusal takes the row away and travels on to the
-   * composer, which reports it under the field.
+   * `{}` and the outcome arrives as events; it runs now or not at all, so there
+   * is nothing to retry, and a refusal takes the row away and travels on to the
+   * composer, which reports it under the field. The answer can take longer than
+   * anybody waits for one, as a device from before A85 has it only once the agent
+   * is through; by then its own row says that the command has arrived. One that
+   * waits its turn goes by `send`, as the line it is (A85).
    */
   runCommand: async (key, name, argument) => {
     const id = requestId();
@@ -623,6 +645,8 @@ export const useChat = create<ChatState>((set, get) => ({
         { id },
       );
     } catch (err) {
+      // With the device's own row there, only the answer is missing.
+      if (unanswered(err) && get().sessions[key]?.timeline.items[id]) return;
       patch(set, key, (c) => ({ ...c, timeline: removeOptimistic(c.timeline, id) }));
       throw err;
     }
@@ -648,11 +672,13 @@ export const useChat = create<ChatState>((set, get) => ({
     await rpc('session.answer', { session_id: sessionIdOf(key), request_id, answers });
   },
 
-  removeQueued: async (key, queued_id) => {
-    await rpc('session.queue_remove', { session_id: sessionIdOf(key), queued_id });
-    // A12: the queue entry carries the request id, so a send left unconfirmed
-    // must not go on offering a Retry for a message that is gone.
-    useOutbox.getState().clear(queued_id);
+  removeQueued: (key, queuedId) => {
+    const entry = `${key}/${queuedId}`;
+    const asked = removalsInFlight.get(entry);
+    if (asked) return asked;
+    const removal = takeOut(set, key, queuedId).finally(() => removalsInFlight.delete(entry));
+    removalsInFlight.set(entry, removal);
+    return removal;
   },
 }));
 
@@ -728,23 +754,35 @@ function withdraw(set: Setter, { id, sessionKey: key }: PendingSend): void {
 
 /**
  * Apply what the device answered to a `session.send` to the message's row.
- * `queued` takes it away: the composer's Up next list stands for the message
- * until the device dequeues it and emits the `user_message` under the same id
- * (A43).
+ * `queued` moves it into the composer's Up next list, which stands for the
+ * message until the device dequeues it and emits the `user_message` under the
+ * same id (A43).
  *
  * `sent` and `steered` leave the row where it is and only note the answer. A
  * steered message reaches the agent at its next step, so the device emits its
  * block after whatever was already streaming (A14); the row waits there, for
  * however long that takes, and no longer counts as an uncertain delivery.
  */
-function noteAnswer(set: Setter, { id, sessionKey: key }: PendingSend, { accepted }: SendResult): void {
-  patch(set, key, (chat) => ({
-    ...chat,
-    timeline:
-      accepted === 'queued'
-        ? removeOptimistic(chat.timeline, id)
-        : markAccepted(chat.timeline, id, accepted),
-  }));
+function noteAnswer(set: Setter, message: PendingSend, { accepted }: SendResult): void {
+  const { id, sessionKey: key } = message;
+  const before = useChat.getState().sessions[key]?.queue;
+  patch(set, key, (chat) =>
+    accepted === 'queued'
+      ? moveToQueue(chat, message)
+      : { ...chat, timeline: markAccepted(chat.timeline, id, accepted) },
+  );
+  countQueue(key, before);
+}
+
+/** The answer alone takes the entry out: the gateway can hold the snapshot back (A56). */
+async function takeOut(set: Setter, key: string, queued_id: string): Promise<void> {
+  await rpc('session.queue_remove', { session_id: sessionIdOf(key), queued_id });
+  // A12: the queue entry carries the request id, so a send left unconfirmed
+  // must not go on offering a Retry for a message that is gone.
+  useOutbox.getState().clear(queued_id);
+  const before = useChat.getState().sessions[key]?.queue;
+  patch(set, key, (chat) => dropFromQueue(chat, queued_id));
+  countQueue(key, before);
 }
 
 /** Error codes that leave no doubt: the gateway rejected the message, or it never left. */

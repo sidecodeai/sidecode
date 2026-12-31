@@ -14,6 +14,7 @@ import type { CreateSessionParams } from '../../../protocol/frames';
 import type { Session } from '../../../protocol/types';
 import { useChat } from '../../../stores/chat';
 import { draftOf, useDrafts } from '../../../stores/drafts';
+import { unanswered } from '../../../stores/outbox';
 import type { Sent } from '../../../stores/returned';
 import { keyOf, useSessions } from '../../../stores/sessions';
 import { NEW_SESSION, useStart } from '../../../stores/start';
@@ -44,15 +45,6 @@ export function canCarry(): boolean {
   say(strings.composer.textTooLong);
   return false;
 }
-
-/**
- * No answer came: the time ran out, or the connection went while the request
- * was out, which the socket reports without a word. Every other failure is an
- * answer or a request that never left, and nothing was started.
- */
-const unanswered = (err: unknown): boolean =>
-  err instanceof RequestError &&
-  (err.code === 'timeout' || (err.code === 'internal' && err.message === ''));
 
 /**
  * Why nothing was started. The computer says it best, in a sentence of its own:

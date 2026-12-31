@@ -65,12 +65,14 @@ import {
   sharedTurn,
 } from './script';
 import { turnPlayer, type Said } from './turns';
+import { commandLine, commandNow, refusesWords, takenNext, type CommandLine } from './commandLine';
 import {
   ANSWER_THE_PROMPT,
   TERMINAL_BUSY,
   TYPING_MS,
   lockedKeys,
   promptOnScreen,
+  refusesEscape,
   settingKeys,
   terminalBusy,
   typedSession,
@@ -79,7 +81,7 @@ import { ServedSends, needsResync, replayFor } from './replay';
 import { activityFeed } from './activity';
 import { endsTheTurn } from './approvalOptions';
 import { briefEvent } from './brief';
-import { filesField, heldTs, hold, readQueueTs } from './queue';
+import { ahead, filesField, heldTs, hold, readQueueTs } from './queue';
 import { PIECE_MS, Uploads, type Piece } from './uploads';
 import { leftOpen, waitsAtCard } from './leftOpen';
 import { dirEntries, makeDir } from './dirs';
@@ -153,6 +155,15 @@ const POLISH = { enabled: true, provider_name: PROVIDER };
 
 /* ----------------------------------------------------------------- state */
 
+/** What waits for a terminal to be idle: a message, or a command by its `line` (A85). */
+interface Held {
+  block_id: string;
+  text: string;
+  queued_id: string;
+  ts: number;
+  line: CommandLine | null;
+}
+
 const state = {
   devices: structuredClone(devices) as Device[],
   sessions: structuredClone(sessions) as Session[],
@@ -171,12 +182,12 @@ const state = {
   /** A35: one row of preferences per account; an absent row is the defaults. */
   preferences: new Map<string, Preferences>(),
   /**
-   * A10: messages the device accepted but could not inject yet, per session,
-   * in the `ts` order of the queue entries that stand for them (A43).
+   * A10: messages and commands the device accepted but could not inject yet, per
+   * session, in the `ts` order of the queue entries that stand for them (A43).
    */
-  held: new Map<string, { block_id: string; text: string; queued_id: string; ts: number }[]>(),
-  /** What the messages queued behind a remote turn say in full, by request id: a queue entry only counts their files. */
-  waiting: new Map<string, Said>(),
+  held: new Map<string, Held[]>(),
+  /** What waits behind a remote turn, in full, by request id: a queue entry only counts the files. */
+  waiting: new Map<string, Said & { line: CommandLine | null }>(),
   /** A12: what each `session.send` request id was already answered with. */
   served: new ServedSends(),
   uploads: new Uploads(),
@@ -460,8 +471,9 @@ const titleFrom = (text: string): string => (text.trim().split('\n', 1)[0] ?? ''
 const NEXT_MS = 400;
 
 /**
- * The first queued message begins the next turn, unless one began in the
- * meantime. It keeps its original request id as its `block_id` (A12).
+ * The first in the queue goes next, unless a turn began in the meantime: a
+ * message begins one, and a command runs (A85). It keeps its original request id
+ * as its `block_id` (A12).
  */
 function drainQueue(sessionId: string): void {
   later(sessionId, NEXT_MS, () => {
@@ -469,9 +481,33 @@ function drainQueue(sessionId: string): void {
     const [next, ...rest] = state.queues.get(sessionId) ?? [];
     if (!next || !session || inTurn(session)) return;
     emit(sessionId, { seq: nextSeq(sessionId), ts: Date.now(), kind: 'queue', pending: rest });
-    playRemote(sessionId, state.waiting.get(next.id) ?? { text: next.text, blockId: next.id });
+    const { line, ...said } = state.waiting.get(next.id) ?? { text: next.text, blockId: next.id, line: null };
     state.waiting.delete(next.id);
+    if (line) runCommand(session, line, next.id);
+    else playRemote(sessionId, said);
   });
+}
+
+/** A85: the command whose line a `session.send` is, for a device that holds commands; null for a message. */
+function lineOf(session: Session, { text, attachments }: Record<string, unknown>): CommandLine | null {
+  const holds = agentFor(session)?.capabilities.includes('queue_commands') === true;
+  const brings = Array.isArray(attachments) && attachments.length > 0;
+  return holds && !brings ? commandLine(String(text ?? ''), commandsFor(session.agent)) : null;
+}
+
+/**
+ * A27: runs a slash command, whose echo has the id of the request that asked for
+ * it, and goes on with the queue behind it. One that needs no turn leaves that to
+ * the turn that goes on beside it.
+ */
+function runCommand(session: Session, { command, argument }: CommandLine, blockId: string): void {
+  const sessionId = session.session_id;
+  const next = session.control === 'shared' ? flushHeld : drainQueue;
+  play(
+    sessionId,
+    commandScript(session.agent, command.name, argument, blockId),
+    command.anytime === true ? undefined : () => next(sessionId),
+  );
 }
 
 /**
@@ -1199,7 +1235,8 @@ server.on('upgrade', (req, socket, head) => {
   socket.destroy();
 });
 
-function onAppSocket(socket: WebSocket, account: Account): void {
+/** An app has connected. The tests do so without a port. */
+export function onAppSocket(socket: WebSocket, account: Account): void {
   const conn: AppConn = {
     socket,
     username: account.username,
@@ -1589,11 +1626,19 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       if (queueTs === null) {
         return replyError(conn, id, 'bad_request', 'queue_ts must be a non-negative integer');
       }
+      const line = lineOf(session, frame);
+      const refused = line && refusesWords(session.agent, line);
+      if (refused) return replyError(conn, id, 'bad_request', refused);
+      // A82: it is answered beside whatever goes on, and changes nothing about that.
+      if (line?.command.anytime === true) {
+        replySend(conn, id, sessionId, { accepted: 'sent' });
+        return runCommand(session, line, String(id));
+      }
       cancelResumeOnSend(sessionId);
       reviveSession(session);
       // A10 §6.3: a shared session accepts every send; the device decides
       // between injecting now and holding until the terminal turn ends.
-      if (session.control === 'shared') return sharedSend(conn, id, session, frame, queueTs);
+      if (session.control === 'shared') return sharedSend(conn, id, session, frame, queueTs, line);
       if (session.control === 'terminal') {
         return replyError(conn, id, 'conflict', 'controlled by terminal; take over first');
       }
@@ -1602,9 +1647,21 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       const attachments = state.uploads.claim(session.device_id, frame.attachments);
       if (attachments === null) return replyError(conn, id, 'not_found', 'a file is not on this computer');
       const said: Said = { text, blockId: String(id), attachments };
+      // `interrupt` on a running turn ends it as Stop does, so nothing of it
+      // arrives once the next thing has started.
+      const stopped = mode === 'interrupt' && inTurn(session);
+      if (stopped) {
+        turns.cancel(sessionId);
+        interruptTurn(sessionId);
+      }
       const queue = state.queues.get(sessionId) ?? [];
       // What waits already goes first, also in the moment before it is taken.
-      if ((inTurn(session) || queue.length > 0) && mode !== 'interrupt') {
+      const waits = inTurn(session) || queue.length > 0;
+      // A85: a command that stopped the turn is the next to run.
+      const isNext = stopped && line !== null;
+      // Both that one and what is for the queue go by it whether anything waits or not, and are
+      // answered before their turn comes: a command can take minutes.
+      if (mode === 'queue' || isNext || (waits && mode !== 'interrupt')) {
         // A12: the queue entry keeps the request id all the way to its
         // `user_message`, so the app can correlate the row it already shows.
         // A43: it is held in `ts` order, with the number of its files.
@@ -1612,23 +1669,19 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
         const entry = {
           id: queuedId,
           text,
-          ts: heldTs(queue, queueTs, Date.now()),
+          ts: heldTs(queue, isNext ? ahead(queue) : queueTs, Date.now()),
           ...filesField(frame.attachments),
         };
-        state.waiting.set(queuedId, said);
+        state.waiting.set(queuedId, { ...said, line });
         const pending = hold(queue, entry);
         emit(sessionId, { seq: nextSeq(sessionId), ts: Date.now(), kind: 'queue', pending });
         replySend(conn, id, sessionId, { accepted: 'queued', queued_id: queuedId });
+        if (isNext || !waits) drainQueue(sessionId);
         return;
       }
-      // `interrupt` on a running turn ends it as Stop does, so nothing of it
-      // arrives once the new turn has started.
-      if (inTurn(session)) {
-        turns.cancel(sessionId);
-        interruptTurn(sessionId);
-      }
       replySend(conn, id, sessionId, { accepted: 'sent' });
-      playRemote(sessionId, said);
+      if (line) runCommand(session, line, String(id));
+      else playRemote(sessionId, said);
       return;
     }
 
@@ -1659,6 +1712,9 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
         return replyError(conn, id, 'conflict', 'controlled by terminal; take over first');
       }
       if (!command) return replyError(conn, id, 'not_found', `no command named /${name}`);
+      const line = commandNow(session.agent, command, String(frame.argument ?? '').trim());
+      const refused = refusesWords(session.agent, line);
+      if (refused) return replyError(conn, id, 'bad_request', refused);
       if (command.anytime !== true) {
         // A40: on a session the device types into, a running turn is a busy
         // terminal rather than a busy agent, and the words say so.
@@ -1669,14 +1725,8 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
         }
         cancelResumeOnSend(sessionId);
       }
-      const argument = typeof frame.argument === 'string' ? frame.argument : undefined;
       reply(conn, id, {});
-      play(
-        sessionId,
-        commandScript(session.agent, name, argument, String(id)),
-        // A turn that goes on beside it takes the next queued message at its own end.
-        command.anytime === true ? undefined : () => drainQueue(sessionId),
-      );
+      runCommand(session, line, String(id));
       return;
     }
 
@@ -1691,9 +1741,8 @@ function handleAppFrame(conn: AppConn, frame: Record<string, unknown>): void {
       // the CLI would spend it on the prompt it has up rather than on the turn.
       // Idle, the Escape is not worth typing: the reply is `{}` and nothing
       // else happens, because `interruptTurn` has no turn to end.
-      if (session && typedSession(session, agentFor(session)) && promptOnScreen(session)) {
-        return replyError(conn, id, 'conflict', ANSWER_THE_PROMPT);
-      }
+      const refused = session && refusesEscape(session, agentFor(session));
+      if (refused) return replyError(conn, id, 'conflict', refused);
       // A remote turn ends here: the rest of its script never arrives, and, as
       // a device does after an interrupt, the queue goes on.
       const remote = session !== undefined && session.control !== 'shared';
@@ -2242,7 +2291,8 @@ const sharedNonceOf = (sessionId: string): string => sharedNonces.get(sessionId)
  * `session.send` on a session the device is attached to (A10 §6.3, A11
  * clarification 1). Idle injects at once. On a running turn, `auto` steers
  * when the agent can steer, `interrupt` ends the turn and starts a new one,
- * and anything else is held until the terminal turn finishes.
+ * and anything else is held until the terminal turn finishes. A command's line
+ * runs the command where a message would begin a turn, and never steers (A85).
  */
 function sharedSend(
   conn: AppConn,
@@ -2250,6 +2300,7 @@ function sharedSend(
   session: Session,
   frame: Record<string, unknown>,
   queueTs: number | undefined,
+  line: CommandLine | null,
 ): void {
   const sessionId = session.session_id;
   const agent = agentFor(session);
@@ -2270,18 +2321,21 @@ function sharedSend(
     session.state === 'running' ||
     session.state === 'needs_approval' ||
     session.state === 'needs_input';
-
-  if (!busy) {
+  const begin = () => {
     replySend(conn, id, sessionId, { accepted: 'sent' });
     afterEcho(() => {
+      if (line) return runCommand(session, line, blockId);
       emitUserMessage(sessionId, blockId, text);
       playShared(sessionId, text, false);
     });
-    return;
-  }
+  };
+
+  // A85: a command that is for the queue goes by it all the same, and is answered before its turn comes.
+  const goesByTheQueue = line !== null && mode === 'queue';
+  if (!busy && !goesByTheQueue) return begin();
 
   // A11 clarification 1: `auto` on a running thread steers when the agent can.
-  if (mode === 'auto' && agent?.capabilities.includes('steer')) {
+  if (mode === 'auto' && !line && agent?.capabilities.includes('steer')) {
     replySend(conn, id, sessionId, { accepted: 'steered' });
     afterEcho(() => {
       emitUserMessage(sessionId, blockId, text);
@@ -2295,20 +2349,20 @@ function sharedSend(
     if (agent?.shared_interrupt !== true) {
       return replyError(conn, id, 'unsupported', 'stop it in the terminal');
     }
+    // A85: a command presses the Escape of Stop, and is refused where Stop is.
+    const refused = line && refusesEscape(session, agent);
+    if (refused) return replyError(conn, id, 'conflict', refused);
+    // Nothing of the turn arrives once the next thing has started.
+    turns.cancel(sessionId);
     interruptTurn(sessionId);
-    replySend(conn, id, sessionId, { accepted: 'sent' });
-    afterEcho(() => {
-      emitUserMessage(sessionId, blockId, text);
-      playShared(sessionId, text, false);
-    });
-    return;
+    return begin();
   }
 
   const queuedId = String(id);
   // A43: held in `ts` order, the order the CLI will be given them in.
   const held = state.held.get(sessionId) ?? [];
   const ts = heldTs(held, queueTs, Date.now());
-  state.held.set(sessionId, hold(held, { block_id: blockId, text, queued_id: queuedId, ts }));
+  state.held.set(sessionId, hold(held, { block_id: blockId, text, queued_id: queuedId, ts, line }));
   replySend(conn, id, sessionId, { accepted: 'queued', queued_id: queuedId });
   // A19: a held message is a queue entry and nothing else. Its block appears
   // when the CLI takes it, after the output of the turn it waited for.
@@ -2316,6 +2370,7 @@ function sharedSend(
     const entry = { id: queuedId, text, ts, ...filesField(frame.attachments) };
     const pending = hold(state.queues.get(sessionId) ?? [], entry);
     emit(sessionId, { seq: nextSeq(sessionId), ts: Date.now(), kind: 'queue', pending });
+    if (!busy) flushHeld(sessionId);
   });
 }
 
@@ -2354,17 +2409,23 @@ function playShared(sessionId: string, text: string, steered: boolean): void {
 }
 
 /**
- * The terminal turn ended: inject everything held, replacing each block with
- * `delivery: "delivered"` under its original `block_id`.
+ * The terminal is idle: inject what is held, replacing each block with
+ * `delivery: "delivered"` under its original `block_id`. A command goes alone,
+ * and what stands behind it waits for it (A85).
  */
 function flushHeld(sessionId: string): void {
-  const items = state.held.get(sessionId) ?? [];
-  if (items.length === 0) return;
-  state.held.set(sessionId, []);
-  for (const item of items) emitUserMessage(sessionId, item.block_id, item.text);
-  emit(sessionId, { seq: nextSeq(sessionId), ts: Date.now(), kind: 'queue', pending: [] });
-  const last = items[items.length - 1];
-  if (last) setTimeout(() => playShared(sessionId, last.text, false), 500);
+  const session = findSession(sessionId);
+  const [taken, left] = takenNext(state.held.get(sessionId) ?? []);
+  const last = taken.at(-1);
+  if (!session || !last) return;
+  state.held.set(sessionId, left);
+  const { line } = last;
+  if (!line) for (const item of taken) emitUserMessage(sessionId, item.block_id, item.text);
+  const waits = new Set(left.map((item) => item.queued_id));
+  const pending = (state.queues.get(sessionId) ?? []).filter((entry) => waits.has(entry.id));
+  emit(sessionId, { seq: nextSeq(sessionId), ts: Date.now(), kind: 'queue', pending });
+  if (line) runCommand(session, line, last.block_id);
+  else setTimeout(() => playShared(sessionId, last.text, false), 500);
 }
 
 let demoStarted = false;

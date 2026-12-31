@@ -1575,8 +1575,9 @@ Nothing of this reaches the gateway.
   an idle conversation would otherwise look like a skip; a newest page sent beside a subscribe is
   counted through the `last_seq` that subscribe's reply carries as well, once both have answered
   (§ "Opening a conversation"). `chatFold.ts` holds the folds of
-  state-only events (`foldChat`, `foldSession`) and `chatSync.ts` what a subscribe still owes, how a
-  page is folded in and when the rows start again.
+  state-only events (`foldChat`, `foldSession`), `chatQueue.ts` what goes into Up next and out of it
+  between two snapshots (§ "Up next and editing a queued message (A43)") and `chatSync.ts` what a
+  subscribe still owes, how a page is folded in and when the rows start again.
 - **A conversation that cannot be read says so.** `ChatSession.historyLoaded` is true once the
   newest page was read, and `error` holds the sentence for the subscribe, the newest page or a
   repair that failed (an older page that fails stays silent: scrolling up asks again). What went
@@ -1672,17 +1673,18 @@ Nothing of this reaches the gateway.
   the empty field says follows that decision (`composerPlaceholder`): "Keep going, it reads this
   after the current step", or "Keep going, this is sent when the turn ends". A screen reader calls
   the field by what it says at rest, whatever it says now (`fieldName`). Interrupt and send now
-  is a separate, explicit action. The one exception is an edited queued message, which goes back
-  with `mode: "queue"` (A43, below).
+  is a separate, explicit action. Two go with `mode: "queue"` instead: an edited queued message, which
+  goes back to its place (A43, below), and a slash command sent while a turn runs, which waits for
+  its end (A85, § "Slash commands").
 - **A send shows up immediately** (amendment A12). The app mints the `session.send` request id, and
   the device echoes it as the `user_message` block id, so the composer clears and the bubble is in
   the timeline in the same tick as the click — no waiting for the round trip. It renders dimmed with
   a quiet "Sending…" under it until the device's event replaces it under the ordinary replacement
   rule, so nothing moves and nothing is duplicated. The pending rows live in `timeline.optimistic`,
   apart from the device's blocks: they carry no `seq`, never move the replay cursor, always sort
-  last, and survive a resync. `accepted: "queued"` takes the row away again, because the Up next
-  list stands for the message until the device dequeues it under that id and it lands as an ordinary
-  block. So does the certain refusal of a first send, the want of a connection included, and what
+  last, and survive a resync. `accepted: "queued"` moves the message into Up next, which stands for
+  it until the device dequeues it under that id and it lands as an ordinary block (A43, below). The
+  certain refusal of a first send, the want of a connection included, takes the row away, and what
   was sent comes back into the draft (above). "Sending…" turns into "Delivery unconfirmed" as soon
   as no answer will come, or after a minute without one, and a Retry starts over with "Sending…"
   (`pendingLabel` in `blocks/UserMessageRow.tsx`). A device that still mints its own block id is
@@ -2047,8 +2049,8 @@ at its next batch of tool calls) and is held otherwise, `queue` is always held, 
 the terminal turn and starts a new one, so Interrupt and send now needs the same `shared_interrupt`
 as Stop. The empty field says which of the two it will be: "Keep going, it reads this after the
 current step" when the session can steer, "Keep going, this is sent when the turn ends" when it
-cannot, by `canSteer` in `attach.ts`; `shared_steer` counts only on a `shared` session, so a Claude
-session the device started still queues.
+cannot, by `canSteer` in `attach.ts`. `shared_steer` counts only on a `shared` session: one that the
+device runs goes by `steer` alone, which Claude Code lists as well since A84.
 
 Control changes arrive as a `meta` event carrying `control`, with a `status` event only when the
 session state moves as well, so the app never infers the owner from a status change. The transitions
@@ -2161,15 +2163,27 @@ over names an action a shared session does not offer. The mock ends the scripted
 
 The ruling is `docs/DESIGN.md` § "Up next"; this is where it lives. The composer draws no queue
 rows. `src/features/chat/UpNext.tsx` is one word beside the field, "Up next" with the number, the
-first of them while the device's `queue` snapshot holds anything (the number alone in a bar as
-narrow as the smallest phones', § "Layout and styling"), and its popover, titled Up next, lists the
-entries in snapshot order: one line each with the full text in the tooltip, a paperclip and the
+first of them while anything waits (the number alone in a bar as narrow as the smallest phones',
+§ "Layout and styling"), and its popover, titled Up next, lists the entries in the order they will
+go: one line each with the full text in the tooltip, a paperclip and the
 count for an entry with `attachments`, and an × that sends `session.queue_remove`. A `not_found`
 there puts "That message has already been sent." in the strip over the composer — the sentence an
 edit shows over the field, both from `queueRemoveText` in `src/lib/errors.ts` — never "Not found.".
 Tapping a row edits it; an entry with files, a composer that cannot send (terminal-controlled,
 device offline) and a field that is already editing one — one edit at a time — draw the row as plain
 text, so only the × acts.
+
+What waits stands in one place, the transcript or Up next, whatever comes first. The device's
+`queue` snapshot says where, but the gateway lets the answer `queued` through while it holds the
+session's events back, for up to ten seconds once a computer has come back (A56). So the answer
+itself puts the message into Up next (`moveToQueue` in `src/stores/chatQueue.ts`): in front of the
+others when it stops the turn, back at its `queue_ts` when it was edited, at the end otherwise. The
+answer to `session.queue_remove` takes the entry out the same way (`dropFromQueue`), for the × as
+for an edit; a second press before it comes asks for nothing more, and a refusal leaves the entry
+where it is. The next snapshot replaces all of that. An attached session can draw a message before
+the queue comes without it, so a `user_message` takes the entry of its id along (`takeFromQueue`);
+only an `absorbed` one, which will be re-sent, stands in both. `tests/queued-answer.test.ts` covers
+it, and `tests/queued-edit.test.tsx` the × and the edit on the page.
 
 The edit is part of the session's draft (`src/stores/drafts.ts` `editing`: the entry's `ts`, its
 original words, the draft set aside, and whether the words are on their way back), so it survives a
@@ -2185,6 +2199,14 @@ with the round button's spinner and a read-only field that takes no files meanwh
 twice: accepted or uncertain, the edit ends and the aside comes back, which holds Send for a moment
 (`useSendGuard`); refused, the words stay, the edit goes on, and the error shows as for any send.
 `queue_ts` is kept on the outbox entry, so a Retry of an uncertain put-back sends it again.
+
+An entry can be a slash command, and an edit can make one of a message or a message of it (A85). It
+goes back the same way whatever it has become, one with `anytime` included, and the name of one of
+the app's own commands is a word like any other there. A command takes no files along, so those
+attached during the edit stay in the field: the ones that are there when the answer comes join what
+the aside brings back, as the files of a refused send do (`leavesFiles` in `useQueuedEdit.ts`). On a
+device from before A85 an edit that names a command is refused while a turn runs, as below, and runs
+it by `session.command` between turns.
 
 ## Walking through what was sent
 
@@ -2226,7 +2248,7 @@ does. The switch in Settings › General › Reading and the page before it (`Su
 `AccountPermissionRow.tsx`. The mock (`mock/suggestions.ts`) has one reply, in either language: in
 "Fix flaky auth test", after a turn that was allowed its command and had its question answered.
 
-## Slash commands (A27, A80, A82)
+## Slash commands (A27, A80, A82, A85)
 
 Typing `/` into the composer opens a list over the field: the app's own commands first, then those
 the session's agent offers. An agent without the capability `commands` has the app's alone; Claude
@@ -2287,15 +2309,31 @@ gives way to a one-line hint in the same place, naming the command and where its
 - **The device** gets `session.command {name, argument?}` through `useChat.runCommand`, by the name
   and never by an alias. `runCommand` mints the request id, puts the row in the timeline under it
   before the request leaves (A12, exactly as a message does), and marks it accepted when the gateway
-  answers; a refusal takes the row away again and is said over the field, in the device's words.
-  During a turn a command without `anytime` is not sent: its row dims, the panel grows the footer
-  "Available when the turn finishes", and Send answers with that same sentence over the field rather
-  than spending a round trip on a `conflict` it can predict. One with `anytime`, such as `/status`,
-  goes out all the same.
+  answers; a refusal takes the row away again and is said over the field, in the device's words. When
+  no answer comes (`unanswered` in `src/stores/outbox.ts`), the command has run if the device's own row
+  is there under that id, and is told as failed if it is not.
+  One with `anytime`, such as `/status`, goes so during a turn too; what becomes of any other then is
+  below, under **While a turn runs**.
 - **A terminal** alone knows it, or the conversation has no control for that command of the app's:
   the words stay, and the line over the field says "/theme works only in the terminal." It stays
   until it is dismissed or the next thing is sent. With words behind the name it is a message.
 - **A message** is everything else, which is how a terminal treats an unknown slash too.
+
+**While a turn runs** `commandSend` says what becomes of a command without `anytime` (A85), on the
+cases under `turns` in `fixtures/interface/app-commands.json`. Where the agent lists
+`queue_commands` (`queuesCommands` in `composerState.ts`) it goes the way of a queued message, as the
+line that was typed: `useChat.send` with `mode: "queue"`, behind a steering agent too, or with
+`"interrupt"` from Interrupt and send now. So it has a message's row and Retry, stands in Up next and
+is removed and edited there; one that stopped the turn stands there for a moment. It is in one place
+at a time: its row goes when Up next has it, and the device's comes under the same id. A refusal is
+told in the device's words all the same, as one of `session.command` is, behind a Retry and a Cancel
+too (`agentLine.ts`): only the device knows what was in the way in a terminal. The files in the field
+stay there, as they do for any command.
+No row of the list dims, and the panel grows the footer "Runs when the turn ends" while one of them
+would wait. Where the agent does not list it nothing is sent: the rows that would wait dim, the footer
+is "Available when the turn finishes", and Send answers with that same sentence over the field rather
+than spending a round trip on a `conflict` it can predict. `tests/queued-command.test.tsx` holds what
+leaves for the device, and `tests/CommandMenu.test.tsx` what the list says.
 
 **The output.** What a terminal would have printed comes back as a `tool_call` block whose `tool`
 and `title` are the command itself. It is not one of the agent's steps (`isCommandOutput` in
@@ -2311,7 +2349,17 @@ but the echo for Grok's `/context`, which renders in its own pager. Claude Code'
 `/status` and `/skills` print are the protocol's examples word for word (`mock/claudeCommands.ts`,
 held to them by `tests/mock-claude-commands.test.ts`), so its `/status` names a model and a folder
 that are not the session's. The two run during a turn as well, without touching the turn, its queue
-or a scheduled resume; any other command is refused with `conflict` then.
+or a scheduled resume; any other command is refused with `conflict` then. Sent by `session.send`, a
+command's line (`mock/commandLine.ts`) waits in the queue instead, and comes to the same outcome at
+its turn: every agent of the mock that has commands lists `queue_commands` (A85). With
+`mode: "interrupt"` it stops the turn and is answered `queued` as well, but goes in front of whatever
+waits. The attached Claude terminal has it typed at once then, answers `sent`, and refuses it where it
+refuses Stop, with "answer the prompt first" while a card is up. Words behind a command that takes
+none are refused with `bad_request` where the device knows as much: of the two that run at any time
+and of Claude Code's either way, and of Codex's in a `session.send`, while its `session.command`
+leaves them out. `tests/mock-queued-commands.test.ts` loads the server itself, without a port, and
+holds what it answers and what a session goes on with. The mock's Claude Code lists no `steer`: it
+stands for a version from before A51's, so that a message waits in Up next there as well.
 
 ## Past sessions behind /resume (A81)
 

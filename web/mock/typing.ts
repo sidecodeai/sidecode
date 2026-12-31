@@ -71,3 +71,7 @@ export const terminalBusy = (session: Session): boolean =>
  */
 export const promptOnScreen = (session: Session): boolean =>
   session.state === 'needs_approval' || session.state === 'needs_input';
+
+/** Why the Escape that ends a turn is not typed, for Stop as for a command that interrupts (A85). */
+export const refusesEscape = (session: Session, agent: AgentInfo | undefined): string | null =>
+  typedSession(session, agent) && promptOnScreen(session) ? ANSWER_THE_PROMPT : null;

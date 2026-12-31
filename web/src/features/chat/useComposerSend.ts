@@ -1,21 +1,23 @@
 /**
  * What the composer sends to the session's agent: a message, a slash command
- * (A27), a queued message put back into the line (A43), or the answer to the
- * question that waits for the field (A20).
+ * (A27) that runs now or waits its turn among the messages (A85), an entry of the
+ * queue put back into the line (A43), or the answer to the question that waits
+ * for the field (A20).
  */
 import { useCallback } from 'react';
-import { answerRefusal, refusalText, sendRefusal } from '../../lib/errors';
+import { answerRefusal, sendRefusal } from '../../lib/errors';
 import { strings } from '../../strings';
 import type { SendMode } from '../../protocol/frames';
-import type { QuestionAnswers, QuestionEvent } from '../../protocol/types';
+import type { Command, QuestionAnswers, QuestionEvent } from '../../protocol/types';
 import { useAnswers } from '../../stores/answers';
 import type { Draft } from '../../stores/drafts';
-import type { RefusedSend } from '../../stores/returned';
-import { isRead, textTooLong, type AttachmentDraft } from './attachments';
-import { destinationOf, type Destination, type Offer } from './commands';
+import type { RefusedSend, Sent } from '../../stores/returned';
+import { commandRefusal, lineGoes } from './agentLine';
+import { isRead, textTooLong } from './attachments';
+import { commandSend, destinationOf, type Destination, type Offer } from './commands';
 import type { AppCommands } from './useAppCommands';
 import type { LeaveField } from './useLeaveField';
-import type { Send } from './useQueuedEdit';
+import type { PutBack, Send } from './useQueuedEdit';
 
 interface Options {
   draft: Draft;
@@ -23,6 +25,10 @@ interface Options {
   disabled: boolean;
   /** A turn is under way. */
   running: boolean;
+  /** A85: the device holds a command until the turn ends (`queuesCommands`). */
+  queues: boolean;
+  /** What the session's agent offers now. */
+  commands: readonly Command[];
   /** What a first word may name now; null while the field is not a command's. */
   offer: Offer | null;
   /** Does what one of the app's own commands says (`useAppCommands`). */
@@ -35,7 +41,7 @@ interface Options {
   /** The dictation and the polish behind the draft are done with once it goes. */
   forget: () => void;
   leaveField: LeaveField;
-  putBack: (text: string, files: AttachmentDraft[], mode: 'queue' | 'interrupt') => void;
+  putBack: (entry: PutBack) => void;
   onSend: Send;
   onAnswer: (requestId: string, answers: QuestionAnswers) => Promise<void>;
   onRunCommand: ((name: string, argument?: string) => Promise<void>) | undefined;
@@ -49,6 +55,8 @@ export function useComposerSend({
   draft,
   disabled,
   running,
+  queues,
+  commands,
   offer,
   runOwn,
   onResume,
@@ -83,50 +91,69 @@ export function useComposerSend({
   }, [question, answer, text, onAnswer, clearAnswer, leaveField, onRefused]);
 
   /**
-   * A12: the field is cleared and the message is put in the timeline in this
-   * tick, before the request leaves. Only a refusal the gateway is certain
-   * about comes back, and it hands the draft back.
+   * A12: the field is cleared and what was in it is put in the timeline in this
+   * tick, before the request leaves. Only a refusal the gateway is certain about
+   * comes back, and it hands back what left. A command takes no files along. A43:
+   * an edited entry of the queue stays in the field until the request took it.
    */
-  const sendNow = useCallback(
-    (mode: SendMode, value: string, files: AttachmentDraft[]) => {
-      // A43: a queued message being edited goes back into the line, even
-      // behind a steering agent, unless the menu interrupts with it.
+  const dispatch = useCallback(
+    (sent: Sent, by: (queueTs?: number) => Promise<void>, reasonOf: PutBack['reasonOf']) => {
       if (editing) {
         forget();
-        putBack(value, files, mode === 'interrupt' ? 'interrupt' : 'queue');
+        putBack({ by, reasonOf, leavesFiles: sent.command === true });
         return;
       }
-      leaveField('all');
-      onSend(value, files, mode).catch((err: unknown) => {
-        onRefused({ text: value, attachments: files, reason: sendRefusal(err) });
-      });
+      leaveField(sent.command ? 'words' : 'all');
+      by().catch((err: unknown) => onRefused({ ...sent, reason: reasonOf(err) }));
     },
-    [editing, onSend, forget, putBack, leaveField, onRefused],
+    [editing, forget, putBack, leaveField, onRefused],
   );
 
   /**
-   * A27: a first word the session offers is a command, not a message. The
-   * device refuses one mid-turn with `conflict`, so the composer says so
-   * itself rather than spending a round trip on a refusal it can predict. One
-   * the device answers itself runs at any time (A82).
+   * `session.send`. An edited entry goes back into its place in the line, even
+   * behind a steering agent, unless the menu interrupts with it, which has no
+   * place to keep.
+   */
+  const sendNow = useCallback(
+    (mode: SendMode, sent: Sent) => {
+      const { text: words, attachments: files } = sent;
+      dispatch(
+        sent,
+        (queueTs) =>
+          queueTs === undefined || mode === 'interrupt'
+            ? onSend(words, files, mode)
+            : onSend(words, files, 'queue', queueTs),
+        sent.command ? commandRefusal : sendRefusal,
+      );
+    },
+    [dispatch, onSend],
+  );
+
+  /**
+   * A27: a first word the session offers is a command, not a message. While a
+   * turn runs it waits in the queue as the line it is (A85). A device that cannot
+   * hold it refuses it then, so the composer says so itself rather than spending
+   * a round trip on that.
    */
   const runDevice = useCallback(
-    ({ command, argument }: Extract<Destination, { goes: 'device' }>, value: string) => {
-      if (!onRunCommand) return;
-      if (running && command.waitsForTurn) {
+    (mode: SendMode, value: string, { command, argument }: Extract<Destination, { goes: 'device' }>) => {
+      const how = commandSend(command, {
+        running,
+        queues,
+        editing: editing !== null,
+        interrupts: mode === 'interrupt',
+      });
+      const line: Sent = { text: value, attachments: [], command: true };
+      if (how === 'refused') {
         forget();
         say([strings.commands.whileRunning]);
-        return;
+      } else if (how !== 'now') {
+        sendNow(how, line);
+      } else if (onRunCommand) {
+        dispatch(line, () => onRunCommand(command.name, argument), commandRefusal);
       }
-      leaveField('words');
-      onRunCommand(command.name, argument).catch((err: unknown) => {
-        // A40: a command the device has to type reaches a busy terminal
-        // sometimes, and only the device can say so.
-        const reason = refusalText(err, strings.commands.failed);
-        onRefused({ text: value, attachments: [], reason, command: true });
-      });
     },
-    [running, onRunCommand, forget, leaveField, say, onRefused],
+    [running, queues, editing, onRunCommand, forget, say, dispatch, sendNow],
   );
 
   /** A82: one of the app's own opens its control. Words it cannot use stay in the field, with why. */
@@ -160,15 +187,16 @@ export function useComposerSend({
         say([strings.composer.textTooLong]);
         return;
       }
-      const to = destinationOf(value, offer);
+      // A43: an entry of the queue is for the agent, whatever it has become.
+      const to = editing ? lineGoes(value, commands) : destinationOf(value, offer);
       if (to.goes === 'app') runApp(to, value);
       else if (to.goes === 'terminal') {
         forget();
         say([strings.compose.onlyInTerminal(to.name)]);
-      } else if (to.goes === 'device') runDevice(to, value);
-      else sendNow(mode, value, attachments);
+      } else if (to.goes === 'device') runDevice(mode, value, to);
+      else sendNow(mode, { text: value, attachments });
     },
-    [text, attachments, disabled, offer, forget, say, runApp, runDevice, sendNow],
+    [text, attachments, editing, disabled, commands, offer, forget, say, runApp, runDevice, sendNow],
   );
 
   return { send, sendAnswer };

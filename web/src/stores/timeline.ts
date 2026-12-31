@@ -302,7 +302,7 @@ export function markAccepted(
   };
 }
 
-/** Drop a pending row: the send was refused, or its queue entry was removed. */
+/** Drop a pending row: the send was refused or given up, or its message waits in Up next. */
 export function removeOptimistic(state: TimelineState, id: string): TimelineState {
   if (!state.optimistic.some((b) => b.id === id)) return state;
   return { ...state, optimistic: state.optimistic.filter((b) => b.id !== id) };

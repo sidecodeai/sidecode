@@ -1648,12 +1648,13 @@ already been sent.", never the device's bare `not_found`.
 Whatever the field held when the tap came — words, files, or both — is set aside, not overwritten,
 and comes back into the field the moment the edited message is back in the line (Send is held for a
 moment then, since a second press was meant for the edit); a refused send leaves the edited words in
-the field, still editing, and keeps the other draft aside. While the field is editing, it is a
-message and nothing else: the `/` panel does not open, and a pending question waits for the field
-rather than taking it. A message that carries files is removed, not edited — its files are on the
-device, and nothing can bring them back into the field — so its row has the paperclip and Remove,
-and tapping it does nothing. On a composer that is disabled (the terminal holds the session, the
-device is offline) the list still opens, and offers Remove only.
+the field, still editing, and keeps the other draft aside. While the field is editing, it holds
+that entry and nothing else: the `/` panel does not open, though the entry can be a command or
+become one (A85), and a pending question waits for the field rather than taking it. A message that
+carries files is removed, not edited — its files are on the device, and nothing can bring them back
+into the field — so its row has the paperclip and Remove, and tapping it does nothing. On a composer
+that is disabled (the terminal holds the session, the device is offline) the list still opens, and
+offers Remove only.
 
 **Voice** dictates into the composer's own field rather than into a separate panel. Tapping the mic
 starts listening, on a computer as on the phone — there is no hold-to-talk chord to learn: a

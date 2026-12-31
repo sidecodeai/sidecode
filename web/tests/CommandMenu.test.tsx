@@ -1,7 +1,8 @@
 /**
  * A27 — the terminal's `/` menu in the composer: what opens it, what it draws,
  * what the keyboard does with it, and which of Send's two destinations a draft
- * reaches. What the app's own commands do is in `app-commands.test.tsx`.
+ * reaches. What the app's own commands do is in `app-commands.test.tsx`, and what
+ * becomes of one sent while a turn runs in `queued-command.test.tsx`.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -287,18 +288,42 @@ describe('sending', () => {
 });
 
 describe('while a turn is running', () => {
-  it('dims the rows that wait for the turn, and says when they come back', async () => {
-    const { user } = setup({ state: 'running' });
+  /** The same agent on a device from before A85, which refuses a command then. */
+  const older: AgentInfo = {
+    ...codexAgent,
+    capabilities: codexAgent.capabilities.filter((one) => one !== 'queue_commands'),
+  };
+  const dimmed = () => namesIn(screen.getAllByRole('option').filter((row) => row.classList.contains('dim')));
+  /** What stands below the rows. */
+  const foot = () => document.querySelector('.command-foot')?.textContent;
+
+  it.each([
+    { on: 'a device that holds them', agent: codexAgent, dims: [], says: strings.commands.atTurnEnd },
+    {
+      on: 'one that cannot',
+      agent: older,
+      dims: ['/compact', '/review', '/init'],
+      says: strings.commands.whileRunning,
+    },
+  ])('says on $on what becomes of the rows that wait for the turn', async ({ agent, dims, says }) => {
+    const { user } = setup({ state: 'running', agent });
     await user.click(field());
     await user.keyboard('/');
-    expect(screen.getByText(strings.commands.whileRunning)).toBeInTheDocument();
-    const dimmed = screen.getAllByRole('option').filter((row) => row.classList.contains('dim'));
-    expect(namesIn(dimmed)).toEqual(['/compact', '/review', '/init']);
+    expect(dimmed()).toEqual(dims);
+    expect(foot()).toBe(says);
 
     // Nothing waits among those.
     await user.keyboard('s');
     expect(rowNames()).toEqual(['/status', '/skills']);
-    expect(screen.queryByText(strings.commands.whileRunning)).toBeNull();
+    expect(foot()).toBeUndefined();
+  });
+
+  it('says nothing of a turn once there is none', async () => {
+    const { user } = setup();
+    await user.click(field());
+    await user.keyboard('/');
+    expect(dimmed()).toEqual([]);
+    expect(foot()).toBeUndefined();
   });
 
   it('runs one that the device answers itself', async () => {
@@ -311,8 +336,8 @@ describe('while a turn is running', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('refuses to send one, in the footer’s own words', async () => {
-    const { user, onRunCommand, onSend } = setup({ state: 'running' });
+  it('refuses to send one that the device cannot hold, in the footer’s own words', async () => {
+    const { user, onRunCommand, onSend } = setup({ state: 'running', agent: older });
     await user.click(field());
     await user.keyboard('/compact');
     await user.click(screen.getByRole('button', { name: strings.compose.send }));

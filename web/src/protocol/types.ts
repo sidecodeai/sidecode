@@ -44,6 +44,8 @@ export type Capability =
   | 'history'
   /** A27: the agent's sessions can list and run slash commands from an app. */
   | 'commands'
+  /** A85: a slash command sent while a turn runs waits in the queue for its end. */
+  | 'queue_commands'
   /**
    * A55: the device can rename this agent's sessions in the agent itself
    * (`session.set` with `title`). An app offers Rename only while it is listed.
@@ -65,7 +67,7 @@ export type Capability =
  */
 export interface Command {
   name: string;
-  /** A80: other names of the same command. It is found by them as well, and `name` is what is sent. */
+  /** A80: other names of the same command. It is found by them as well, and `session.command` sends `name`. */
   aliases?: string[];
   description: string;
   /**
@@ -691,6 +693,7 @@ export interface MetaEvent extends EventBase {
 
 export interface QueuedMessage {
   id: string;
+  /** What was sent. A slash command waits as the line it is (A85). */
   text: string;
   ts: number;
   /**

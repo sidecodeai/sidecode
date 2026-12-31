@@ -150,4 +150,43 @@ describe('running one command', () => {
     await expect(useChat.getState().runCommand(KEY, 'compact')).rejects.toThrow('wait for the turn');
     expect(rows()).toHaveLength(0);
   });
+
+  /** Runs a command that the device shows as its own before the request fails with this. */
+  const shownThenFails = (error: InstanceType<typeof RequestError>) => {
+    rpc.mockImplementation((_type: string, _params: object, { id }: { id: string }) => {
+      const row = { seq: 1, ts: 1, kind: 'user_message', block_id: id, text: '/compact', source: 'remote' } as const;
+      useChat.getState().ingestEvent(SESSION, row, DEVICE);
+      return Promise.reject(error);
+    });
+    return useChat.getState().runCommand(KEY, 'compact');
+  };
+
+  describe.each([
+    { what: 'the gateway waits no longer', code: 'timeout', message: 'device did not reply in time' },
+    { what: 'this page waits no longer', code: 'timeout', message: '' },
+    { what: 'the connection goes', code: 'internal', message: '' },
+  ])('when $what', (error) => {
+    it('has run it where the device shows it', async () => {
+      await expect(shownThenFails(new RequestError(error))).resolves.toBeUndefined();
+      expect(rows().map(({ event, pending }) => ({ event, pending }))).toMatchObject([
+        { event: { kind: 'user_message', text: '/compact', seq: 1 }, pending: undefined },
+      ]);
+    });
+
+    it('fails where the device does not', async () => {
+      const failure = new RequestError(error);
+      rpc.mockRejectedValue(failure);
+      await expect(useChat.getState().runCommand(KEY, 'compact')).rejects.toBe(failure);
+      expect(rows()).toHaveLength(0);
+    });
+  });
+
+  it.each([
+    { code: 'conflict', message: 'answer the prompt first' },
+    { code: 'internal', message: 'pi has no session to compact' },
+  ])('says why it is refused behind the device’s own row, which stays: $code', async (error) => {
+    const refusal = new RequestError(error);
+    await expect(shownThenFails(refusal)).rejects.toBe(refusal);
+    expect(rows()).toHaveLength(1);
+  });
 });

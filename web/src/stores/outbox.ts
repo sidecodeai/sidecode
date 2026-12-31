@@ -4,6 +4,7 @@
  */
 import { create } from 'zustand';
 import type { FileAtHand } from '../features/chat/attachments';
+import { RequestError } from '../lib/ws';
 import type { CarriedAttachment, QueuedMessage, SessionEvent } from '../protocol/types';
 import type { SendMode } from '../protocol/frames';
 
@@ -26,6 +27,15 @@ export interface PendingSend {
   /** Set once nobody can say whether it arrived, which is what a Retry is offered for. */
   error: string | null;
 }
+
+/**
+ * Whether a request got no answer, which leaves open what became of it: the time ran out, here or at the
+ * gateway, or the connection went while it was out, which the socket reports without a word. Every other
+ * failure is an answer, or a request that never left.
+ */
+export const unanswered = (err: unknown): boolean =>
+  err instanceof RequestError &&
+  (err.code === 'timeout' || (err.code === 'internal' && err.message === ''));
 
 interface OutboxState {
   pending: Record<string, PendingSend>;

@@ -1443,7 +1443,7 @@ describe('sending', () => {
     ]);
   });
 
-  it('gives the row up to the queue when the device queues the message', async () => {
+  it('moves the message into the queue when the device queues it', async () => {
     const handlers = openSession();
     handlers.onResult({ session, resync: false, events: [] });
     rpc.mockResolvedValueOnce({ accepted: 'queued', queued_id: 'q-1' });
@@ -1451,6 +1451,7 @@ describe('sending', () => {
     await useChat.getState().send(KEY, { text: 'and then lint', mode: 'auto' });
     // The composer's Up next list stands for it from here on.
     expect(chat()?.timeline.optimistic).toEqual([]);
+    expect(chat()?.queue.map((item) => item.text)).toEqual(['and then lint']);
   });
 
   it('puts an edited message back under its queue_ts, and sends none otherwise (A43)', async () => {

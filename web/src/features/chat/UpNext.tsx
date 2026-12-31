@@ -7,7 +7,7 @@ import './composerWord.css';
 import './upNext.css';
 
 interface Props {
-  /** The device's snapshot, in the order the messages will be delivered. */
+  /** What waits, in the order the messages will be delivered. */
   queue: QueuedMessage[];
   /**
    * Whether a row can be taken back into the field at all: not while the

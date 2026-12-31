@@ -101,9 +101,35 @@ const remoteUserMessage = (seq: number, firstSeq: number, blockId: string, text:
 const turnCompleted = (seq: number): SessionEvent =>
   ({ seq, ts: 1_000 + seq, kind: 'turn_completed', turn_id: 't-1', stop_reason: 'completed' }) as SessionEvent;
 
+const turnStarted = (seq: number): SessionEvent =>
+  ({ seq, ts: 1_000 + seq, kind: 'turn_started', turn_id: 't-2', trigger: 'remote' }) as SessionEvent;
+
 const chat = () => useChat.getState().sessions[KEY];
 const roots = () => selectView(chat()?.timeline ?? emptyTimeline(), 'detailed').roots;
 const lastRow = () => roots().at(-1);
+/** The rows of what the person said, by their ids, one that is still on its way included. */
+const said = () => roots().filter(({ event }) => event.kind === 'user_message').map(({ key }) => key);
+const happens = (event: SessionEvent) => useChat.getState().ingestEvent(SESSION, event, DEVICE);
+
+/** Sends words into the running turn. The device answers that it took them once `steered` is called. */
+function steer(text: string) {
+  let answer: (result: unknown) => void = () => undefined;
+  rpc.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  const sent = useChat.getState().send(KEY, { text, mode: 'auto' });
+  const id = chat()?.timeline.optimistic.at(-1)?.id as string;
+  const steered = () => {
+    answer({ accepted: 'steered' });
+    return sent;
+  };
+  return { id, steered };
+}
+
+/** Nothing is on its way any more, nor there to be sent again. */
+function expectNoneOpen(): void {
+  expect(chat()?.timeline.optimistic).toEqual([]);
+  expectNoRetry();
+}
+const expectNoRetry = () => expect(useOutbox.getState().pending).toEqual({});
 
 /** Runs `open()` and hands back the subscribe handlers the store registered. */
 function openSession() {
@@ -187,5 +213,43 @@ describe('a steered send (A14)', () => {
     handlers.onResult({ session, resync: true, events: [] });
     expect(chat()?.timeline.optimistic.map((b) => b.id)).toEqual([id]);
     expect(lastRow()?.pending?.text).toBe('and then lint');
+  });
+
+  it('is one row when the next turn takes it, whose start comes before it', async () => {
+    openSession();
+    const { id, steered } = steer('and then lint');
+    await steered();
+    expectNoRetry();
+    for (const event of [assistantText(50, 50, 'a1', 'Done.'), turnCompleted(51), turnStarted(52)]) {
+      happens(event);
+      expect(said()).toEqual([id]);
+      expect(lastRow()?.pending?.id).toBe(id);
+    }
+    happens(remoteUserMessage(53, 53, id, 'and then lint'));
+    expect(said()).toEqual([id]);
+    expectNoneOpen();
+  });
+
+  it('is one row when the agent has it before the send is answered', async () => {
+    openSession();
+    const { id, steered } = steer('and then lint');
+    happens(remoteUserMessage(50, 50, id, 'and then lint'));
+    expect(said()).toEqual([id]);
+    await steered();
+    expect(said()).toEqual([id]);
+    expectNoneOpen();
+  });
+
+  it('is a row of its own beside another in the same words, whichever the agent takes first', async () => {
+    openSession();
+    const [first, second] = [steer('go on'), steer('go on')];
+    await Promise.all([first.steered(), second.steered()]);
+    expect(said()).toEqual([first.id, second.id]);
+    happens(remoteUserMessage(50, 50, second.id, 'go on'));
+    expect(said()).toEqual([second.id, first.id]);
+    expect(lastRow()?.pending?.id).toBe(first.id);
+    happens(remoteUserMessage(51, 51, first.id, 'go on'));
+    expect(said()).toEqual([second.id, first.id]);
+    expectNoneOpen();
   });
 });

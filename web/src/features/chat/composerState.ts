@@ -60,6 +60,10 @@ export function canSetOption(
 export const takesFiles = (session: Session, agent: AgentInfo | null): boolean =>
   session.control !== 'shared' || canAttachShared(agent);
 
+/** A85: whether a command sent while a turn runs waits for its end. Else the device refuses it then. */
+export const queuesCommands = (agent: AgentInfo | null): boolean =>
+  agent?.capabilities.includes('queue_commands') ?? false;
+
 interface PlaceholderInput {
   session: Session;
   agent: AgentInfo | null;

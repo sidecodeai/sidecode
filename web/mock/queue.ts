@@ -27,6 +27,10 @@ export function heldTs(
   return last === undefined ? now : Math.max(now, last.ts + 1);
 }
 
+/** The `queue_ts` that puts a message in front of all the others; none in an empty queue. */
+export const ahead = ([first]: readonly { ts: number }[]): number | undefined =>
+  first === undefined ? undefined : first.ts - 1;
+
 /** Hold `entry`, whose `ts` came from `heldTs`, where §6.3 puts it. */
 export function hold<T extends { ts: number }>(queue: readonly T[], entry: T): T[] {
   const at = queue.findIndex((held) => held.ts > entry.ts);

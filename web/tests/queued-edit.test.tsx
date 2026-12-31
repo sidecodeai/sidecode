@@ -109,6 +109,8 @@ const snapshot = (seq: number, pending: QueuedMessage[]) =>
 
 const strip = () => screen.queryByText(strings.composer.editingQueued);
 const sends = () => rpcMock.mock.calls.filter((call) => call[0] === 'session.send');
+/** The words of what waits, from the list that is open. */
+const listed = () => [...document.querySelectorAll('.up-next-words')].map((words) => words.textContent);
 
 function renderChat() {
   render(
@@ -203,6 +205,30 @@ describe('the draft store holds the edit', () => {
 });
 
 describe('a Remove through the page', () => {
+  it('takes the message out with the answer, and asks for that once', async () => {
+    const user = userEvent.setup();
+    let answer: (result: unknown) => void = () => undefined;
+    rpcMock.mockImplementation((type: string) =>
+      type === 'session.queue_remove'
+        ? new Promise((resolve) => {
+            answer = resolve;
+          })
+        : Promise.resolve({}),
+    );
+    renderChat();
+
+    await user.click(screen.getByRole('button', { name: strings.composer.upNextCount(3) }));
+    const [firstRemove] = screen.getAllByRole('button', { name: strings.chat.queuedRemove });
+    await user.dblClick(firstRemove!);
+    expect(rpcMock.mock.calls.filter((call) => call[0] === 'session.queue_remove')).toHaveLength(1);
+
+    // The gateway holds the device's snapshot back (A56), so none comes.
+    await act(async () => answer({}));
+    expect(listed()).toEqual([QUEUE[1]!.text, QUEUE[2]!.text]);
+    expect(useSessions.getState().sessions[keyA]?.queued).toBe(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('says the message was already sent when the device took it first, never Not found', async () => {
     const user = userEvent.setup();
     rpcMock.mockImplementation((type: string) =>
@@ -268,6 +294,20 @@ describe('an edit through the page', () => {
     ]);
     expect(screen.getByRole('button', { name: strings.composer.upNextCount(3) })).toBeInTheDocument();
     expect(field()).toHaveAttribute('placeholder', strings.compose.steer);
+  });
+
+  it('has the words in one place while the device’s snapshots are held back', async () => {
+    const user = userEvent.setup();
+    renderChat();
+    await editFirst(user);
+    await user.click(screen.getByRole('button', { name: strings.composer.upNextCount(2) }));
+    expect(listed()).toEqual([QUEUE[1]!.text, QUEUE[2]!.text]);
+
+    await user.type(field(), ' And the linters.');
+    await user.click(screen.getByRole('button', { name: strings.compose.send }));
+    await waitFor(() => expect(strip()).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: strings.composer.upNextCount(3) }));
+    expect(listed()).toEqual([`${QUEUE[0]!.text} And the linters.`, QUEUE[1]!.text, QUEUE[2]!.text]);
   });
 
   it('says over the field that the message was already sent, and draws no banner', async () => {

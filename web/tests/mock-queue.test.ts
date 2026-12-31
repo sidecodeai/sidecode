@@ -6,7 +6,7 @@
  * other message joins the end.
  */
 import { describe, expect, it } from 'vitest';
-import { filesField, heldTs, hold, readQueueTs } from '../mock/queue';
+import { ahead, filesField, heldTs, hold, readQueueTs } from '../mock/queue';
 import { queueFor, sessions } from '../mock/fixtures';
 
 interface Entry {
@@ -54,6 +54,12 @@ describe('holding a message', () => {
     // After an entry with the same ts, never in front of it.
     expect(ids(hold(queue, entry('same', 100)))).toEqual(['a', 'same', 'c']);
     expect(ids(hold([], entry('only', 100)))).toEqual(['only']);
+  });
+
+  it('puts what is to go next in front of whatever waits', () => {
+    const queue = [entry('a', 100), entry('b', 101)];
+    expect(ids(send(queue, 'next', 500, ahead(queue)))).toEqual(['next', 'a', 'b']);
+    expect(send([], 'only', 500, ahead([]))).toEqual([entry('only', 500)]);
   });
 
   it('brings an edit back to its place however the queue moved meanwhile', () => {

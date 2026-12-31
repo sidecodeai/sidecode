@@ -15,6 +15,7 @@ import { emptyTimeline, selectPendingQuestion } from '../../stores/timeline';
 import type { SendMode } from '../../protocol/frames';
 import type { Command, QuestionAnswers } from '../../protocol/types';
 import { polishContext } from '../voice/polish';
+import { lineRefusal } from './agentLine';
 import { isAwaited } from './awaited';
 import { useBoardRequests } from './board/useBoardRequests';
 import { ChatFrame } from './ChatFrame';
@@ -144,11 +145,9 @@ export function ChatPage() {
   const onRetryUnconfirmed = useCallback(() => {
     setActionError(null);
     for (const entry of unconfirmed) {
-      retrySend(entry.id).catch((err: unknown) =>
-        setActionError(errorText(err, strings.composer.sendFailed)),
-      );
+      retrySend(entry.id).catch((err: unknown) => setActionError(lineRefusal(err, entry, commands)));
     }
-  }, [unconfirmed, retrySend, setActionError]);
+  }, [unconfirmed, commands, retrySend, setActionError]);
 
   const onDismissError = useCallback(() => setActionError(null), [setActionError]);
 
@@ -165,7 +164,7 @@ export function ChatPage() {
   const buildPolishContext = useCallback(() => polishContext(timeline), [timeline]);
 
   const onSend = useCallback(
-    async (text: string, attachments: AttachmentDraft[], mode: SendMode, queueTs?: number) => {
+    async (text: string, attachments: readonly AttachmentDraft[], mode: SendMode, queueTs?: number) => {
       await sendMessage(key, {
         text,
         mode,

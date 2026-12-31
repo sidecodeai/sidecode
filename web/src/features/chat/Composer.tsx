@@ -42,6 +42,7 @@ import {
   composerPlaceholder,
   fieldName,
   inTurn,
+  queuesCommands,
   roundFace,
   takesFiles,
   waitsForReply,
@@ -181,6 +182,7 @@ export function Composer({
   // session reports `running` while the terminal drives the turn.
   const disabled = inTerminal || !deviceOnline;
   const running = inTurn(session);
+  const queues = queuesCommands(agent);
 
   // A20: while a question is pending the field is that question's free-text
   // answer, so nothing is sent and nothing is queued behind it. A43: a queued
@@ -188,8 +190,9 @@ export function Composer({
   const answering = question !== null && !disabled && editing === null;
   const answer = answering ? composeAnswer(question, answerDraft, text) : null;
 
-  // A27: the field is a command's only while it can send one: neither while a
-  // question is waiting for it, nor while it holds a queued message (A43).
+  // A27: the field offers commands only while it holds words of its own: neither
+  // while a question is waiting for it, nor while it holds an entry of the queue
+  // (A43), whatever that becomes there (`useComposerSend`).
   const commandable = !answering && !disabled && editing === null;
   const own = useAppCommands({
     session,
@@ -233,6 +236,7 @@ export function Composer({
     draftKey: key,
     editing,
     field,
+    commands,
     onTake: onTakeQueued,
     onSend,
     onErrors: wrong.say,
@@ -263,6 +267,8 @@ export function Composer({
     draft,
     disabled,
     running,
+    queues,
+    commands,
     offer,
     runOwn: own.run,
     onResume: past.onSend,
@@ -388,6 +394,7 @@ export function Composer({
             listId={panel.listId}
             optionId={panel.optionId}
             running={running}
+            queues={queues}
             onHighlight={panel.onHighlight}
             onTake={panel.take}
           />

@@ -385,7 +385,7 @@ describe('editing a queued message', () => {
     expect(onSend).toHaveBeenCalledWith(QUEUE[0]!.text, [FILE], 'queue', 1_000);
   });
 
-  it('is a message and nothing else: no command panel opens', async () => {
+  it('opens no command panel, whatever it is made into', async () => {
     const { user } = setup({ agent: codexAgent, commands: commandsFor('codex') });
     await editFirst(user);
 

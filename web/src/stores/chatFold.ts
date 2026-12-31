@@ -6,14 +6,16 @@
  */
 import type { Session, SessionEvent } from '../protocol/types';
 import type { ChatSession } from './chat';
+import { takeFromQueue } from './chatQueue';
 import { dropQueued } from './timeline';
 
 /**
- * Fold one state-only event into the chat's own side state. Pure. A todos or
- * queue snapshot is held with its `seq`, and one that is not newer than the
- * snapshot held is stale: that is judged by the snapshots alone, never by the
- * timeline's cursor, which a page of history or a count of the device's last
- * event can move past a snapshot that is still on its way.
+ * Fold one event into the chat's own side state. Pure. A todos or queue
+ * snapshot is held with its `seq`, and one that is not newer than the snapshot
+ * held is stale: that is judged by the snapshots alone, never by the timeline's
+ * cursor, which a page of history or a count of the device's last event can move
+ * past a snapshot that is still on its way. Of the blocks only a message says
+ * anything here: that it waits no longer.
  */
 export function foldChat(chat: ChatSession, event: SessionEvent): ChatSession {
   switch (event.kind) {
@@ -32,6 +34,8 @@ export function foldChat(chat: ChatSession, event: SessionEvent): ChatSession {
             timeline: dropQueued(chat.timeline, event.pending.map((item) => item.id)),
           }
         : chat;
+    case 'user_message':
+      return takeFromQueue(chat, event);
     case 'turn_completed':
       return event.usage ? { ...chat, usage: event.usage } : chat;
     default:
@@ -56,11 +60,13 @@ export function foldPage(
 }
 
 /**
- * Fold an event the timeline's cursor has already passed: only a snapshot, and
- * only if it is newer than the one held. Everything else it says is old news.
+ * Fold an event the timeline's cursor has already passed: only a snapshot, if
+ * it is newer than the one held, and a message that waits no longer. Everything
+ * else it says is old news.
  */
 export function foldLate(chat: ChatSession, event: SessionEvent): ChatSession {
-  return event.kind === 'todos' || event.kind === 'queue' ? foldChat(chat, event) : chat;
+  const { kind } = event;
+  return kind === 'todos' || kind === 'queue' || kind === 'user_message' ? foldChat(chat, event) : chat;
 }
 
 /** Fold live state-only events into a single Session summary patch. Pure. */

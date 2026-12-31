@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { cx } from '../../lib/cx';
 import { strings } from '../../strings';
-import { commandSections, type CommandRow } from './commands';
+import { commandSections, commandSend, type CommandRow, type CommandSend } from './commands';
 import './commandMenu.css';
 
 interface Props {
@@ -15,10 +15,18 @@ interface Props {
   listId: string;
   /** Id of one row, shared with the field's `aria-activedescendant`. */
   optionId: (index: number) => string;
-  /** A27: the rows that wait for the turn dim, and the footer says so. */
+  /** A turn is under way. */
   running: boolean;
+  /** A85: the device holds a command until the turn ends (`queuesCommands`). */
+  queues: boolean;
   onHighlight: (index: number) => void;
   onTake: (row: CommandRow) => void;
+}
+
+/** What stands below the rows while a turn keeps some of them from running now (A27, A85). */
+function footOf(sends: readonly CommandSend[]): string | null {
+  if (sends.includes('refused')) return strings.commands.whileRunning;
+  return sends.includes('queue') ? strings.commands.atTurnEnd : null;
 }
 
 /**
@@ -38,6 +46,7 @@ export function CommandMenu({
   listId,
   optionId,
   running,
+  queues,
   onHighlight,
   onTake,
 }: Props) {
@@ -48,7 +57,10 @@ export function CommandMenu({
     if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
   }, [highlight, optionId]);
 
-  const waits = (command: CommandRow): boolean => running && command.waitsForTurn;
+  /** What Send would do with a row now. One the device cannot hold until the turn ends dims. */
+  const sendOf = (command: CommandRow): CommandSend =>
+    commandSend(command, { running, queues, editing: false, interrupts: false });
+  const foot = footOf(rows.map(sendOf));
 
   const row = (command: CommandRow): ReactNode => {
     const index = rows.indexOf(command);
@@ -59,7 +71,7 @@ export function CommandMenu({
         role="option"
         aria-selected={index === highlight}
         aria-label={strings.commands.rowLabel(command.name, command.description)}
-        className={cx('command-row', index === highlight && 'active', waits(command) && 'dim')}
+        className={cx('command-row', index === highlight && 'active', sendOf(command) === 'refused' && 'dim')}
         // The field must not lose focus to the click that takes a row.
         onMouseDown={(e) => e.preventDefault()}
         onMouseEnter={() => onHighlight(index)}
@@ -93,7 +105,7 @@ export function CommandMenu({
           ),
         )}
       </ul>
-      {rows.some(waits) ? <p className="command-foot">{strings.commands.whileRunning}</p> : null}
+      {foot === null ? null : <p className="command-foot">{foot}</p>}
     </div>
   );
 }

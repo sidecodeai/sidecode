@@ -67,7 +67,7 @@
   background: var(--hover-selected);
 }
 
-/* A27: a command waits for the turn, so the rows read as unavailable. */
+/* A27: the device refuses it while a turn runs, so the row reads as unavailable. */
 .command-row.dim {
   opacity: 0.45;
 }

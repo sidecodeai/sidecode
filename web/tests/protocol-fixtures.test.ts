@@ -448,6 +448,21 @@ describe.runIf(fixturesAvailable())('protocol fixtures', () => {
     expect(requeue).not.toHaveProperty('attachments');
   });
 
+  it('decodes a command that waits its turn among the messages (A85)', () => {
+    const send = readFixture<RequestParams<'session.send'> & { type: string; id: string }>(
+      'app/session.send.command.json',
+    );
+    expect(send).toMatchObject({ type: 'session.send', mode: 'queue' });
+    expect(send).not.toHaveProperty('attachments');
+
+    const queue = readFixture<SessionEvent>('events/queue.command.json');
+    if (queue.kind !== 'queue') throw new Error('not a queue');
+    // The entry is the line as it was sent, under the request's id (A12).
+    expect(queue.pending.at(-1)).toMatchObject({ id: send.id, text: send.text });
+    const offer = { can: [], commands: [{ name: 'compact', description: '' }] };
+    expect(destinationOf(send.text, offer)).toMatchObject({ goes: 'device', argument: 'keep the plan' });
+  });
+
   it('decodes the agent list and the speed tier it advertises (A21)', () => {
     const reply = readFixture<Reply<{ agents: AgentInfo[] }>>('app/reply.device.agents.json');
     expect(reply.ok).toBe(true);
