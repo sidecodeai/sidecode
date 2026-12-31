@@ -23,7 +23,9 @@ async def change(client: Any, level: str) -> bool:
     """Have the CLI behind `client` work at `level` from its next turn on; whether it does.
 
     An older CLI may take the settings and not know this one, so it is asked which level it has
-    then. False means that a restart has to do it.
+    then. False means that a restart has to do it. `TimeoutError` means that the CLI has not
+    answered yet, as on a busy computer: it reads its input in order, so what it is sent next
+    has the new level all the same.
     """
     send = getattr(getattr(client, "_query", None), "_send_control_request", None)
     if send is None:
@@ -33,7 +35,9 @@ async def change(client: Any, level: str) -> bool:
         await send(wanted, timeout=ANSWER_TIMEOUT)
         told = await send({"subtype": "get_settings"}, timeout=ANSWER_TIMEOUT)
     except Exception as exc:
-        log.warning("claude took no effort level while it runs", error=type(exc).__name__)
+        log.warning("claude took no effort level while it runs", error=str(exc)[:200])
+        if isinstance(exc.__cause__, TimeoutError):
+            raise TimeoutError from exc
         return False
     return _works_at(told, level)
 

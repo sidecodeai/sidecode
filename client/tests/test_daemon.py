@@ -598,8 +598,9 @@ async def test_an_update_counts_every_session_in_use(
     assert reply["error"]["message"] == "2 sessions are running"
 
 
+@pytest.mark.parametrize("on_its_way", ["gate", "lock"])
 async def test_an_update_waits_for_a_message_that_starts_its_agent(
-    recorded_build: str, running_daemon: tuple[Daemon, FakeGateway]
+    recorded_build: str, running_daemon: tuple[Daemon, FakeGateway], on_its_way: str
 ) -> None:
     """Its session has no process yet, and the message is lost with the daemon."""
     daemon, server = running_daemon
@@ -607,7 +608,7 @@ async def test_an_update_waits_for_a_message_that_starts_its_agent(
     entry.shared = None
     entry.session.control = "none"
 
-    async with entry.lock:
+    async with getattr(entry, on_its_way):
         reply = await update_request(server, SERVED_BUILD, "u-starting")
 
     assert reply["error"]["message"] == "1 session is running"

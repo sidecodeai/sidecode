@@ -149,7 +149,7 @@ async def _file(hub: SessionHub, entry: SessionEntry, deadline: float) -> None:
     runner, entry.runner = entry.runner, None
     session.control = "none"
     if runner is not None:
-        await _let_go(runner, deadline)
+        await let_go(runner, deadline)
     entry.holder_pid = None
     entry.holder_identity = None
     entry.closed_at = hub.monotonic()
@@ -165,12 +165,12 @@ async def _file(hub: SessionHub, entry: SessionEntry, deadline: float) -> None:
         await entry.channel.publish_queue(hub.queue_snapshot(entry))
 
 
-async def _let_go(runner: SessionRunner, deadline: float) -> None:
-    """End what the device holds of the session at the agent's service.
+async def let_go(runner: SessionRunner, deadline: float) -> None:
+    """End what the device holds of a closed session: its agent's process, or its part in one.
 
-    A service that does not answer is not waited for past the deadline. It is not cut off then
-    either, which would leave the device attached to a session that is closed: the rest of it
-    goes on by itself.
+    An agent that does not answer is not waited for past the deadline. It is not cut off then
+    either, which would leave the device attached to a session that is closed, or the agent at
+    work in it: the rest of it goes on by itself.
     """
     going = asyncio.create_task(runner.shutdown())
     _letting_go.add(going)
@@ -178,13 +178,13 @@ async def _let_go(runner: SessionRunner, deadline: float) -> None:
     left = deadline - asyncio.get_running_loop().time()
     _, late = await asyncio.wait({going}, timeout=max(0.0, left))
     if late:
-        log.warning("letting go of a closed terminal session takes longer than its close")
+        log.warning("letting go of a closed session takes longer than its close")
 
 
 def _has_let_go(going: asyncio.Task[None]) -> None:
     _letting_go.discard(going)
     if not going.cancelled() and (exc := going.exception()) is not None:
-        log.warning("letting go of a closed terminal session failed", error=str(exc)[:200])
+        log.warning("letting go of a closed session failed", error=str(exc)[:200])
 
 
 def on_a_terminal(runs: Expect) -> Expect:

@@ -34,10 +34,10 @@ def is_busy(entry: SessionEntry) -> bool:
     while its CLI has a turn open or the device holds a prompt or a steered message for it, or
     follows the usage-limit menu its CLI may be at (A63).
 
-    Neither is a session whose lock is taken quiet, held or not: a message on its way starts the
-    agent's process under it, and the message ends with the daemon.
+    A session whose lock or gate is taken is busy as well, held or not: a message on its way
+    through them may have to start the agent's process first, and it would end with the daemon.
     """
-    if entry.lock.locked():
+    if entry.lock.locked() or entry.gate.locked():
         return True
     shared = entry.shared
     if entry.runner is None and shared is None:

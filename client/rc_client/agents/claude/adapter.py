@@ -34,7 +34,7 @@ from ...logging_setup import logger
 from ...models import UNSET, Command, SpeedSetting, now_ms
 from ...sessions.channel import SessionChannel
 from ...sessions.limits import LimitStop, claude_transcript_limit
-from ..base import UNDELIVERED, Emit
+from ..base import Emit, undelivered
 from ..questions import answers_by_prompt, normalise_questions
 from . import commands as slash
 from . import effort as efforts
@@ -54,6 +54,7 @@ DEFAULT_MODEL_ID = "default"
 START_TIMEOUT = 120.0
 START_TIMEOUT_ENV = "CLAUDE_CODE_STREAM_CLOSE_TIMEOUT"
 TOO_SLOW = "Claude Code did not start in time; this computer may be busy"
+CLOSED = "the session was closed"
 # What follows a bubble whose message the CLI never got (A49).
 UNREAD = "the agent was stopped before it read your message"
 # How often a turn held open for its subagents asks whether they are done.
@@ -111,8 +112,10 @@ class ClaudeRunner:
         self._on_turn_end = on_turn_end
         self._on_session_id = on_session_id
         self._client: ClaudeSDKClient | None = None
+        self._opening: asyncio.Task[None] | None = None
         self._pump: asyncio.Task[None] | None = None
         self._translator = ClaudeTranslator(cwd=cwd)
+        # Every turn has its own: a Stop that gives up on one must not end the next.
         self._turn_done = asyncio.Event()
         self._turn_done.set()
         self._turn_started_at = 0
@@ -127,9 +130,10 @@ class ClaudeRunner:
         self._reported_session_id: str | None = None
         self._resolved_locally = False
         self._closed = False
-        # Whether the CLI is gone, or did not come up when it was last restarted: the next
-        # message starts it again.
+        # Whether the CLI has to be started again before it gets anything: it is gone, it did not
+        # come up, or it takes no new effort level while it runs.
         self._down = False
+        self._restarting = asyncio.Lock()
 
     # ------------------------------------------------------------- lifecycle
 
@@ -170,8 +174,6 @@ class ClaudeRunner:
         log.debug("claude stderr", chars=len(line))
 
     async def start(self) -> None:
-        # One chosen while the CLI starts is not what it starts with.
-        effort = self._effort
         plugin = await personal.plugin_for(self._setting_sources)
         try:
             await self._connect(plugin)
@@ -182,21 +184,40 @@ class ClaudeRunner:
             # Code then ends as it starts. The session matters more than they do.
             log.warning("claude ended with the person's skills; starting it without them")
             await self._connect(None)
-        self._applied_effort = effort
         self._pump = asyncio.create_task(self._pump_loop())
 
     async def _connect(self, plugin: str | None) -> None:
         os.environ.setdefault(START_TIMEOUT_ENV, str(int(START_TIMEOUT * 1000)))
+        if self._closed:
+            raise RcError("conflict", CLOSED)
+        # One chosen from here on is not what the CLI starts with.
+        self._applied_effort = self._effort
         self._client = ClaudeSDKClient(options=self._options(plugin))
+        # A task of its own, which a close can stop: this may take minutes.
+        self._opening = asyncio.create_task(self._client.connect())
         try:
-            await self._client.connect()
+            await self._opening
+        except asyncio.CancelledError:
+            waiting = asyncio.current_task()
+            if waiting is None or waiting.cancelling():
+                raise
         except Exception as exc:
             if isinstance(exc.__cause__, TimeoutError):
                 raise RcError("agent_unavailable", TOO_SLOW) from exc
             raise
+        if self._closed:
+            raise RcError("conflict", CLOSED)
 
     async def close(self) -> None:
+        """Let go of the CLI for good; a restart under way and a Stop end with it."""
         self._closed = True
+        self._turn_done.set()
+        if self._opening is not None:
+            self._opening.cancel()
+            await asyncio.wait({self._opening})
+        await self._let_go()
+
+    async def _let_go(self) -> None:
         await self._stop_hold()
         self._held = None
         for future in self._pending.values():
@@ -218,21 +239,26 @@ class ClaudeRunner:
         await self.close()
 
     async def _reconnect(self) -> None:
-        """Rebuild the SDK connection, resuming the same transcript."""
-        resume = self._translator.session_id or self._resume
-        await self.close()
-        self._closed = False
-        self._resume = resume
-        self._translator = ClaudeTranslator(cwd=self._cwd)
-        self._translator.session_id = resume
-        self._down = True
-        try:
-            await self.start()
-        except RcError:
-            raise
-        except Exception as exc:
-            raise RcError("agent_unavailable", f"could not restart Claude Code: {exc}") from exc
-        self._down = False
+        """Rebuild the SDK connection, resuming the same transcript.
+
+        A message and a Stop can both come to it. The second finds the CLI up again.
+        """
+        async with self._restarting:
+            if not self._down:
+                return
+            resume = self._translator.session_id or self._resume
+            await self._let_go()
+            self._resume = resume
+            self._translator = ClaudeTranslator(cwd=self._cwd)
+            self._translator.session_id = resume
+            try:
+                await self.start()
+            except RcError:
+                raise
+            except Exception as exc:
+                failed = f"could not restart Claude Code: {exc}"
+                raise RcError("agent_unavailable", failed) from exc
+            self._down = False
 
     # ------------------------------------------------------------------ pump
 
@@ -240,18 +266,23 @@ class ClaudeRunner:
         client = self._client
         if client is None:
             return
+        failure = None
         try:
             async for message in client.receive_messages():
                 await self._consume(message)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.warning("claude message pump stopped", error=type(exc).__name__)
-            if not self._closed:
-                self._down = True
-                await self.channel.error("the Claude session ended unexpectedly", code="internal")
-                await self.channel.set_state("error", "agent connection lost")
-                self._turn_done.set()
+            failure = type(exc).__name__
+        if self._closed:
+            return
+        self._down = True
+        log.warning("claude ended by itself", error=failure, busy=self.busy)
+        # One told to quit while nothing went on leaves nothing to say.
+        if failure is not None or self.busy:
+            await self.channel.error("the Claude session ended unexpectedly", code="internal")
+            await self.channel.set_state("error", "agent connection lost")
+            self._turn_done.set()
 
     async def _consume(self, message: Any) -> None:
         completion: dict[str, Any] | None = None
@@ -428,7 +459,7 @@ class ClaudeRunner:
         sent it alone. That includes a send stopped on the way, as a close stops
         a drain (A39); the cancellation itself goes on.
         """
-        if self._client is None:
+        if self._client is None and not self._down:
             raise RcError("agent_unavailable", "the Claude session is not connected")
         written: list[Attachment] = await store(self.channel.session.session_id, attachments)
         prompt = describe(text, written)
@@ -451,10 +482,10 @@ class ClaudeRunner:
             if shown:
                 await self.channel.notice("warn", UNREAD)
             raise
-        except Exception:
+        except Exception as exc:
             await drop(written)
             if shown:
-                await self.channel.notice("warn", UNDELIVERED)
+                await self.channel.notice("warn", undelivered(exc))
             raise
 
     async def _query(self, prompt: str, source: str) -> None:
@@ -463,7 +494,7 @@ class ClaudeRunner:
         client = self._client
         if client is None:
             raise RcError("agent_unavailable", "the Claude session is not connected")
-        self._turn_done.clear()
+        self._turn_done = asyncio.Event()
         self._turn_started_at = now_ms()
         self._translator.begin_turn()
         try:
@@ -475,7 +506,9 @@ class ClaudeRunner:
         except Exception as exc:
             self._down = True
             await self._abandon_turn("error")
-            raise RcError("internal", f"claude query failed: {type(exc).__name__}") from exc
+            raise RcError(
+                "agent_unavailable", f"claude query failed: {type(exc).__name__}"
+            ) from exc
 
     async def _make_ready(self) -> None:
         """Start the CLI again where nothing less will do.
@@ -485,18 +518,27 @@ class ClaudeRunner:
         """
         if self._down:
             await self.channel.notice("info", "starting Claude again")
-            await self._reconnect()
-        elif not await self._apply_effort():
+        elif await self._apply_effort():
+            return
+        else:
+            self._down = True
             await self.channel.notice("info", "restarting Claude to apply the new effort level")
-            await self._reconnect()
+        await self._reconnect()
 
     async def _apply_effort(self) -> bool:
         """Have the running CLI work at the effort level the person chose; whether it does."""
         level = self._effort
         if level == self._applied_effort:
             return True
-        if level is None or not await efforts.change(self._client, level):
-            return False
+        # What it works at is not known again until it has said so.
+        self._applied_effort = None
+        try:
+            if level is None or not await efforts.change(self._client, level):
+                return False
+        except TimeoutError:
+            # It reads the request before the message that follows, and the one after that
+            # asks again.
+            return True
         self._applied_effort = level
         return True
 
@@ -524,6 +566,7 @@ class ClaudeRunner:
                 self._held.pop("limit", None)
             await self._close_turn(0)
             return True
+        done = self._turn_done
         self._interrupting = True
         self._translator.mark_interrupted()
         await self.channel.set_state("running", "interrupting")
@@ -535,17 +578,30 @@ class ClaudeRunner:
         except Exception:
             log.warning("claude interrupt call failed; draining anyway")
         try:
-            await asyncio.wait_for(self._turn_done.wait(), timeout=DRAIN_TIMEOUT)
+            await asyncio.wait_for(done.wait(), timeout=DRAIN_TIMEOUT)
         except TimeoutError:
-            log.warning("claude drain timed out; reconnecting the session")
-            await self.channel.notice("warn", "the agent did not stop in time; reconnecting")
-            try:
-                await self._reconnect()
-            finally:
-                self._turn_done.set()
+            await self._give_up_turn(done)
+        return True
+
+    async def _give_up_turn(self, done: asyncio.Event) -> None:
+        """End a turn that does not stop, by starting the CLI again."""
+        if self._down:
+            # An earlier Stop is at it already.
+            await done.wait()
+            return
+        self._down = True
+        log.warning("claude drain timed out; reconnecting the session")
+        await self.channel.notice("warn", "the agent did not stop in time; reconnecting")
+        try:
+            await self._reconnect()
+        finally:
+            self._interrupting = False
+            self._translator.clear_interrupt()
+            # It may have ended by itself after all, or with the session.
+            if not done.is_set():
+                done.set()
                 await self.channel.end_turn("interrupted", max(0, now_ms() - self._turn_started_at))
                 await self._notify_turn_end()
-        return True
 
     async def commands(self) -> list[Command]:
         """A80: what this session's own CLI reported as it started."""

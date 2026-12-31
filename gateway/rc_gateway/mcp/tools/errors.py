@@ -7,7 +7,10 @@ SESSION_NOT_FOUND = "That session was not found."
 REQUEST_NOT_FOUND = "That request was not found."
 PROJECT_NOT_FOUND = "No session works in that folder. list_sessions shows each session's folder."
 OFFLINE = "The computer is offline."
-TIMEOUT = "The computer did not answer in time."
+TIMEOUT = (
+    "The computer did not answer in time. It may still do what it was asked, so look at the "
+    "session before you ask again."
+)
 UNSUPPORTED = "This agent does not support that."
 CONSENT = "Reconnect SideCode to allow sending to coding agents."
 SUMMARIES_PLAN = "This account's plan does not include project summaries. Every other tool works."

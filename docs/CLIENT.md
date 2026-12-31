@@ -281,8 +281,8 @@ is reading, the approvals and questions it relays and the Up next queue in memor
 runs ends with it. So an attached terminal session counts while its CLI has a turn open (its
 subagents and background tasks included), while an approval or a question is pending, while its
 Up next queue is not empty and while a message steered into the turn is waiting to be handed over,
-and a session the device drives counts for a non-empty queue as well. A session whose lock is taken
-counts too, because a message on its way may be starting its agent. Otherwise only a session something
+and a session the device drives counts for a non-empty queue as well. A session with a message on its
+way counts too, because that message may be starting its agent. Otherwise only a session something
 holds does, a process the device runs for it or a bridge attached to it: messages queued for a
 session nothing holds wait for the next send, which resumes it, and an update does not change
 that. A terminal CLI that is sitting at its prompt does not count either, and nothing the person
@@ -550,7 +550,9 @@ A new effort level goes to the running Claude Code at once (`agents/claude/effor
 `apply_flag_settings` request takes it for that process alone, in milliseconds and in the middle of a
 turn too, which goes on at its old level, and `get_settings` says whether the CLI works at it. One
 that does not, an older CLI or one whose level the person's environment or an organisation sets, is
-started again with the new level before the next message.
+started again with the new level before the next message. One that does not answer within five seconds
+is not: a busy computer would take longer still to start another, and the CLI reads the request before
+the message, which has the new level then. The message after that asks again.
 
 ## Sessions
 
@@ -652,19 +654,23 @@ private app-server.
 
 Sending is arranged so that nothing the user waits for sits behind a round trip. The message is
 published first and the agent is asked afterwards: a Codex send that has to resume its thread, and a
-Claude send that has to start the CLI again, both show the bubble before they start. A Codex thread whose first turn has not run refuses every `thread/resume`, so a refusal
-is remembered and not repeated until a turn boundary on that thread says something has changed.
+Claude send that has to start the CLI again, both show the bubble before they start. A Codex thread
+whose first turn has not run refuses every `thread/resume`, so a refusal is remembered and not
+repeated until a turn boundary on that thread says something has changed.
 
 A message whose bubble is out and which the agent did not get says so: a `notice` of level `warn`
-follows the bubble, "your message did not reach the agent; send it again" (Claude, and both Codex
-paths, except for a `turn/start` that was not answered in time and may have arrived). The reply has
-the reason, but it reaches the app that sent the message alone, and only while that still waits; for a
-message the queue sent, an `error` row has it. Claude Code has two minutes to start (`START_TIMEOUT` in
-`agents/claude/adapter.py`): the SDK allows it one and reads another limit from
-`CLAUDE_CODE_STREAM_CLOSE_TIMEOUT` alone, and one the person's environment sets stays. The apps stop
-waiting before that and call the delivery unconfirmed; their Retry carries the same id, so it joins the
-send under way, or repeats one that failed. The next message starts a CLI that is gone, or did not come
-up when it was restarted.
+follows the bubble, "your message did not reach the agent; send it again", with the reason in
+brackets (`undelivered` in `agents/base.py`): the reply has the reason too, but it reaches the app
+that sent the message alone, and only while that still waits. Claude and both Codex paths say so,
+and not where the message may have arrived all the same: a `turn/start` that was not answered in
+time, or the shared daemon's connection lost while it had the request. Claude Code has two minutes
+to start (`START_TIMEOUT` in `agents/claude/adapter.py`): the SDK allows it one and reads another
+limit from `CLAUDE_CODE_STREAM_CLOSE_TIMEOUT` alone, and one the person's environment sets stays.
+The apps stop waiting before that and call the delivery unconfirmed; their Retry carries the same
+id, so it joins the send under way, or repeats one that failed. The next message starts a CLI that
+is gone, or did not come up when it was restarted; one that quit while nothing went on leaves
+nothing in the conversation. There is one restart at a time, whether a message needs it or a Stop
+whose turn did not end, and a close ends it along with the message or the Stop that waits for it.
 
 A Claude answer streams under the index its block has in the API message, and the CLI then hands
 each finished block over alone, as a message of its own. The SDK translator
@@ -745,7 +751,9 @@ otherwise take — returns at once; interrupts the runner when it is busy; calls
 `shutdown()`; and only then writes `archived: true`, `control: "none"`, `state: "stopped"`, clears
 the turn and the detail, publishes the summary once and answers. The whole close is bounded (8 s);
 an agent that will not die is let go of anyway, because the person asked for the session to end and
-a request that never answers helps nobody. Messages held for the session are discarded, never
+a request that never answers helps nobody. Its `shutdown()` is called all the same, also when the turn
+has used up the time without stopping, and goes on by itself after the answer (`ending.let_go`): an
+agent left alone would work on in a closed session. Messages held for the session are discarded, never
 sent: while the channel is `closing` the end of the interrupted turn drains nothing, a drain
 already under way is stopped before the agent is asked anything, and the close empties
 the queue, deletes the folders of their attachments and publishes the empty `queue` before the

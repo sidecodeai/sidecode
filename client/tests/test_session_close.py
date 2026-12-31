@@ -52,10 +52,23 @@ class ClosingSDK(StubSDK):
 
 
 class StuckRunner(FakeRunner):
-    """An agent that will not die."""
+    """An agent that takes long to die."""
+
+    def __init__(self, channel: Any) -> None:
+        super().__init__(channel)
+        self.dies = asyncio.Event()
 
     async def shutdown(self) -> None:
-        await asyncio.sleep(30)
+        await self.dies.wait()
+        await super().shutdown()
+
+
+class DeafRunner(FakeRunner):
+    """An agent whose turn does not stop."""
+
+    async def interrupt(self) -> bool:
+        await super().interrupt()
+        return await asyncio.Event().wait()
 
 
 class DrainingRunner(FakeRunner):
@@ -216,16 +229,39 @@ async def test_a_revive_racing_the_close_changes_nothing(tmp_path: Path) -> None
 async def test_an_agent_that_will_not_die_is_let_go_of_anyway(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Its end is not cut off either: it goes on after the reply."""
     monkeypatch.setattr(hub_module, "CLOSE_TIMEOUT", 0.05)
     hub, _, registry = build_hub(tmp_path)
     entry = add_session(hub)
-    entry.runner = StuckRunner(entry.channel)
+    runner = entry.runner = StuckRunner(entry.channel)
 
     result = await hub.archive({"session_id": "sess-1", "archived": True})
 
     assert hub.entry("sess-1").runner is None
     session = result["session"]
     assert (session["archived"], session["control"], session["state"]) == (True, "none", "stopped")
+    assert runner.order == []
+    runner.dies.set()
+    await asyncio.sleep(0.01)
+    assert runner.order == ["shutdown", "close"]
+    registry.close()
+
+
+async def test_an_agent_whose_turn_does_not_stop_is_ended_all_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Left alone, it would work on in a session that the apps show as closed."""
+    monkeypatch.setattr(hub_module, "CLOSE_TIMEOUT", 0.05)
+    hub, _, registry = build_hub(tmp_path)
+    entry = add_session(hub)
+    runner = entry.runner = DeafRunner(entry.channel)
+    await hub.send({"id": "req-1", "session_id": "sess-1", "text": "go"})
+
+    result = await hub.archive({"session_id": "sess-1", "archived": True})
+    await asyncio.sleep(0.01)
+
+    assert runner.order == ["interrupt", "shutdown", "close"]
+    assert (result["session"]["archived"], result["session"]["state"]) == (True, "stopped")
     registry.close()
 
 

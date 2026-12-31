@@ -16,7 +16,7 @@ from ...logging_setup import logger
 from ...models import UNSET, Command, SpeedSetting, now_ms
 from ...sessions.channel import SessionChannel
 from ...sessions.limits import LimitStop
-from ..base import UNDELIVERED, Emit
+from ..base import Emit, undelivered
 from . import commands as slash
 from .echoes import Echo, EchoLog
 from .models import ModelCatalog, tier_id
@@ -316,7 +316,7 @@ class CodexRunner:
         except RcError as exc:
             # One that was not answered in time may have reached Codex.
             if exc.code != "timeout":
-                await self.channel.notice("warn", UNDELIVERED)
+                await self.channel.notice("warn", undelivered(exc))
             raise
         turn = result.get("turn") or {}
         if epoch != self._turn_epoch:

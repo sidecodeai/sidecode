@@ -17,9 +17,6 @@ from ..models import UNSET, Command, SpeedSetting
 # translator: a reader should not have to learn two wordings for one event.
 COMPACTION_NOTICE = "Context was compacted; earlier turns are summarised."
 
-# What follows the bubble of a message its agent did not get, for the same reason.
-UNDELIVERED = "your message did not reach the agent; send it again"
-
 TOOL_KINDS = (
     "shell",
     "read",
@@ -41,6 +38,14 @@ class Emit:
     kind: str
     fields: dict[str, Any] = field(default_factory=dict)
     delta: bool = False
+
+
+def undelivered(failure: Exception) -> str:
+    """What follows the bubble of a message its agent did not get, whichever agent it is.
+
+    The reason belongs there: the reply has it too, and the gateway waits a minute for one.
+    """
+    return f"your message did not reach the agent; send it again ({str(failure)[:300]})"
 
 
 @dataclass(slots=True)

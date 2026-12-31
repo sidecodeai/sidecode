@@ -59,7 +59,7 @@ from . import offsets, own_commands, rename, titles
 from .attach import Attachment, HookQuestion, SessionStart, TurnHook
 from .bindings import Binding, TerminalBindings
 from .channel import SessionChannel
-from .ending import close_terminal, holds_terminal
+from .ending import close_terminal, holds_terminal, let_go
 from .idle import IdleRelease, unused
 from .limits import TurnEnd
 from .ptys import PtyLinks
@@ -1616,9 +1616,8 @@ class SessionHub:
             # about to end, and say so on the archived session. It is stopped,
             # and the files it was writing are taken back (`attachments.store`).
             await self._cancel_drain(entry)
-            await asyncio.wait_for(self._shutdown(runner), CLOSE_TIMEOUT)
-        except TimeoutError:
-            log.warning("a session did not close in time; letting go of it anyway")
+            if runner is not None:
+                await self._shutdown(runner)
         except Exception as exc:
             log.warning("closing a session failed", error=str(exc)[:200])
         finally:
@@ -1649,14 +1648,14 @@ class SessionHub:
             offsets.mark_end(entry.channel.registry, entry.session.session_id, entry.transcript)
 
     @staticmethod
-    async def _shutdown(runner: SessionRunner | None) -> None:
-        """Stop the work, then end the session for good."""
-        if runner is None:
-            return
+    async def _shutdown(runner: SessionRunner) -> None:
+        """Stop the work, then end the session for good, whether or not the work stopped."""
+        deadline = asyncio.get_running_loop().time() + CLOSE_TIMEOUT
         if runner.busy:
             with contextlib.suppress(Exception):
-                await runner.interrupt()
-        await runner.shutdown()
+                async with asyncio.timeout_at(deadline):
+                    await runner.interrupt()
+        await let_go(runner, deadline)
 
     async def delete(self, params: dict[str, Any]) -> dict[str, Any]:
         await self._remove(self.entry(str(params.get("session_id") or "")))

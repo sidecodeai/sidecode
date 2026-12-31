@@ -433,7 +433,7 @@ async def test_a_claude_prompt_that_never_reaches_the_cli_takes_its_files(
     runner._client = StubSDK(fails=True)  # type: ignore[assignment]
     with pytest.raises(RcError) as caught:
         await runner.send("look", [SHOT])
-    assert caught.value.code == "internal"
+    assert caught.value.code == "agent_unavailable"
     assert message_folders("sess-1") == []
     runner.channel.registry.close()
 
