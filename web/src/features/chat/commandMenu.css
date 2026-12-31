@@ -88,10 +88,12 @@
   white-space: nowrap;
 }
 
-/* The placeholder for whatever follows the name, at the trailing edge. The
-   description gives way to it, and it is cut short only where the name is all
-   that has room, as on a phone with larger text. */
+/* The placeholder for whatever follows the name, at the trailing edge. The two
+   grow alike from nothing into what the name leaves, and this one stops at its
+   own words: it has half of that at most, and the description all the rest. */
 .command-arg {
+  flex: 1;
+  max-width: max-content;
   overflow: hidden;
   color: var(--text-extra);
   font-size: var(--fs-12);

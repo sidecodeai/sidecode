@@ -2267,12 +2267,13 @@ an agent's, as it would say nothing. The device names the groups, so they stay E
 own stylesheet. It is on the glass of a popover but is not one — nothing opened it, a keystroke did
 — so it is drawn in the composer's own flow, over the glass and as wide as it, and never moves the
 field. One row per command: `/name` in the monospace face, the description after it, the argument
-placeholder at the trailing edge in a fainter grey. The description gives way to the argument, which
-is cut short itself only where the name is all that has room. Eight rows, or what is left of a low
-window, then it scrolls. The field keeps focus throughout: the list is a `listbox` the field points
-at with `aria-controls` and `aria-activedescendant`, and a mouse press on a row is
-`preventDefault`ed so the caret never leaves. ↑/↓ move the highlight and wrap, Tab and Enter take
-the highlighted row, Esc puts the panel away until the next keystroke, and a click takes a row.
+placeholder at the trailing edge in a fainter grey. The argument is as wide as its words, and at most
+half of what the name leaves of the line; the description has the rest, and each ends in an ellipsis
+where it does not fit. Eight rows, or what is left of a low window, then it scrolls. The field keeps
+focus throughout: the list is a `listbox` the field points at with `aria-controls` and
+`aria-activedescendant`, and a mouse press on a row is `preventDefault`ed so the caret never leaves.
+↑/↓ move the highlight and wrap, Tab and Enter take the highlighted row, Esc puts the panel away
+until the next keystroke, and a click takes a row.
 Taking a row writes `/name ` when the command takes an argument and `/name` when it does not, so the
 second Enter runs it — the terminal's own second Enter. Once the first word is complete the panel
 gives way to a one-line hint in the same place, naming the command and where its argument goes.

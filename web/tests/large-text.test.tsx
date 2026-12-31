@@ -557,7 +557,7 @@ describe('the composer', () => {
   it("cuts a command's argument short before it leaves the row", () => {
     const argument = rule(commandMenu, '.command-arg');
     expect(argument).toMatchObject({ overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' });
-    expect(argument.flex).toBeUndefined();
+    expect(argument.flex).toBe('1');
   });
 
   it('cuts no word along its middle, and keeps room for a pointer and for a finger', () => {
