@@ -18,7 +18,9 @@ the fact, and a large share of subagent transcripts stop on an
 assistant row whose message never completed. Reading those as finished is the
 defect this file exists to fix. Nothing marks a subagent that was killed, so a
 transcript nothing has written to for thirty minutes counts as abandoned, which
-is what stops one from holding a session green for good.
+is what stops one from holding a session green for good. In a session the device
+runs, one that was last written to before its CLI started ended with the CLI
+before that.
 """
 
 from __future__ import annotations
@@ -135,6 +137,8 @@ class SubagentWatch:
     directory: Path
     stale_s: float = SUBAGENT_STALE_S
     tail_bytes: int = TAIL_BYTES
+    # When the one CLI that can have any at work started, where that is known.
+    since: float = 0.0
     _ended: dict[str, tuple[float, int]] = field(default_factory=dict, init=False)
     _calls: dict[str, tuple[float, int, dict[str, Call]]] = field(default_factory=dict, init=False)
 
@@ -205,7 +209,7 @@ class SubagentWatch:
                 continue
             key = str(path)
             mark = (stat.st_mtime, stat.st_size)
-            if now - stat.st_mtime > self.stale_s:
+            if now - stat.st_mtime > self.stale_s or stat.st_mtime < self.since:
                 continue
             if self._ended.get(key) == mark:
                 ended[key] = mark

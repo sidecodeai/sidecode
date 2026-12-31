@@ -53,6 +53,11 @@ def hold(queue: list[dict[str, Any]], item: dict[str, Any], queue_ts: int | None
     queue.insert(place, item)
 
 
+def ahead(queue: list[dict[str, Any]]) -> int | None:
+    """The `ts` that holds a message in front of all the others; none in an empty queue."""
+    return int(queue[0]["ts"]) - 1 if queue else None
+
+
 def snapshot_entry(item: dict[str, Any]) -> dict[str, Any]:
     """One held message as `queue.pending[]` carries it (5.12).
 

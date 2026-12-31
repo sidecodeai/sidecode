@@ -372,7 +372,7 @@ What each agent advertises:
 | Permission modes | `default` (Ask before edits), `acceptEdits` (Auto-accept edits), `plan` (Plan mode), `bypassPermissions` (Bypass permissions) | `untrusted` (Ask for everything), `on-request` (Ask when needed), `never` (Never ask) | `default` (Ask when needed), `acceptEdits` (Auto-accept edits), `auto` (Auto mode), `dontAsk` (Deny unless allowed), `plan` (Plan mode), `bypassPermissions` (Bypass permissions) | `untrusted` (Ask for everything), `on-request` (Ask when needed, the default), `never` (Never ask). pi has none of its own; these are the device's, enforced by the extension it loads into every pi session (A26) |
 | Efforts | `low`, `medium`, `high`, `xhigh`, `max` | Whatever the catalogue reports, clamped per model, from `minimal` to `ultra` | The union of the models' `reasoning_efforts`, weakest first, clamped per model when a session runs | pi's thinking levels: `off`, `low`, `medium`, `high`. `minimal`, `xhigh` and `max` exist too, but pi only says which of them a model exposes once a session is running, so they are advertised only when one of them is the person's own saved default |
 | Speeds | none | The `serviceTiers` the catalogue lists, in catalogue order and with their own labels: `priority` ("Fast") today. `AgentInfo.speeds` is the union over every model; a model that lists none can run at no tier | none | none |
-| Capabilities | `takeover`, `interrupt`, `queue`, `attachments`, `effort`, `history`, `worktree`, `commands`, `past_sessions`, `rename`, `close_terminal` | `interrupt`, `queue`, `steer`, `history`, `worktree`, `attachments`, `effort`, `commands`, `past_sessions`, `rename`, `close_terminal` | `worktree`, `interrupt`, `queue`, `attachments`, `effort`, `history`, `commands`, `past_sessions`, and `rename` and `close_terminal` only while leader mode is ready, because both go through the leader (A55, A61). `attachments` although Grok takes no image in a prompt: the files are written to disk and the prompt names them (A49) | `worktree`, `interrupt`, `queue`, `steer`, `attachments`, `effort`, `history`, `commands`, `past_sessions`, `rename`, `close_terminal`. `attachments` is images alone: pi takes them as base64 content on the prompt and refuses everything else |
+| Capabilities | `takeover`, `interrupt`, `queue`, `steer` from Claude Code 2.1.291 on (A84), `attachments`, `effort`, `history`, `worktree`, `commands`, `past_sessions`, `rename`, `close_terminal` | `interrupt`, `queue`, `steer`, `history`, `worktree`, `attachments`, `effort`, `commands`, `past_sessions`, `rename`, `close_terminal` | `worktree`, `interrupt`, `queue`, `attachments`, `effort`, `history`, `commands`, `past_sessions`, and `rename` and `close_terminal` only while leader mode is ready, because both go through the leader (A55, A61). `attachments` although Grok takes no image in a prompt: the files are written to disk and the prompt names them (A49) | `worktree`, `interrupt`, `queue`, `steer`, `attachments`, `effort`, `history`, `commands`, `past_sessions`, `rename`, `close_terminal`. `attachments` is images alone: pi takes them as base64 content on the prompt and refuses everything else |
 | Attachment | `attach: "channel"`, `attach_ready` when the shim is installed and first on `PATH`; `shared_interrupt` and `shared_settings` follow `attach_ready`, because the device stops a turn and changes `model` and `effort` (`shared_settings_keys`) by typing into the terminal through the shim (A40, A42); `shared_attachments` follows it too, because the channel the shim loads carries the paths of a message's files (A49); `shared_steer` follows it for Claude Code 2.1.291 and later, which runs the `PostToolBatch` hook (A51) | `attach: "daemon"`, `attach_ready` from a real handshake on the daemon socket, `shared_interrupt`, `shared_settings` and `shared_attachments` all true | `attach: "leader"`, `attach_ready` when Grok's own configuration has `[cli] use_leader` on and no sandbox (`rc-client grok setup` turns it on), so the next `grok` joins the machine's leader (A28); `shared_interrupt`, `shared_settings` and `shared_attachments` all true: a prompt names its files on the leader as anywhere else (A49) | `attach: "extension"`, `attach_ready` when the device's extension is installed in pi's global extension directory at this build, `shared_interrupt`, `shared_settings` and `shared_attachments` all true: the extension runs inside the pi process and can do all three |
 
 Defaults follow the person's own configuration where there is one: pi's `default_model` and
@@ -550,9 +550,10 @@ A new effort level goes to the running Claude Code at once (`agents/claude/effor
 `apply_flag_settings` request takes it for that process alone, in milliseconds and in the middle of a
 turn too, which goes on at its old level, and `get_settings` says whether the CLI works at it. One
 that does not, an older CLI or one whose level the person's environment or an organisation sets, is
-started again with the new level before the next message. One that does not answer within five seconds
-is not: a busy computer would take longer still to start another, and the CLI reads the request before
-the message, which has the new level then. The message after that asks again.
+started again with the new level before the next message that begins a turn; one that goes into an open
+turn starts nothing again (A84). One that does not answer within five seconds is not: a busy computer
+would take longer still to start another, and the CLI reads the request before the message, which has
+the new level then. The message after that asks again.
 
 ## Sessions
 
@@ -571,11 +572,11 @@ what makes a session resumable and what lets a terminal session and a remote ses
 thing.
 
 The daemon queues a message that arrives while a turn is running and launches it at the turn
-boundary, with `trigger: "queue"` so the UI can tell a queued turn from a typed one. Codex and pi
-sessions advertise `steer`, so an app can redirect a turn in flight instead of queueing. A steer
-carries the message's files too where the runner takes files into a running turn
-(`AttachmentSteering`: both Codex paths and both pi paths); for any other runner a message with
-files is queued, and so is one whose steer the agent refuses, files and all. A repeated
+boundary, with `trigger: "queue"` so the UI can tell a queued turn from a typed one. Codex, pi and
+Claude Code sessions advertise `steer`, so an app can redirect a turn in flight instead of queueing. A
+steer carries the message's files too where the runner takes files into a running turn
+(`AttachmentSteering`: both Codex paths, both pi paths and Claude Code); for any other runner a message
+with files is queued, and so is one whose steer the agent refuses, files and all. A repeated
 `session.send` with the same request id is recognised as a duplicate and never delivered twice.
 
 The launch is a task of the session's own (`SessionHub.schedule_drain`). A turn's end — a runner's,
@@ -591,6 +592,15 @@ overtakes a held message. A Grok prompt is only over once its request has answer
 after the `turn_completed` notification that ends its turn, so a Grok session drains then. A
 session being closed (A39) drains nothing and stops a drain already under way, a deleted session's
 drain is cancelled, and nothing is drained once the daemon stops.
+
+What counts is whether the agent is at work, and not whether a turn is open (A84). Claude Code hands
+work to subagents and is idle itself while its turn stays open for them. A message, the next one of
+the queue and a command go into that turn then. A runner that has such turns says so
+(`KeepsTurnsOpen` in `agents/base.py`) and asks for the queue whenever its agent has become idle; for
+every other one the turn is the answer. `mode: "interrupt"` stops the open turn first, a held one
+included. Claude Code can be at work again when that is done, with messages it had not read; the new
+one is then steered behind them, or waits in front of the queue where it cannot be. The resume prompt
+(A35) steers no running turn of Claude Code's.
 
 The queue is kept in `ts` order, which is the order it drains in (amendment A43). An app edits a
 queued message by taking it out with `session.queue_remove` and sending the new words back with
@@ -650,7 +660,8 @@ in the prompt Codex echoes (A49).
 bottom until the block lands. A turn that ends without ever reading the message publishes it at the
 turn's end instead, with a `notice` of level `warn` when the turn was interrupted, so a steered
 message is shown exactly once either way. This holds on both Codex paths, the shared daemon and the
-private app-server.
+private app-server. Claude Code says as well when it takes a message, and answers what a turn has left
+in the next one: see "Claude Code during a turn (A84)".
 
 Sending is arranged so that nothing the user waits for sits behind a round trip. The message is
 published first and the agent is asked afterwards: a Codex send that has to resume its thread, and a
@@ -770,7 +781,7 @@ before it read your message"). Files already named to the agent are left to the 
 
 | Runner | `shutdown()` |
 | --- | --- |
-| Claude (`ClaudeRunner`) | `close`: the SDK's disconnect ends the CLI — stdin EOF, then terminate, then kill |
+| Claude (`ClaudeRunner`) | `close`: the CLI drops the messages it has not taken (A84), and the SDK's disconnect ends it — stdin EOF, then terminate, then kill |
 | pi (`PiRunner`, and its terminal session) | `close`: the process is killed |
 | Codex on the shared daemon (`CodexDaemonSession`) | tells the service the thread is closing, `turn/interrupt` when busy (waits up to 5 s for the turn to settle), `thread/archive {threadId}` for a thread the device created, then `close` (`thread/unsubscribe`). A thread a terminal started is not archived in Codex (A58): that would take it out of `codex resume`, where the person who started it looks for it |
 | Codex standalone (`CodexRunner`) | `close`: its own app-server child is terminated |
@@ -975,9 +986,10 @@ turn does not end, so no `turn_completed`, no "Turn finished" push and no drain 
 until the last of it has. `needs_approval` and `needs_input` still mean exactly
 that, whoever asked — the agent or a subagent working for it — and `idle` means everything has
 finished. A message held for a session the device drives therefore waits for the subagents as it
-waits for any turn. An attached Claude terminal is the exception since A51: its CLI takes a message
-between its own turns while subagents are still at work, exactly as it takes the person's, so the
-device injects then and the session goes on showing `running` until the last subagent finishes.
+waits for any turn. Claude Code is the exception: it takes a message between its own turns while
+subagents are still at work, exactly as it takes the person's, so the device hands it over then, in an
+attached terminal (A51) and in a session it runs (A84), and the session goes on showing `running`
+until the last subagent finishes.
 
 The same holds in an attached Claude terminal for the background subagents and workflows its `Stop`
 hook counts (`background` in the hook's `turn` frame: the `subagent` and `workflow` entries of the
@@ -1071,10 +1083,13 @@ session this device drives (`agents/claude/adapter.py`) treats the SDK's `Result
 way: while subagents are working the completion is held and the turn stays open, polled every five
 seconds (`SUBAGENT_POLL_S`); whatever the CLI streams meanwhile — the continuation when a subagent's
 result comes back (A34) — belongs to that same turn, a later result replaces the held stop reason,
-and the turn ends once with the whole duration. A turn the person interrupted is never held, and an
+and the turn ends once with the whole duration. It ends when Claude is idle as well, so not in the
+middle of what it says of the last subagent. A turn the person interrupted is never held, and an
 `interrupt` while one is held ends it as `interrupted` at once: the CLI's own turn is long over and
-there is nothing on the SDK to stop. The `<task-notification>` row a finishing subagent lands in the
-parent transcript starts no second turn while the first is still open.
+there is nothing on the SDK to stop, unless Claude is at work in it again. The `<task-notification>`
+row a finishing subagent lands in the parent transcript starts no second turn while the first is still
+open. A CLI that was started again has none of the subagents of the one before it, whose transcripts
+end in the middle, so only those written to since count.
 
 **Codex.** A subagent runs in a thread of its own on the shared daemon. The thread object names its
 parent — `parentThreadId` at the top level, and again as `parent_thread_id` inside the `source`
@@ -1120,6 +1135,52 @@ the thread loaded, so the index being a scan behind no longer matters. Waiting f
 — which a TUI's `codex resume <id>` may never produce for other clients (unverified) — is what left
 a resumed session in the Archive while it worked. A thread that is merely in the loaded list, and
 says nothing, stays where it was.
+
+### Claude Code during a turn (A84)
+
+In a session the device runs, `ClaudeRunner` hands Claude Code a message while it works, as Enter does
+in its terminal. The CLI takes a prompt as soon as the tool calls it is running have finished. What it
+has not taken when its answer is complete it answers in a turn that follows, all of it together. The
+device learns from the CLI which it was: started with `--replay-user-messages` it sends a prompt back
+as it takes it, under the uuid the prompt was written with, and with
+`CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS` in its environment it says when it is idle. Both are given to
+Claude Code 2.1.291 and later, the versions that `steer` is listed for. An older one is started and
+driven as before, and a message waits in the queue.
+
+Two kinds of turn are kept apart. One of the CLI's own opens with `init` and ends with a result
+(`agents/claude/at_work.py`). The one an app sees can hold several of those:
+
+- With messages waiting, a result ends it, and the next opens at once: `turn_completed`, then
+  `turn_started` with `trigger: "remote"`. The runner is busy all along, so the queue stays where it is.
+- It goes on where a message waits that this turn was opened for. The CLI had begun a turn by itself
+  just before, and that result is not the answer.
+- With nothing waiting, subagents hold it open ("Working means all of it"). Claude is idle then, so a
+  message, a command and the next entry of the queue go into it, with their bubbles at once.
+- Such a turn ends when no subagent works and the CLI has said since then that it is idle. It begins a
+  turn of its own to report on the last one, a moment after that has finished, so without its word it
+  has until the next look.
+- What the CLI begins by itself while no turn is open is a turn with `trigger: "agent"`.
+
+The prompts that wait are kept in `agents/claude/written.py`, and the bubble of a message is published
+where the CLI names its prompt, with the person's words and files. A command it names when it is
+through with it, and one that only a terminal has, as `/help` is, never: that one is published with the
+result. Of several that it takes together after an answer it names the last with the model's first
+words, so that bubble comes some seconds behind the `turn_started`. A prompt that a `UserPromptSubmit`
+hook of the person's refuses is known by its words, in a line of the CLI's own, and gets the hook's
+reason as a `notice` below it.
+
+Stop interrupts the CLI where it works, and what waits is the next turn. The CLI's answer names what
+waits, and that can be a message the turn was to answer: one that went into a turn held open for
+subagents, a moment before the Stop. The Stop ends those, the CLI goes on with the message, and no
+result comes for the turn, which the runner ends itself. A close has the CLI drop what waits first
+(`cancel_async_message`): it would go on with it, tools and all, until its process is gone. Neither
+overtakes a message that is being written to the CLI.
+
+A message nobody will take any more is published with a `notice` of level `warn` below it, "the agent
+was stopped before it read your message", and its files are deleted. That is so when the CLI has ended,
+was started again after a Stop it did not heed, or was closed; and ten seconds (`UNTAKEN_S`) after its
+word that it is idle, for what has waited since. That word can cross a prompt on its way to it, so it is
+not believed at once. A turn that got no result ends then too.
 
 ### Why an agent asks (A73)
 

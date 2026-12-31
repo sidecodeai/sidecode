@@ -75,12 +75,17 @@ const pendingQuestion = fixtureOrEmpty<QuestionEvent>('events/question.pending.j
 const terminalQuestion = fixtureOrEmpty<QuestionEvent>('events/question.resolved.terminal.json');
 
 /**
- * A51: the Claude channel as a device that says nothing about steering reports
- * it — every device before the amendment — and as one that hands a message to
- * the running turn. Both are spelled out, whatever the fixture carries.
+ * The Claude channel as a device reports it that says nothing about steering, as
+ * every one did before A51, and as one from before A84 does, which hands a message
+ * to the running turn of a terminal alone. Both are spelled out, whatever the
+ * fixture carries, which steers in every session.
  */
-const { shared_steer: _unsaid, ...attachNoSteer } = attachAgent;
-const attachSteer: AgentInfo = { ...attachAgent, shared_steer: true };
+const { shared_steer: _unsaid, ...unsteered } = attachAgent;
+const attachNoSteer: AgentInfo = {
+  ...unsteered,
+  capabilities: attachAgent.capabilities.filter((one) => one !== 'steer'),
+};
+const attachSteer: AgentInfo = { ...attachNoSteer, shared_steer: true };
 
 const composerProps = (session: Session, agent: AgentInfo | null) => ({
   session,
@@ -539,9 +544,11 @@ describe.runIf(fixturesAvailable())('A11 composer on a shared Codex session', ()
     );
   });
 
-  it('keeps a session the device started queueing, whatever the flag says (A51)', () => {
+  it('says of a session the device runs what the agent’s steer says, whatever the flag (A84)', () => {
     const session: Session = { ...sharedRunning, control: 'remote', origin: 'remote' };
-    render(<Composer {...composerProps(session, attachSteer)} />);
+    const { rerender } = render(<Composer {...composerProps(session, attachAgent)} />);
+    expect(field()).toHaveAttribute('placeholder', strings.compose.steer);
+    rerender(<Composer {...composerProps(session, attachSteer)} />);
     expect(field()).toHaveAttribute('placeholder', strings.compose.queue);
   });
 });
@@ -1046,23 +1053,25 @@ describe.runIf(fixturesAvailable())('A42 Stop on an attached Claude terminal', (
   });
 });
 
-describe.runIf(fixturesAvailable())('A51 steering the turn of an attached Claude terminal', () => {
+describe.runIf(fixturesAvailable())('A51, A84 steering the turn of a Claude session', () => {
   const remoteRunning: Session = { ...sharedRunning, control: 'remote', origin: 'remote' };
 
-  it('steers a shared session only when the device reports shared_steer', () => {
+  it('steers a shared session of an agent without steer only when the device reports shared_steer', () => {
     expect(canSteer(attachSteer, sharedRunning)).toBe(true);
     expect(canSteer(attachNoSteer, sharedRunning)).toBe(false);
-    expect(canSteer({ ...attachAgent, shared_steer: false }, sharedRunning)).toBe(false);
+    expect(canSteer({ ...attachSteer, shared_steer: false }, sharedRunning)).toBe(false);
     expect(canSteer(null, sharedRunning)).toBe(false);
   });
 
-  it('leaves a session the device started queueing behind the turn', () => {
+  it('steers one the device runs once the agent lists steer', () => {
+    expect(canSteer(attachAgent, remoteRunning)).toBe(true);
+    // A device from before A84 speaks of a terminal's sessions alone.
     expect(canSteer(attachSteer, remoteRunning)).toBe(false);
     expect(canSteer(attachSteer, terminalSession({ state: 'running' }))).toBe(false);
   });
 
-  it('changes nothing for Codex and pi, which steer by their capability', () => {
-    for (const agent of [daemonAgent, codexAgent, piAgent]) {
+  it('asks nothing but steer of Codex, pi and a Claude Code that lists it', () => {
+    for (const agent of [daemonAgent, codexAgent, piAgent, attachAgent]) {
       expect(agent.capabilities).toContain('steer');
       expect(canSteer(agent, codexShared)).toBe(true);
       expect(canSteer(agent, { ...codexShared, control: 'remote' })).toBe(true);

@@ -73,6 +73,27 @@ class DeafRunner(FakeRunner):
         return await asyncio.Event().wait()
 
 
+class SlowRunner(FakeRunner):
+    """An agent that is asked twice before its turn stops, and takes a moment to go."""
+
+    def __init__(self, channel: Any) -> None:
+        super().__init__(channel)
+        self.asked = asyncio.Event()
+        self.stopped = asyncio.Event()
+
+    async def interrupt(self) -> bool:
+        if not self.asked.is_set():
+            self.asked.set()
+            await self.stopped.wait()
+        self.stopped.set()
+        return await super().interrupt()
+
+    async def shutdown(self) -> None:
+        for _ in range(10):
+            await asyncio.sleep(0)
+        await super().shutdown()
+
+
 class DrainingRunner(FakeRunner):
     """An agent whose interrupted turn ends as a real one does: by draining the queue."""
 
@@ -329,6 +350,28 @@ async def test_an_agent_whose_turn_does_not_stop_is_ended_all_the_same(
     await asyncio.sleep(0.01)
 
     assert runner.order == ["interrupt", "shutdown", "close"]
+    assert (result["session"]["archived"], result["session"]["state"]) == (True, "stopped")
+    registry.close()
+
+
+async def test_a_message_that_waits_for_the_turn_to_stop_is_refused_by_the_close(
+    tmp_path: Path,
+) -> None:
+    """The close ends that turn, and the agent with it: the message must not start another."""
+    hub, _, registry = build_hub(tmp_path)
+    entry = add_session(hub)
+    runner = entry.runner = SlowRunner(entry.channel)
+    await hub.send({"id": "req-1", "session_id": "sess-1", "text": "go"})
+    instead = {"id": "req-2", "session_id": "sess-1", "text": "instead", "mode": "interrupt"}
+    sending = asyncio.create_task(hub.send(instead))
+    await runner.asked.wait()
+
+    result = await hub.archive({"session_id": "sess-1", "archived": True})
+
+    with pytest.raises(RcError, match="the session was closed") as refused:
+        await sending
+    assert refused.value.code == "conflict"
+    assert (runner.sent, entry.queue) == (["go"], [])
     assert (result["session"]["archived"], result["session"]["state"]) == (True, "stopped")
     registry.close()
 

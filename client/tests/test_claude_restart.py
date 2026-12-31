@@ -130,8 +130,11 @@ async def test_a_claude_that_quits_in_the_middle_of_a_turn_leaves_the_session_us
     bench: Bench,
 ) -> None:
     await bench.runner.send("go", block_id="r1")
+    await bench.entry.channel.emit_delta("assistant_text", "a1", "half of it")
     bench.claudes.started[0].ends()
     await until(lambda: not bench.runner.busy)
+    said = [kind for kind, _ in bench.said("assistant_text", "error")]
+    assert said == ["assistant_text", "error"]
     assert bench.said("error") == [("error", ENDED)]
 
 

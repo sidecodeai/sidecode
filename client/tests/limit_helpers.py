@@ -176,7 +176,8 @@ def quick(monkeypatch: pytest.MonkeyPatch) -> None:
         "STEADY_TRIES": 3,
         "CONFIRM_WAIT": 0.15,
         "CONFIRM_POLL": 0.01,
-        "HUMAN_SLACK": 0.01,
+        # The clock of this terminal is exact, and its person quicker than any.
+        "HUMAN_SLACK": 0.0,
     }.items():
         monkeypatch.setattr(limit_dialog, name, value)
 

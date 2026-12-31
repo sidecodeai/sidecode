@@ -88,8 +88,10 @@ async def detect(context: DetectContext) -> AgentInfo:
     # Attachments need only the channel the shim loads: the words it carries
     # end with the paths of the files the device wrote (A49). Steering rides on
     # the turn hooks in the settings file the shim passes, and on a Claude Code
-    # recent enough to run the one for a batch of tool calls (A51).
+    # recent enough to run the one for a batch of tool calls (A51). In a session
+    # the device runs, one of that version is handed the message itself (A84).
     attachable = shim.status().ready
+    steers = runs_tool_batch_hooks(version)
     return AgentInfo(
         agent=AGENT,
         available=bool(path),
@@ -101,14 +103,14 @@ async def detect(context: DetectContext) -> AgentInfo:
         default_permission_mode="default",
         efforts=list(EFFORTS),
         default_effort=None,
-        capabilities=list(CAPABILITIES),
+        capabilities=[*CAPABILITIES, "steer"] if steers else list(CAPABILITIES),
         attach="channel",
         attach_ready=attachable,
         shared_interrupt=attachable,
         shared_settings=attachable,
         shared_settings_keys=list(SHARED_SETTINGS_KEYS) if attachable else None,
         shared_attachments=attachable,
-        shared_steer=attachable and runs_tool_batch_hooks(version),
+        shared_steer=attachable and steers,
         accounts=accounts,
     )
 
@@ -159,6 +161,7 @@ async def build_runner(spec: RunnerSpec) -> SessionRunner:
         resume=spec.resume,
         session_id=session.session_id,
         setting_sources=list(spec.claude_sources),
+        steers=runs_tool_batch_hooks(spec.info.version),
         on_turn_end=spec.on_turn_end,
         on_session_id=spec.on_session_id,
     )

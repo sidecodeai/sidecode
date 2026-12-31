@@ -838,16 +838,18 @@ async def test_claude_reports_what_it_can_type_only_when_the_shim_is_there(
     assert (info.shared_interrupt, "interrupt" in info.capabilities) == (True, True)
     # A49: the channel the shim loads carries the paths of a message's files.
     assert (info.shared_attachments, "attachments" in info.capabilities) == (True, True)
-    # A51: the turn hooks in the shim's settings steer a running turn; Claude
-    # still lists no `steer`, because a session the SDK drives cannot.
+    # A51: the turn hooks in the shim's settings steer a running turn, and a
+    # Claude Code recent enough for them takes a message in a session the SDK
+    # drives as well (A84).
     assert info.shared_steer is True
     assert info.to_dict()["shared_steer"] is True
-    assert "steer" not in info.capabilities
+    assert "steer" in info.capabilities
 
     # A Claude Code older than the batch hook types and attaches, but steers nothing.
     version[0] = "2.1.290"
     info = await claude_plugin.detect(DetectContext())
     assert (info.shared_settings, info.shared_steer) == (True, False)
+    assert "steer" not in info.capabilities
 
     monkeypatch.setattr(shim, "status", ready(False))
     info = await claude_plugin.detect(DetectContext())

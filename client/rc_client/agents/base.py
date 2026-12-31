@@ -153,3 +153,23 @@ class AttachmentSteering(Protocol):
         reached it; a file the agent can never take raises instead.
         """
         ...
+
+
+@runtime_checkable
+class KeepsTurnsOpen(Protocol):
+    """A runner whose turn can outlast what its agent does itself (A84).
+
+    Claude Code hands work to subagents and is idle itself while the turn stays open for them. What
+    is sent then does not wait for the turn: `send` and `command` put it into the open one. The
+    runner calls its `on_turn_end` whenever its agent has become idle, the turn over or not.
+    """
+
+    @property
+    def agent_idle(self) -> bool:
+        """Whether the agent itself has nothing to do: no turn runs, or one is only kept open."""
+        ...
+
+
+def agent_idle(runner: SessionRunner) -> bool:
+    """Whether a message or a command can go to the agent now, rather than wait or steer (A84)."""
+    return runner.agent_idle if isinstance(runner, KeepsTurnsOpen) else not runner.busy

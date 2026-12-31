@@ -183,8 +183,8 @@ export interface AgentInfo {
   /**
    * A51: whether `session.send` with `auto` steers a running `shared` session
    * rather than queueing behind it: the device hands the message to the turn,
-   * which reads it at its next step. A session the device started still
-   * queues. Defaults to false.
+   * which reads it at its next step. A session the device runs goes by the
+   * capability `steer` instead (A84). Defaults to false.
    */
   shared_steer?: boolean;
   /**

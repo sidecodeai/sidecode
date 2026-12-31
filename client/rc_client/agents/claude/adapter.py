@@ -3,6 +3,12 @@
 Two rules from the upstream recon shape this file: exactly one consumer of
 `receive_messages()`, and `interrupt()` must be followed by draining until the
 terminal `ResultMessage` under a single absolute deadline.
+
+A turn an app sees goes from `_open_turn` to `_end_turn`. The CLI has turns of its
+own (`at_work.py`), and is handed messages while one runs, which it takes when it
+can (`written.py`, A84). So the open turn is at one of three stages: Claude works
+in it; its result is in and it is held for subagents, where Claude is idle or
+answers what comes (`_held`); or its result is in and it ends (`_ending`).
 """
 
 from __future__ import annotations
@@ -10,8 +16,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from typing import Any
 
 from claude_agent_sdk import (
@@ -21,11 +28,14 @@ from claude_agent_sdk import (
     PermissionResultAllow,
     PermissionResultDeny,
     PermissionUpdate,
+    ResultMessage,
+    SystemMessage,
     ToolPermissionContext,
+    UserMessage,
 )
 from claude_agent_sdk.types import PermissionRuleValue
 
-from ...attachments import Attachment, describe, drop, store, wire_attachments
+from ...attachments import describe, drop, store, wire_attachments
 from ...child_env import child_env_tombstones
 from ...config import DEFAULT_CLAUDE_SETTING_SOURCES
 from ...errors import RcError
@@ -36,13 +46,15 @@ from ...sessions.channel import SessionChannel
 from ...sessions.limits import LimitStop, claude_transcript_limit
 from ..base import Emit, undelivered
 from ..questions import answers_by_prompt, normalise_questions
+from . import at_work, markers, personal, subagents, transcripts
 from . import commands as slash
 from . import effort as efforts
-from . import personal, subagents, transcripts
+from .injected import from_agent
 from .plans import KEEP, PLAN_TOOL, fit_plan, plan_fields, plan_from_file, plan_text, verdict
 from .questions import QUESTION_TOOL
 from .tools import described, reads_session_file, tool_kind, tool_title
-from .translate import ClaudeTranslator
+from .translate import MAX_ERROR_CHARS, ClaudeTranslator
+from .written import NAMES_PROMPTS, Prompt, Written
 
 log = logger("rc_client.claude")
 
@@ -57,8 +69,12 @@ TOO_SLOW = "Claude Code did not start in time; this computer may be busy"
 CLOSED = "the session was closed"
 # What follows a bubble whose message the CLI never got (A49).
 UNREAD = "the agent was stopped before it read your message"
-# How often a turn held open for its subagents asks whether they are done.
+# How often a turn held open for its subagents asks whether they are done, and how long the CLI has
+# then to begin the turn that reports on the last of them.
 SUBAGENT_POLL_S = 5.0
+# How long a CLI that says it is idle may leave a prompt untaken, or a turn without its result.
+# Shorter than `DRAIN_TIMEOUT`, so a Stop starts no CLI again that only had nothing to stop.
+UNTAKEN_S = 10.0
 # How long the CLI has to answer a request to rename its session (A55).
 RENAME_TIMEOUT = 10.0
 
@@ -92,6 +108,7 @@ class ClaudeRunner:
         resume: str | None = None,
         session_id: str | None = None,
         setting_sources: list[str] | None = None,
+        steers: bool = False,
         on_turn_end: TurnEndCallback | None = None,
         on_session_id: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
@@ -126,6 +143,20 @@ class ClaudeRunner:
         self._held: dict[str, Any] | None = None
         self._hold: asyncio.Task[None] | None = None
         self._subagents: subagents.SubagentWatch | None = None
+        self._cli_since = 0.0
+        # The turn that some task is ending, by its event: everybody else waits for that.
+        self._ending: asyncio.Event | None = None
+        # Whether the CLI takes messages during a turn (A84). One too old for that is told nothing
+        # of what follows, and is never at work by it.
+        self._steers = steers
+        self._written = Written()
+        self._work = at_work.AtWork()
+        # Held while the CLI is written a message, and while the turn for it opens.
+        self._writing = asyncio.Lock()
+        # Whether the open turn had a result that did not end it.
+        self._went_on = False
+        # What ends a turn that the CLI, by its own word, has nothing left to do for.
+        self._lapse: asyncio.Task[None] | None = None
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._reported_session_id: str | None = None
         self._resolved_locally = False
@@ -168,6 +199,9 @@ class ClaudeRunner:
             options["session_id"] = self._session_id
         if self._binary:
             options["cli_path"] = self._binary
+        if self._steers:
+            options["extra_args"] = dict(NAMES_PROMPTS)
+            options["env"].update(at_work.SAYS_STATE)
         return ClaudeAgentOptions(**options)
 
     def _on_stderr(self, line: str) -> None:
@@ -192,6 +226,7 @@ class ClaudeRunner:
             raise RcError("conflict", CLOSED)
         # One chosen from here on is not what the CLI starts with.
         self._applied_effort = self._effort
+        self._subagents, self._cli_since = None, time.time()
         self._client = ClaudeSDKClient(options=self._options(plugin))
         # A task of its own, which a close can stop: this may take minutes.
         self._opening = asyncio.create_task(self._client.connect())
@@ -219,8 +254,6 @@ class ClaudeRunner:
         await self._let_go()
 
     async def _let_go(self) -> None:
-        await self._stop_hold()
-        self._held = None
         for future in self._pending.values():
             if not future.done():
                 future.cancel()
@@ -229,10 +262,18 @@ class ClaudeRunner:
             self._pump.cancel()
             await asyncio.wait({self._pump})
             self._pump = None
-        if self._client is not None:
-            with contextlib.suppress(Exception):
-                await self._client.disconnect()
-            self._client = None
+        await self._stop_hold()
+        self._call_off_lapse()
+        self._held = self._ending = None
+        self._work = at_work.AtWork()
+        try:
+            await self._written.recall(self._client)
+            await self._settle_unread(self._written)
+        finally:
+            if self._client is not None:
+                with contextlib.suppress(Exception):
+                    await self._client.disconnect()
+                self._client = None
 
     async def shutdown(self) -> None:
         """A39: the CLI is this device's own, so letting go of it ends it."""
@@ -278,15 +319,24 @@ class ClaudeRunner:
             return
         self._down = True
         log.warning("claude ended by itself", error=failure, busy=self.busy)
+        await self._stop_hold()
+        self._call_off_lapse()
+        if self._ending is not None:
+            await self._ending.wait()
+        self._work = at_work.AtWork()
         # One told to quit while nothing went on leaves nothing to say.
-        if failure is not None or self.busy:
+        if failure is not None or self.busy or self._written:
             try:
+                await self.channel.flush_all()
                 await self.channel.error("the Claude session ended unexpectedly", code="internal")
                 await self.channel.set_state("error", "agent connection lost")
+                await self._settle_unread(self._written)
             finally:
                 self._turn_done.set()
 
     async def _consume(self, message: Any) -> None:
+        if self._steers and await self._heard(message):
+            return
         completion: dict[str, Any] | None = None
         for emit in self._translator.feed(message):
             if emit.kind == "turn_completed":
@@ -297,8 +347,9 @@ class ClaudeRunner:
         if captured and captured != self._reported_session_id and self._on_session_id:
             self._reported_session_id = captured
             await self._on_session_id(captured)
-        if completion is not None:
-            await self._finish_turn(completion)
+        if completion is None or (self._steers and not await self._ends_turn(message)):
+            return
+        await self._finish_turn(completion)
 
     async def _apply(self, emit: Emit) -> None:
         if emit.delta:
@@ -318,39 +369,213 @@ class ClaudeRunner:
             await self.channel.flush_all()
         await self.channel.emit(emit.kind, **emit.fields)
 
+    # ---------------------------------------- what the CLI says of itself (A84)
+
+    async def _heard(self, row: Any) -> bool:
+        """Follow what a row says of our prompts and of the CLI; whether it says nothing else."""
+        if self._ending is not None:
+            # Another task is ending the turn, and opens the next one for what comes now.
+            await self._ending.wait()
+        if isinstance(row, UserMessage):
+            return await self._takes(row.uuid)
+        if not isinstance(row, SystemMessage):
+            return False
+        if row.subtype == "init":
+            await self._begins()
+            return False
+        state = at_work.said_state(row)
+        if state is not None:
+            self._says(state)
+            return True
+        return await self._refuses(markers.informational(row.data) or "")
+
+    async def _takes(self, name: str | None) -> bool:
+        """The CLI names a prompt as it takes it, which is where its message stands (A14)."""
+        prompt = self._written.claim(name)
+        if prompt is None:
+            return False
+        self._work.takes_prompt()
+        self._call_off_lapse()
+        await self._show(prompt)
+        return True
+
+    async def _begins(self) -> None:
+        """The CLI begins a turn. Where none is open it does so by itself, and an app sees that."""
+        self._work.begins()
+        self._written.turn_begins()
+        self._call_off_lapse()
+        if not self.busy and self._reachable:
+            await self._open_turn("agent")
+
+    async def _refuses(self, line: str) -> bool:
+        """A `UserPromptSubmit` hook of the person's stopped a prompt, and the CLI says why."""
+        refused = self._written.refused(line)
+        if refused is None:
+            return False
+        prompt, reason = refused
+        await self._set_aside(prompt, reason[:MAX_ERROR_CHARS])
+        return True
+
+    def _says(self, state: str) -> None:
+        self._work.says(state)
+        self._call_off_lapse()
+        if state == at_work.IDLE and (self._turn_left or self._written):
+            self._lapse = asyncio.create_task(self._settle_lapsed())
+
+    async def _ends_turn(self, result: ResultMessage) -> bool:
+        """Whether Claude is through with the open turn, now that a turn of the CLI's has a result.
+
+        It is not while a prompt waits that the open turn is to answer: the CLI had begun a turn by
+        itself before that one, or takes a command and a message one after the other. A Stop ends
+        the open turn all the same, and what waits is the next.
+        """
+        self._call_off_lapse()
+        if not from_agent({"origin": result.origin}):
+            prompt = self._written.passed_over()
+            if prompt is not None:
+                await self._show(prompt)
+        # From here on a held turn can end, and that stands below the message.
+        self._work.ends()
+        over = self._interrupting or not self._written.awaited
+        self._went_on = self._went_on or not over
+        return over and self.busy
+
+    async def _settle_lapsed(self) -> None:
+        """End what a CLI that is idle has left over: a prompt it never took, or the turn itself.
+
+        Its word that it is idle can cross a prompt on its way to it, so each is given a while. A
+        close takes it at its word.
+        """
+        left = list(self._written)
+        await asyncio.sleep(0 if self.channel.closing else UNTAKEN_S)
+        self._lapse = None
+        log.warning("claude is idle and has left something over", prompts=len(left))
+        await self._settle_unread(left)
+        if self._work.turn is not None:
+            # Claude has gone on meanwhile, and says it when it is idle again.
+            return
+        if self._written:
+            # Another has come since.
+            self._call_off_lapse()
+            self._lapse = asyncio.create_task(self._settle_lapsed())
+        elif self._turn_left:
+            await self._end_turn("interrupted" if self._interrupting else "error", self._elapsed())
+        else:
+            await self._tell_idle()
+
+    @property
+    def _turn_left(self) -> bool:
+        """Whether a turn is open that got no result, though the CLI's last word is `idle`."""
+        going = self.busy and self._held is None and self._ending is None
+        return going and self._work.rested.is_set()
+
+    def _call_off_lapse(self) -> None:
+        lapse, self._lapse = self._lapse, None
+        if lapse is not None:
+            lapse.cancel()
+
+    async def _settle_unread(self, prompts: Iterable[Prompt]) -> None:
+        """Show those the CLI will not take any more as messages that it never read.
+
+        They leave the list one at a time: where this is cut off, the others still wait.
+        """
+        for prompt in prompts:
+            waited = self._written.take_back(prompt)
+            if waited and (prompt.bubble is not None or not prompt.maybe_read):
+                await self._set_aside(prompt, UNREAD)
+
+    # ----------------------------------------------------------------- turns
+
+    async def _open_turn(self, trigger: str) -> None:
+        """Begin a turn, which is to answer all that waits. The session is busy from here on."""
+        self._turn_done = asyncio.Event()
+        self._turn_started_at = now_ms()
+        self._interrupting = self._went_on = False
+        self._held = None
+        self._translator.begin_turn()
+        self._written.await_all()
+        await self.channel.begin_turn(trigger)
+
     async def _finish_turn(self, completion: dict[str, Any]) -> None:
         """End the turn, unless work this session started is still running.
 
         Working means all of it (`docs/DESIGN.md`): a parent that
         hands its work to background subagents and ends its own turn is still
         working, so the turn — and everything hanging off its end, the
-        `turn_completed` event, the gateway's "Turn finished" push, the drain of
-        the held queue — waits for the last of them. The waiting runs off the
-        message pump so the continuation the CLI streams when a subagent's
-        result comes back still arrives, and it belongs to this same turn: a
-        second result while one is held replaces the stop reason rather than
-        starting anything. A turn the person interrupted is never held, because
-        they said stop, and because `interrupt` is already waiting on it.
+        `turn_completed` event, the gateway's "Turn finished" push — waits for
+        the last of them. The waiting runs off the message pump so the
+        continuation the CLI streams when a subagent's result comes back still
+        arrives, and it belongs to this same turn: a second result while one is
+        held replaces the stop reason rather than starting anything. What is
+        sent meanwhile goes into it too, for Claude itself is free (A84).
         """
         self._held = completion
-        if self._hold is not None:
-            return
-        if self._interrupting or not await self._subagents_working():
-            await self._close_turn(int(completion.get("duration_ms") or 0))
-            return
-        self._hold = asyncio.create_task(self._hold_for_subagents())
+        if self._hold is None:
+            with self._while_ending():
+                if not await self._outlives_result():
+                    duration = 0 if self._went_on else int(completion.get("duration_ms") or 0)
+                    await self._close_turn(duration)
+                    return
+            self._hold = asyncio.create_task(self._hold_for_subagents())
+        await self._tell_idle()
+
+    @contextlib.contextmanager
+    def _while_ending(self) -> Iterator[asyncio.Event]:
+        """This task is the one that ends the open turn; it is handed the event of that turn."""
+        done = self._ending = self._turn_done
+        try:
+            yield done
+        finally:
+            if self._ending is done:
+                self._ending = None
+
+    async def _outlives_result(self) -> bool:
+        """Whether subagents keep the turn open now that Claude is through with it.
+
+        Never one the person interrupted, because they said stop, and because `interrupt` is
+        already waiting on it. Nor one that leaves a message: the next turn answers that at once,
+        and waits for the subagents in its place.
+        """
+        if self._interrupting or self._written:
+            return False
+        working = await self._subagents_working()
+        return working and not (self._interrupting or self._written)
 
     async def _hold_for_subagents(self) -> None:
-        """Poll the subagent transcripts until the last of them has finished."""
+        """Keep the turn open until the last subagent has finished and Claude is idle too."""
+        context: dict[str, Any] = {}
         try:
-            while await self._subagents_working():
-                await asyncio.sleep(SUBAGENT_POLL_S)
+            while True:
+                await self._all_quiet()
+                context = await self._context_usage()
+                if not self._claude_works:
+                    break
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("subagent watch failed; ending the turn")
         self._hold = None
-        await self._close_turn(0)
+        await self._close_turn(0, context)
+
+    async def _all_quiet(self) -> None:
+        """Wait until no subagent works and Claude has nothing left to do.
+
+        It begins a turn by itself to report on the last of them, a moment after that one has
+        finished. So its word that it is idle counts where it was given since then, and without one
+        it has until the next look to begin.
+        """
+        rested = self._work.rested
+        looked = False
+        while True:
+            if await self._subagents_working() or self._claude_works:
+                looked = False
+                rested.clear()
+            elif looked or not self._steers:
+                return
+            else:
+                looked = True
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(rested.wait(), SUBAGENT_POLL_S)
 
     async def _stop_hold(self) -> None:
         """Drop the task watching the subagents; the turn ends without them."""
@@ -360,31 +585,64 @@ class ClaudeRunner:
         hold.cancel()
         await asyncio.wait({hold})
 
-    async def _close_turn(self, duration_ms: int) -> None:
+    async def _close_turn(self, duration_ms: int, context: dict[str, Any] | None = None) -> None:
         """Publish the completion that has been waiting, and let the queue drain.
 
         `duration_ms` of zero means measure it here, which is what a turn held
         open for its subagents reports: the result's own figure covers the CLI's
-        turn alone, and the person watched all of it.
+        turn alone, and the person watched all of it. `context` is how full the
+        context is, where that was asked already.
         """
-        completion, self._held = self._held, None
+        completion, was_open = self._held, self.busy
         if completion is None:
             return
-        usage = dict(completion.get("usage") or {})
-        usage.update(await self._context_usage())
-        duration = duration_ms or max(0, now_ms() - self._turn_started_at)
-        self._interrupting = False
-        self._translator.clear_interrupt()
-        limit = completion.get("limit")
-        if isinstance(limit, LimitStop):
-            limit = await self._limit_reset(limit)
-        else:
-            limit = None
-        await self.channel.end_turn(
-            str(completion["stop_reason"]), duration, usage or None, limit=limit
-        )
-        self._turn_done.set()
-        await self._notify_turn_end()
+        with self._while_ending() as done:
+            usage = dict(completion.get("usage") or {})
+            usage.update(await self._context_usage() if context is None else context)
+            limit = completion.get("limit")
+            limit = await self._limit_reset(limit) if isinstance(limit, LimitStop) else None
+            if was_open and done.is_set():
+                # The session was let go of meanwhile.
+                return
+            stopped = self._interrupting and limit is None
+            stop_reason = "interrupted" if stopped else str(completion["stop_reason"])
+            await self._end_turn(stop_reason, duration_ms or self._elapsed(), usage or None, limit)
+
+    async def _end_turn(
+        self,
+        stop_reason: str,
+        duration_ms: int,
+        usage: dict[str, Any] | None = None,
+        limit: LimitStop | None = None,
+    ) -> None:
+        """End the open turn, and open the next one at once where Claude goes on (A84).
+
+        That is with what it was sent during this one and has not taken yet, or with a turn it has
+        begun by itself since. The session is busy all along then, and whoever waits for the end of
+        this turn hears of it once the next is open.
+        """
+        with self._while_ending() as done:
+            try:
+                if not self._reachable:
+                    await self._settle_unread(self._written)
+                await self.channel.end_turn(stop_reason, duration_ms, usage, limit=limit)
+                self._interrupting = False
+                self._translator.clear_interrupt()
+                goes_on = "remote" if self._written else self._work.turn
+                if goes_on is not None and self._reachable:
+                    await self._open_turn(goes_on)
+            finally:
+                self._held = None
+                done.set()
+        await self._tell_idle()
+
+    def _elapsed(self) -> int:
+        return max(0, now_ms() - self._turn_started_at)
+
+    async def _tell_idle(self) -> None:
+        """Let the queue go on where Claude has nothing to do, the turn over or not."""
+        if self.agent_idle:
+            await self._notify_turn_end()
 
     async def _notify_turn_end(self) -> None:
         if self._on_turn_end is not None:
@@ -398,7 +656,8 @@ class ClaudeRunner:
             path = await asyncio.to_thread(transcripts.find_transcript, session_id)
             if path is None:
                 return False
-            watch = self._subagents = subagents.SubagentWatch.for_transcript(path)
+            watch = subagents.SubagentWatch.for_transcript(path, since=self._cli_since)
+            self._subagents = watch
         return await asyncio.to_thread(watch.working)
 
     async def _limit_reset(self, limit: LimitStop) -> LimitStop:
@@ -417,7 +676,8 @@ class ClaudeRunner:
 
     async def _context_usage(self) -> dict[str, Any]:
         client = self._client
-        if client is None:
+        if client is None or self._written:
+            # What waits is answered next, and the end of that says it.
             return {}
         try:
             usage = await asyncio.wait_for(client.get_context_usage(), timeout=5.0)
@@ -439,11 +699,96 @@ class ClaudeRunner:
         return not self._turn_done.is_set()
 
     @property
+    def _claude_works(self) -> bool:
+        """Whether Claude itself is at something, or was handed something it has yet to take."""
+        return self._work.turn is not None or bool(self._written)
+
+    @property
+    def agent_idle(self) -> bool:
+        """Whether Claude has nothing to do: no turn is open, or one that waits for subagents."""
+        held = self._steers and self._hold is not None
+        return not self.busy or (held and not self._claude_works)
+
+    @property
+    def _reachable(self) -> bool:
+        """Whether there is a CLI to go on with, in a session that stays."""
+        return not (self._down or self._closed or self.channel.closing)
+
+    @property
     def supports_steer(self) -> bool:
-        return False
+        return self._steers
+
+    @property
+    def _steerable(self) -> bool:
+        return self._steers and self.busy and self._reachable and not self._interrupting
 
     async def steer(self, text: str, block_id: str | None = None) -> bool:
+        return await self.steer_with_attachments(text, [], block_id)
+
+    async def steer_with_attachments(
+        self, text: str, attachments: list[dict[str, Any]], block_id: str | None = None
+    ) -> bool:
+        """Hand Claude a message while it works, as Enter does in its terminal (A84).
+
+        Its `user_message` follows where Claude takes it. One that does not get to the CLI leaves
+        nothing behind here and waits in the queue.
+        """
+        if not self._steerable:
+            return False
+        prompt = await self._compose(text, attachments, "remote", block_id)
+        if self._steerable and await self._hand_over(prompt):
+            return True
+        await drop(prompt.files)
         return False
+
+    async def _hand_over(self, prompt: Prompt) -> bool:
+        """Write a prompt during a turn; False when nothing of it can have reached the CLI.
+
+        Where this is cut off it may have, so the prompt goes on waiting to be taken.
+        """
+        client = self._client
+        if client is None:
+            return False
+        self._written.add(prompt)
+        try:
+            async with self._writing:
+                await client.query(prompt.row())
+        except Exception as exc:
+            log.warning("claude was not handed a message", error=type(exc).__name__)
+            # The end of the CLI may have had it shown already, as one that was not read.
+            return not self._written.take_back(prompt)
+        return True
+
+    async def _compose(
+        self,
+        text: str,
+        attachments: list[dict[str, Any]] | None,
+        source: str,
+        block_id: str | None,
+    ) -> Prompt:
+        """A message as Claude reads it and as the conversation shows it, its files stored."""
+        files = await store(self.channel.session.session_id, attachments)
+        bubble: dict[str, Any] = {
+            "block_id": block_id or f"user:{uuid.uuid4()}",
+            "text": text,
+            "source": source,
+        }
+        if files:
+            bubble["attachments"] = wire_attachments(files)
+        return Prompt(describe(text, files), files, bubble)
+
+    async def _show(self, prompt: Prompt) -> None:
+        """Publish the message of a prompt below all that came before it, unless it is out."""
+        await self.channel.flush_all()
+        bubble, prompt.bubble = prompt.bubble, None
+        if bubble is not None:
+            await self.channel.emit("user_message", **bubble)
+
+    async def _set_aside(self, prompt: Prompt, why: str) -> None:
+        """Show a message Claude will not read, with the reason below it, and drop its files."""
+        await drop(prompt.files)
+        await self._show(prompt)
+        await self.channel.notice("warn", why)
 
     async def send(
         self,
@@ -453,6 +798,11 @@ class ClaudeRunner:
         block_id: str | None = None,
     ) -> None:
         """Publish the message, then start the turn that answers it.
+
+        With a turn open it goes into that one (A84): Claude is idle in it, or
+        began it by itself a moment ago, or goes on in it after a Stop with what
+        it had not taken yet. Where Claude is at work the message is published
+        when it takes it, as a steered one is.
 
         A message whose prompt never reaches the CLI takes its files with it
         (A49): nothing will ever read the paths. Its bubble stays, and a notice
@@ -464,51 +814,48 @@ class ClaudeRunner:
             raise RcError("conflict", CLOSED)
         if self._client is None and not self._down:
             raise RcError("agent_unavailable", "the Claude session is not connected")
-        written: list[Attachment] = await store(self.channel.session.session_id, attachments)
-        prompt = describe(text, written)
-        shown = False
+        prompt = await self._compose(text, attachments, source, block_id)
         try:
-            # The message goes out before the SDK is touched. Claude may have to
-            # start again first, which takes seconds, and the apps have drawn
-            # this bubble already.
-            await self.channel.emit(
-                "user_message",
-                block_id=block_id or f"user:{uuid.uuid4()}",
-                text=text,
-                source=source,
-                **({"attachments": wire_attachments(written)} if written else {}),
-            )
-            shown = True
+            if not self._claude_works:
+                # The message goes out before the SDK is touched. Claude may have
+                # to start again first, which takes seconds, and the apps have
+                # drawn this bubble already.
+                await self._show(prompt)
             await self._query(prompt, source)
         except asyncio.CancelledError:
-            await drop(written)
-            if shown:
-                await self.channel.notice("warn", UNREAD)
+            await self._set_aside(prompt, UNREAD)
             raise
         except Exception as exc:
-            await drop(written)
-            if shown:
-                await self.channel.notice("warn", undelivered(exc))
+            await self._set_aside(prompt, undelivered(exc))
             raise
 
-    async def _query(self, prompt: str, source: str) -> None:
+    async def _query(self, prompt: Prompt, source: str) -> None:
         """Hand the prompt to a CLI that runs at the effort level the person chose."""
         await self._make_ready()
         client = self._client
         if client is None:
             raise RcError("agent_unavailable", "the Claude session is not connected")
-        self._turn_done = asyncio.Event()
-        self._turn_started_at = now_ms()
-        self._translator.begin_turn()
+        opens = not (self._steers and self.busy)
+        if self._steers:
+            # One that is shown already is answered in the turn it stands in.
+            prompt.awaited = prompt.bubble is None
+            self._written.add(prompt)
         try:
-            await self.channel.begin_turn(source)
-            await client.query(prompt)
+            async with self._writing:
+                if opens:
+                    await self._open_turn(source)
+                    await self._show(prompt)
+                await client.query(prompt.row() if self._steers else prompt.text)
         except asyncio.CancelledError:
-            await self._abandon_turn("interrupted")
+            self._written.take_back(prompt)
+            if opens:
+                await self._abandon_turn("interrupted")
             raise
         except Exception as exc:
-            self._down = True
-            await self._abandon_turn("error")
+            self._written.take_back(prompt)
+            if opens:
+                self._down = True
+                await self._abandon_turn("error")
             raise RcError(
                 "agent_unavailable", f"claude query failed: {type(exc).__name__}"
             ) from exc
@@ -517,11 +864,11 @@ class ClaudeRunner:
         """Start the CLI again where nothing less will do.
 
         That takes a second, and minutes on a busy computer, so it is for a CLI that is gone or
-        takes no new effort level while it runs.
+        takes no new effort level while it runs. An open turn goes on at the level it has.
         """
         if self._down:
             await self.channel.notice("info", "starting Claude again")
-        elif await self._apply_effort():
+        elif await self._apply_effort() or self.busy:
             return
         else:
             self._down = True
@@ -547,49 +894,85 @@ class ClaudeRunner:
 
     async def _abandon_turn(self, stop_reason: str) -> None:
         """End a turn whose prompt never got to the CLI: no result is coming to end it."""
-        self._turn_done.set()
         if self.channel.session.turn is not None:
-            await self.channel.end_turn(stop_reason, max(0, now_ms() - self._turn_started_at))
+            await self._end_turn(stop_reason, self._elapsed())
+            return
+        self._turn_done.set()
         await self._notify_turn_end()
 
     async def interrupt(self) -> bool:
+        """Stop the open turn, and be back once it is over.
+
+        What Claude has been sent and has not taken yet stays, and is the next turn by then (A84).
+        """
         client = self._client
         if client is None or not self.busy:
             return False
-        if self._hold is not None:
-            # The CLI's own turn is long over; what is still running are the
-            # subagents it started, which it no longer reports on. There is
-            # nothing on the SDK to interrupt, so the turn the device held open
-            # ends here, as interrupted. The translator is left alone: no
-            # further result is coming for a turn the CLI has already ended.
-            await self._stop_hold()
-            if self._held is not None:
-                self._held["stop_reason"] = "interrupted"
-                # A limit is only ever published beside an `error` stop (A35).
-                self._held.pop("limit", None)
-            await self._close_turn(0)
-            return True
         done = self._turn_done
         self._interrupting = True
-        self._translator.mark_interrupted()
-        await self.channel.set_state("running", "interrupting")
-        # A turn parked on an approval can never reach its ResultMessage, so
-        # release every pending prompt before starting the drain clock.
-        self._cancel_pending("Interrupted before the user answered.")
-        try:
-            await client.interrupt()
-        except Exception:
-            log.warning("claude interrupt call failed; draining anyway")
+        await self._stop_hold()
+        if done.is_set():
+            # Another Stop was quicker.
+            return True
+        if self._held is not None and self._ending is None and not self._claude_works:
+            # The CLI's own turn is long over; what is still running are the
+            # subagents it started. There is nothing on the SDK to interrupt, so
+            # the turn the device held open ends here, as interrupted. The
+            # translator is left alone: no further result is coming for a turn
+            # the CLI has already ended.
+            # A limit is only ever published beside an `error` stop (A35).
+            self._held.pop("limit", None)
+            await self._close_turn(0)
+            return True
+        if await self._cut_off(client, done):
+            await self._end_turn("interrupted", self._elapsed())
+            return True
         try:
             await asyncio.wait_for(done.wait(), timeout=DRAIN_TIMEOUT)
         except TimeoutError:
             await self._give_up_turn(done)
         return True
 
+    async def _cut_off(self, client: ClaudeSDKClient, done: asyncio.Event) -> bool:
+        """Have the CLI stop what it is at, and say whether that was nothing.
+
+        Otherwise a result follows, which ends the turn. None does for a prompt that the CLI was
+        written a moment ago and has not begun with. It drops that at a close. After a Stop of a
+        turn that subagents held open it goes on with it, for the Stop was used up on those.
+        """
+        closing, held = self.channel.closing, self._held is not None
+        if self._ending is not done:
+            self._held = None
+            self._translator.mark_interrupted()
+            await self.channel.set_state("running", "interrupting")
+            # A turn parked on an approval can never reach its ResultMessage, so
+            # release every pending prompt before starting the drain clock.
+            self._cancel_pending("Interrupted before the user answered.")
+        async with self._writing:
+            # A message on its way goes first. A Stop that Claude read before it is not for it.
+            pass
+        if not closing and (self._ending is done or done.is_set()):
+            # Its result is here, and Claude may be at the next turn, which goes on. At a close
+            # that is stopped too: nobody waits for an answer any more.
+            return False
+        dropped = closing and await self._written.recall(client)
+        idle = self._steers and self._work.turn is None
+        try:
+            kept = await self._written.interrupt(client)
+        except Exception:
+            log.warning("claude interrupt call failed; draining anyway")
+            kept = False
+        if self._ending is not None:
+            # Its result has come after all, or the turn before it is still being ended.
+            await self._ending.wait()
+        # It can deny that it has dropped a prompt, and says that it is idle then.
+        nothing = (dropped or self._work.rested.is_set()) if closing else (held and kept)
+        return idle and nothing and not done.is_set()
+
     async def _give_up_turn(self, done: asyncio.Event) -> None:
         """End a turn that does not stop, by starting the CLI again."""
-        if self._down:
-            # An earlier Stop is at it already.
+        if self._down or self._ending is done:
+            # An earlier Stop is at it already, or its result has come after all.
             await done.wait()
             return
         self._down = True
@@ -598,13 +981,9 @@ class ClaudeRunner:
             await self.channel.notice("warn", "the agent did not stop in time; reconnecting")
             await self._reconnect()
         finally:
-            self._interrupting = False
-            self._translator.clear_interrupt()
             # It may have ended by itself after all, or with the session.
             if not done.is_set():
-                done.set()
-                await self.channel.end_turn("interrupted", max(0, now_ms() - self._turn_started_at))
-                await self._notify_turn_end()
+                await self._end_turn("interrupted", self._elapsed())
 
     async def commands(self) -> list[Command]:
         """A80: what this session's own CLI reported as it started."""

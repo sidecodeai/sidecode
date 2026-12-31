@@ -183,6 +183,15 @@ def test_a_transcript_nothing_has_written_to_for_half_an_hour_is_abandoned(
     assert SubagentWatch(directory=tmp_path).working_agents() == []
 
 
+def test_a_transcript_from_before_the_cli_started_is_of_one_that_is_gone(tmp_path: Path) -> None:
+    path = write_agent(tmp_path, "agent-1", [assistant("tool_use")])
+    watch = SubagentWatch(directory=tmp_path, since=path.stat().st_mtime + 1)
+    assert watch.working_agents() == []
+
+    os.utime(path, (watch.since, watch.since))
+    assert watch.working_agents() == ["agent-1"]
+
+
 def test_a_finished_transcript_is_read_once_and_then_only_stat_ed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

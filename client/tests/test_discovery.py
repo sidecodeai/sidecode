@@ -16,6 +16,7 @@ from rc_client.agents.registry import AGENT_IDS, DetectContext, detect_all
 from rc_client.channel import paths
 from rc_client.channel.shim import MARKER, real_claude
 from tests import agent_guard
+from tests.test_hub import add_session, build_hub
 
 
 def fake_binary(directory: Path, name: str, version: str) -> Path:
@@ -79,6 +80,25 @@ async def test_claude_detection_reads_the_version_and_advertises_capabilities(
         "rename",
         "close_terminal",
     }
+
+
+@pytest.mark.parametrize(
+    ("version", "steers"), [("2.1.290", False), ("2.1.291", True), ("unknown", False)]
+)
+async def test_claude_steers_from_the_version_that_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str, steers: bool
+) -> None:
+    """A84: what the device lists and what a session of its own does go by the same version."""
+    binary = fake_binary(tmp_path / "bin", "claude", version)
+    monkeypatch.setenv("RC_CLAUDE_BIN", str(binary))
+    info = await detect_claude(DetectContext())
+    assert ("steer" in info.capabilities) is steers
+
+    hub, _, registry = build_hub(tmp_path)
+    runner = await hub._build_runner(add_session(hub), info, resume=None)
+
+    assert runner.supports_steer is steers
+    registry.close()
 
 
 async def test_explicit_override_wins_over_path(

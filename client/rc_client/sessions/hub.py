@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from .. import attachments, exits, procscan
-from ..agents.base import AttachmentSteering, SessionRunner
+from ..agents.base import AttachmentSteering, SessionRunner, agent_idle
 from ..agents.claude import commands as slash
 from ..agents.claude import live, transcripts
 from ..agents.claude.background import QuietBridges
@@ -63,7 +63,7 @@ from .ending import close_terminal, has_left, holds_terminal, let_go
 from .idle import IdleRelease, unused
 from .limits import TurnEnd
 from .ptys import PtyLinks
-from .queue import forget, hold, queue_ts_from, snapshot_entry
+from .queue import ahead, forget, hold, queue_ts_from, snapshot_entry
 from .resume import ResumeScheduler
 from .shared import EXIT_SETTLE, SharedControl, SharedState
 
@@ -848,23 +848,27 @@ class SessionHub:
                 # A turn's end drains from a task of its own, so a message the
                 # turn held may not have gone yet; it goes before this one.
                 await self._drain_queue_locked(entry)
+            elif mode == "interrupt" and runner.busy:
+                await runner.interrupt()
+                runner = self._running(entry)
+                # Claude Code can be at work again, on what it had not read yet (A84). This one is
+                # next after that, whatever else waits.
+                queue_ts = ahead(entry.queue)
+            # The resume prompt is the device's own, and never steers Claude Code (A35).
+            steers = source != "resume" or entry.session.agent != "claude"
 
             if mode == "queue":
                 # An explicit queue request always queues, even when idle: the
                 # app told the user their message would wait its turn.
                 result = await self._enqueue(entry, request_id, text, attachments, source, queue_ts)
-            elif not runner.busy:
+            elif agent_idle(runner):
                 await self._start_turn(entry, text, attachments, request_id, source)
                 result = {"accepted": "sent"}
-            elif mode == "interrupt":
-                await runner.interrupt()
-                await self._start_turn(entry, text, attachments, request_id, source)
-                result = {"accepted": "sent"}
-            elif mode == "auto" and await self._steer(runner, text, attachments, request_id):
+            elif steers and await self._steer(runner, text, attachments, request_id):
                 result = {"accepted": "steered"}
             else:
                 result = await self._enqueue(entry, request_id, text, attachments, source, queue_ts)
-            if mode == "queue" and not runner.busy:
+            if mode == "queue" and agent_idle(runner):
                 await self._drain_queue_locked(entry)
 
         if request_id:
@@ -885,17 +889,22 @@ class SessionHub:
         chose, so the device's `user_message` has to arrive under the same one
         or the message appears twice.
         """
-        runner = entry.runner
-        if runner is None:
-            raise RcError("agent_unavailable", "the session is not running")
-        if entry.channel.closing:
-            # It waited for the turn before it to stop, and the close stopped that one.
-            raise RcError("conflict", "the session was closed")
+        runner = self._running(entry)
         if source != "resume":
             # A session is named after something somebody said, and the resume
             # prompt is the device's own sentence (A35, 7.2).
             await titles.from_prompt(entry.channel, text, attachments)
         await runner.send(text, attachments, source=source, block_id=request_id or None)
+
+    @staticmethod
+    def _running(entry: SessionEntry) -> SessionRunner:
+        """The session's runner, for what may have waited for the turn before it to stop."""
+        if entry.runner is None:
+            raise RcError("agent_unavailable", "the session is not running")
+        if entry.channel.closing:
+            # The close stopped that turn.
+            raise RcError("conflict", "the session was closed")
+        return entry.runner
 
     async def _send_shared(
         self,
@@ -1102,7 +1111,7 @@ class SessionHub:
 
         Nor while a terminal holds the session: the messages wait until it is the device's again.
         """
-        if not entry.queue or entry.runner is None or entry.runner.busy:
+        if not entry.queue or entry.runner is None or not agent_idle(entry.runner):
             return None
         if entry.session.control == "terminal" or entry.channel.closing:
             return None
@@ -1537,7 +1546,7 @@ class SessionHub:
                 await self._resume(entry)
             runner = entry.runner
             assert runner is not None
-            if runner.busy:
+            if not agent_idle(runner):
                 raise RcError("conflict", "wait for the turn to finish")
             await entry.channel.revive()
             await runner.command(name, argument, request_id or str(uuid.uuid4()))

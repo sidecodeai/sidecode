@@ -291,9 +291,9 @@ def test_the_attachable_agent_fixture_matches_what_this_device_advertises() -> N
     # A42: the device stops the turn by typing Escape into the terminal.
     assert info.shared_interrupt is True
     assert [option["id"] for option in APPROVAL_OPTIONS] == ["allow", "deny"]
-    # A51: a running shared session steers; a session the SDK drives does not.
+    # A running session steers, whether a terminal shares it (A51) or the device runs it (A84).
     assert info.shared_steer is True
-    assert "steer" not in info.capabilities
+    assert "steer" in info.capabilities
     assert_round_trip(info.to_dict(), payload, OPTIONAL_AGENT_FIELDS)
 
 

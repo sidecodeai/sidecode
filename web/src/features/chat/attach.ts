@@ -51,12 +51,11 @@ export function canAttachShared(agent: AgentInfo | null): boolean {
 }
 
 /**
- * §5 and A51: whether `auto` on a running session steers its turn rather than
- * queueing behind it. An agent that lists `steer` does so wherever it runs; a
- * shared session does when the device reports `shared_steer`, because the
- * device hands the message to the turn at its next batch of tool calls, or
- * starts the next turn with it when none is left. A session the device started
- * still queues.
+ * §5, A51 and A84: whether `auto` on a running session steers its turn rather
+ * than queueing behind it. An agent that lists `steer` does so wherever it
+ * runs; a shared session does as well when the device reports `shared_steer`,
+ * because the device hands the message to the turn at its next batch of tool
+ * calls, or starts the next turn with it when none is left.
  */
 export function canSteer(agent: AgentInfo | null, session: Session): boolean {
   if (!agent) return false;

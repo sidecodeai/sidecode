@@ -47,6 +47,9 @@ MAX_ERROR_CHARS = 2000
 MAX_POSITIONED_MESSAGES = 64
 # The streamed block types a finished block is matched back to by position.
 _POSITIONED = ("text", "thinking")
+# How the CLI words the end of a turn that was stopped, `aborted_tools` for one. A Stop that comes
+# as a turn ends is for that turn here, and may meet the next one there.
+_ABORTED = "aborted"
 
 
 def result_text(content: Any) -> str:
@@ -97,8 +100,9 @@ class ClaudeTranslator:
         self._interrupted = False
 
     def begin_turn(self) -> None:
-        """A turn starts. One that ended without a result may have left its failure here."""
+        """A turn starts, which has nothing to do with how the one before it went."""
         self._failed = False
+        self._interrupted = False
 
     def mark_interrupted(self) -> None:
         self._interrupted = True
@@ -347,7 +351,8 @@ class ClaudeTranslator:
     def _feed_result(self, message: ResultMessage) -> list[Emit]:
         if message.session_id:
             self.session_id = message.session_id
-        if self._interrupted:
+        why = str(getattr(message, "terminal_reason", None) or "")
+        if self._interrupted or why.startswith(_ABORTED):
             stop_reason = "interrupted"
         elif message.subtype == "success" and not message.is_error:
             stop_reason = "completed"
