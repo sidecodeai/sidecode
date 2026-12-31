@@ -449,10 +449,11 @@ class ClaudeRunner:
         """End what a CLI that is idle has left over: a prompt it never took, or the turn itself.
 
         Its word that it is idle can cross a prompt on its way to it, so each is given a while. A
-        close takes it at its word.
+        close takes it at its word for the turn alone: it asks what has become of the prompts.
         """
-        left = list(self._written)
-        if not self.channel.closing:
+        closing = self.channel.closing
+        left = [] if closing else list(self._written)
+        if not closing:
             await at_work.running_for(UNTAKEN_S if left else UNENDED_S)
         self._lapse = None
         log.warning("claude is idle and has left something over", prompts=len(left))
@@ -460,7 +461,7 @@ class ClaudeRunner:
         if self._work.turn is not None:
             # Claude has gone on meanwhile, and says it when it is idle again.
             return
-        if self._written:
+        if self._written and not closing:
             # Another has come since.
             self._call_off_lapse()
             self._lapse = asyncio.create_task(self._settle_lapsed())

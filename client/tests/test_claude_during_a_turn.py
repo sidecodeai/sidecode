@@ -1537,9 +1537,31 @@ async def test_a_close_believes_claude_that_it_is_idle(bench: Bench, moment: str
         await closing
 
     assert cli.recalled == []
-    told, ended = f"notice: {UNANSWERED}", "ended: interrupted"
-    assert story(bench)[:2] == ["user: b", "started by: remote"]
-    assert story(bench)[2:] == ([ended, told] if moment == "before" else [told, ended])
+    assert story(bench) == [
+        "user: b",
+        "started by: remote",
+        "ended: interrupted",
+        f"notice: {UNANSWERED}",
+    ]
+
+
+async def test_its_word_from_before_says_nothing_of_what_a_close_asks_it_to_drop(
+    answering: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It was idle until the message came, and is about to begin with that."""
+    cli = answering.cli
+    await send(answering, "b", attachments=[SHOT])
+    cli.looks_at(cli.prompts[-1])
+    asking = held_up(monkeypatch, cli._query, "_send_control_request")
+    closing = asyncio.create_task(answering.hub.archive({"session_id": "s1", "archived": True}))
+    await asking.reached.wait()
+    cli.is_now("idle")
+    await cli.heard()
+    asking.opened.set()
+
+    await closing
+    assert story(answering)[2:] == ["ended: interrupted", "user: b", f"notice: {UNANSWERED}"]
+    assert len(stored_files()) == 1
 
 
 async def test_a_close_waits_for_nothing_where_claude_has_left_the_turn(answering: Bench) -> None:
