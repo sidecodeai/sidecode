@@ -504,7 +504,14 @@ def attached_session(daemon: Daemon, session_id: str = "sess-attached") -> Sessi
         )
     )
     daemon.hub.entries[session_id] = entry
+    # A scan reads an attached session's turn from its transcript, and this one has none: the
+    # scan every start and connect makes would end the turn a test has just opened.
+    daemon.mirror._refresh_claude_control = look_at_nothing  # type: ignore[method-assign]
     return entry
+
+
+async def look_at_nothing() -> None:
+    """Stands in for the pass of a scan that settles who holds each session, and its turn."""
 
 
 class FakeTerminal:
