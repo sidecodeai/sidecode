@@ -18,7 +18,7 @@ import pytest
 
 from rc_client.agents.pi import frames as pi_frames
 from rc_client.agents.pi import paths as pi_paths
-from rc_client.agents.pi import plugin, slash
+from rc_client.agents.pi import plugin, slash, stream
 from rc_client.agents.pi import runtime as pi_runtime
 from rc_client.agents.registry import CommandsSpec
 from rc_client.errors import RcError
@@ -275,6 +275,39 @@ async def test_a_refused_compaction_is_the_reply_and_not_a_second_notice(tmp_pat
     assert caught.value.message == "Nothing to compact (session too small)"
     assert recorder.events("notice") == []
     assert recorder.events("user_message")[0]["text"] == "/compact"
+
+
+async def test_a_compaction_at_work_is_a_turn_with_its_notice_in_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """pi reports the end before it answers the command, and both can be here at once (A85)."""
+    monkeypatch.setattr(stream, "COMPACTION_BEGINS", 0.02)
+    runner, recorder, _peer = build(tmp_path, "compacting")
+    await runner.start()
+    await asyncio.wait_for(runner.command("compact", None, REQUEST), 5)
+    assert runner.busy is True
+    await runner.commands()
+    await wait_for(lambda: recorder.events("turn_completed"))
+    await runner.close()
+
+    events = [frame["event"] for frame in recorder.frames if frame.get("type") == "session.event"]
+    told = ("user_message", "turn_started", "notice", "turn_completed")
+    assert tuple(event["kind"] for event in events if event["kind"] in told) == told
+
+
+async def test_stopping_a_compaction_ends_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(stream, "COMPACTION_BEGINS", 0.02)
+    runner, recorder, _peer = build(tmp_path, "compacting")
+    await runner.start()
+    await asyncio.wait_for(runner.command("compact", None, REQUEST), 5)
+    assert await runner.interrupt() is True
+    await runner.close()
+
+    [ended] = recorder.events("turn_completed")
+    assert ended["stop_reason"] == "interrupted"
+    assert (recorder.events("notice"), recorder.events("error")) == ([], [])
 
 
 # -------------------------------------------------------- the attached session

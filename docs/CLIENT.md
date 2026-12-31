@@ -1412,13 +1412,14 @@ terminal is `/user:tidy` in a session the device runs (A80). One that cannot run
 with an `error` below it that says why. A command may start no turn, and then no turn's end asks for the
 next entry. So the queue goes on behind a command at once unless the agent is at work, while one message
 goes out at a time. For that a runner's `command()` comes back only when it can be told whether a turn
-follows:
+follows. Nor does it stay longer than that, until the command is through: the reply waits for it, and so
+does all that is sent to the session meanwhile, and an app may give a request up after 20 seconds.
 
 | Agent | What `command()` waits for |
 | --- | --- |
 | Claude Code, Grok, Antigravity | Nothing: the line is a prompt, and its turn is open |
 | Codex | `/init` is a prompt. `thread/compact/start` and `review/start` are answered before Codex begins the turn, so `turn/started` is waited for, five seconds at most. The reports start no turn |
-| pi | `compact` is over when it returns. A prompt template and a skill are the text of a turn, whose `agent_start` is waited for, five seconds at most. A command of an extension rarely starts one, and gets a second |
+| pi | `compact` is refused within a second, or it is a turn from then on ("Slash commands" of pi). A prompt template and a skill are the text of a turn, whose `agent_start` is waited for, five seconds at most. A command of an extension rarely starts one, and gets a second |
 
 In a session attached to a terminal the device types it, see "The device types into the terminal
 (A40)".
@@ -3931,6 +3932,15 @@ and `Skills`.
 Running one takes one of two paths. `compact` is pi's own call — the `compact` command on an RPC
 child, `ctx.compact()` through the extension on an attached one — and its refusal is the app's
 error: "Nothing to compact (session too small)" comes back as `bad_request` carrying pi's words.
+
+pi answers that call when the compaction is over, and the model call in it can take minutes. A refusal
+comes at once. So a second without one (`COMPACTION_BEGINS`) means that pi is at work on it: the command
+is answered, and the compaction is the open turn (`PiStream.compact`). The session is `running`, and
+what is sent waits in the queue even where the agent takes steers, because pi refuses a message during a
+compaction. There is no time limit on it. The turn ends with pi's `compaction_end`, or with the answer
+where that did not come, and what went wrong is an `error` below the command. Stop, a Close and a pi
+that exits end it like any other turn.
+
 Everything else is sent as the text of a turn, `/<command> <arguments>` exactly as it was typed, and pi
 expands it: a prompt template becomes its body with the arguments substituted, a skill command loads
 the skill, an extension command runs outright without any turn at all. That last case is why the
@@ -4064,7 +4074,7 @@ message cleared out of it counts as never read.
 | `message_end` with `stopReason: "error"` | an `error` event carrying pi's own message |
 | `agent_start` | the turn, when nobody here opened one — a prompt typed in the terminal, or a retry pi began on its own |
 | `queue_update` | not published. It is how a steered message's bubble is placed (above) |
-| `compaction_end`, `auto_retry_start` | `notice`. An attached terminal has no `compaction_end` of pi's own, so the extension makes one out of `session_compact`, which is how an app learns that a compaction the terminal ran — typed or automatic — happened at all. A compaction an app asked for and pi refused publishes no notice: that refusal is already the reply to `session.command` |
+| `compaction_end`, `auto_retry_start` | `notice`. An attached terminal has no `compaction_end` of pi's own, so the extension makes one out of `session_compact`, which is how an app learns that a compaction the terminal ran — typed or automatic — happened at all. A compaction an app asked for publishes no notice when it fails: that is the reply to the command already, or the `error` below it. The turn of such a compaction ends here |
 | `agent_settled` | `turn_completed` |
 | `turn_start`, `turn_end`, `agent_end`, `bash_execution_update`, everything else | nothing |
 
@@ -4104,7 +4114,13 @@ agents (§ "Attachments"); pi opens it with its own `read`. The `user_message` n
   decides for itself what it means; a session started with `--thinking off` on a model whose floor is
   higher reports the level pi actually settled on.
 - **Whether `abort` always settles.** The turn is ended on `agent_settled`; if it does not arrive
-  within sixty seconds of the abort, the device ends the turn itself with a warning.
+  within sixty seconds of the abort, the device ends the turn itself with a warning. That is also how
+  Stop ends a compaction of a pi before 0.85.0, which answers the abort and compacts on.
+- **A `/compact` typed into pi's own terminal** is known here only when it is over, by its
+  `session_compact`. pi refuses a message an app sends before that and does not tell the extension, so
+  the message is lost (inferred from pi's source).
+- **A command of an extension that takes long.** pi's RPC mode answers it when its handler is through.
+  The device waits 30 seconds, then shows "pi prompt timed out" below a command that may still go on.
 - **A prompt template or skill a project holds is invisible to a session this device starts.**
   `--no-approve` is what keeps a remote session from running code checked into the repository, and
   project-local prompts and skills are part of what it withholds. An attached terminal pi whose

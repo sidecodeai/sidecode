@@ -12,16 +12,18 @@ import asyncio
 import contextlib
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any
 
 from ...attachments import split_prompt
+from ...errors import RcError
 from ...logging_setup import logger
 from ...models import now_ms
 from ...sessions import titles
 from ...sessions.channel import SessionChannel
 from ..base import Emit
+from .slash import COMPACTION_BEGINS
 from .translate import QUEUE, PiTranslator
 
 log = logger("rc_client.pi.stream")
@@ -29,6 +31,9 @@ log = logger("rc_client.pi.stream")
 # A running tool's output is republished at most this often, so a noisy build
 # cannot flood the link with replacement events.
 OUTPUT_THROTTLE = 0.5
+# pi reports the end of a compaction just before it answers. How long that report may still wait
+# here behind other events.
+END_REPORTED = 1.0
 
 Usage = Callable[[], Awaitable[dict[str, Any] | None]]
 TurnEndCallback = Callable[[], Awaitable[None]]
@@ -60,9 +65,13 @@ class PiStream:
         self.streaming = False
         self.interrupting = False
         # A compaction an app asked for reports its own refusal in the reply to
-        # `session.command`, so the notice for it is dropped rather than shown
-        # twice (A27). Cleared by the `compaction_end` that follows.
+        # `session.command`, or in the `error` below it, so the notice for it is
+        # dropped rather than shown twice (A27). Cleared by the `compaction_end`
+        # that follows.
         self.own_compaction = False
+        # That compaction is the turn that is open (A85).
+        self.compacting = False
+        self._compaction: asyncio.Task[None] | None = None
         self.done = asyncio.Event()
         self.done.set()
         self._began = asyncio.Event()
@@ -100,7 +109,46 @@ class PiStream:
             async with asyncio.timeout(within):
                 await self._began.wait()
 
+    @property
+    def takes_steers(self) -> bool:
+        """Whether a message can go into the open turn: pi refuses one during a compaction."""
+        return self.streaming and not self.compacting
+
+    async def compact(self, asked: Coroutine[Any, Any, dict[str, Any]]) -> None:
+        """Have pi summarise the session, and come back once it is at work on that (A85).
+
+        The model call of it can take minutes, so it is a turn from then on: what is sent
+        meanwhile waits, and Stop ends it. What pi refuses it refuses within a moment. That is
+        raised, for it is the answer the app shows.
+        """
+        self.own_compaction = True
+        answer = asyncio.create_task(asked, name="pi-compact")
+        await asyncio.wait({answer}, timeout=COMPACTION_BEGINS)
+        if answer.done():
+            answer.result()
+            return
+        await self.begin("remote")
+        self.compacting = True
+        self._compaction = asyncio.create_task(self._end_compaction(answer), name="pi-compaction")
+
+    async def _end_compaction(self, answer: asyncio.Task[dict[str, Any]]) -> None:
+        """End the turn of a compaction once pi has answered, unless it has ended already."""
+        failure: RcError | None = None
+        try:
+            await answer
+            # The `compaction_end` before it ends the turn, in its place among pi's events.
+            await self.settle(END_REPORTED)
+        except RcError as exc:
+            failure = exc
+        if not self.compacting or (failure is not None and failure.code == "agent_unavailable"):
+            # Where pi has gone, `torn_down` says so and ends the turn.
+            return
+        if failure is not None and not self.interrupting:
+            await self.channel.error(failure.message)
+        await self.finish({"stop_reason": "completed" if failure is None else "error"})
+
     async def finish(self, completion: dict[str, Any]) -> None:
+        self.compacting = False
         if self.channel.session.turn is None:
             self.streaming = False
             return
@@ -146,6 +194,8 @@ class PiStream:
                 await self._apply_queue(emit.fields)
                 continue
             await self._apply(emit)
+        if self.compacting and kind == "compaction_end":
+            completion = {"stop_reason": "completed"}
         if completion is not None:
             await self.finish(completion)
 

@@ -7,7 +7,8 @@ comes from the files beside it, written from pi's shipped `docs/rpc.md`.
 `RC_FAKE_PI_DIR` names a scratch directory: `mode` picks the scenario and every
 command the peer receives is appended to `commands.jsonl`. A `name` file there is
 the name the session already has, as one a person gave it in a terminal; the mode
-`refuse-name` makes `set_session_name` refuse, as pi does an empty one.
+`refuse-name` makes `set_session_name` refuse, as pi does an empty one. In the mode
+`compacting` a compaction goes on until pi is asked for its commands, or to stop.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ class FakePi:
         self.log = (self.directory / "commands.jsonl").open("a", encoding="utf-8")
         self.session_id = _argument("--session-id")
         self.steering: list[str] = []
+        self.compacting: dict[str, Any] | None = None
         named = self.directory / "name"
         self.name = named.read_text(encoding="utf-8").strip() if named.exists() else ""
 
@@ -100,8 +102,7 @@ class FakePi:
             self.respond(message, cleared)
             self.send({"type": "queue_update", "steering": [], "followUp": []})
         elif command == "abort":
-            self.respond(message)
-            self.send({"type": "agent_settled"})
+            self.abort(message)
         elif command == "set_model":
             self.set_model(message)
         elif command == "set_thinking_level":
@@ -109,6 +110,8 @@ class FakePi:
         elif command == "set_session_name":
             self.set_session_name(message)
         elif command == "get_commands":
+            if self.compacting is not None:
+                self.compacted(self.compacting)
             self.respond(message, self.available())
         elif command == "compact":
             self.compact(message)
@@ -121,9 +124,22 @@ class FakePi:
         data: dict[str, Any] = json.loads(text.replace("{dir}", str(self.directory)))
         return data
 
+    def abort(self, message: dict[str, Any]) -> None:
+        """pi ends a compaction with it as well, which begins and settles no run."""
+        if self.compacting is None:
+            self.respond(message)
+            self.send({"type": "agent_settled"})
+            return
+        self.send({"type": "compaction_end", "reason": "manual", "aborted": True})
+        self.refuse(self.compacting, "Compaction cancelled")
+        self.respond(message)
+
     def compact(self, message: dict[str, Any]) -> None:
         """pi emits the compaction's own events before it answers the command."""
         self.send({"type": "compaction_start", "reason": "manual"})
+        if self.mode == "compacting":
+            self.compacting = message
+            return
         if self.mode == "refuse":
             failure = "Nothing to compact (session too small)"
             self.send(
@@ -137,6 +153,9 @@ class FakePi:
             )
             self.refuse(message, failure)
             return
+        self.compacted(message)
+
+    def compacted(self, message: dict[str, Any]) -> None:
         self.send(
             {
                 "type": "compaction_end",

@@ -108,12 +108,12 @@ class PiLink:
         )
 
     async def command(
-        self, command: str, timeout: float = COMMAND_TIMEOUT, **fields: Any
+        self, command: str, timeout: float | None = COMMAND_TIMEOUT, **fields: Any
     ) -> dict[str, Any]:
         """Send one command and answer with its data, or raise what it refused.
 
-        `timeout` is a keyword for the one command that waits on a model call
-        of its own: compaction summarises the whole session before it answers.
+        None waits for as long as it takes, for the one command that is answered after a model
+        call of its own: a compaction summarises the whole session.
         """
         request_id = f"c{self._next}"
         self._next += 1

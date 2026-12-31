@@ -84,7 +84,7 @@ class PiRunner:
             args=self._spawn_args(),
             env=self._child_env(),
             on_event=self._stream.event,
-            on_closed=self._on_closed,
+            on_closed=self.gone,
         )
         await process.start()
         self._process = process
@@ -151,7 +151,8 @@ class PiRunner:
         """A39: the pi process is this device's own, so letting go of it ends it."""
         await self.close()
 
-    async def _on_closed(self) -> None:
+    async def gone(self) -> None:
+        """The process exited: finish anything that was still streaming."""
         await self.approvals.expire()
         await self._stream.torn_down("the pi process exited before the turn completed")
 
@@ -229,7 +230,7 @@ class PiRunner:
     ) -> bool:
         """`prompt` with `streamingBehavior: "steer"`, which takes `images` too."""
         process = self._process
-        if process is None or not self._stream.streaming:
+        if process is None or not self._stream.takes_steers:
             return False
         prompt = await build(self.channel.session.session_id, text, attachments)
         try:
@@ -283,7 +284,8 @@ class PiRunner:
             "user_message", block_id=bubble_id(block_id), text=text, source="remote"
         )
         if name == slash.COMPACT:
-            await self._compact(process, argument)
+            extra = {"customInstructions": argument} if argument else {}
+            await self._stream.compact(process.command("compact", timeout=None, **extra))
             return
         # pi expands a prompt template or a skill command into the turn's own
         # text, and runs an extension command outright without any turn at all,
@@ -293,16 +295,6 @@ class PiRunner:
         self._stream.expect()
         await self._prompt(process, text)
         await self._stream.opened(slash.turn_within(command))
-
-    async def _compact(self, process: PiProcess, argument: str | None) -> None:
-        """pi's own `compact`, whose refusal is the message an app shows.
-
-        The `compaction_end` event carries that same refusal, so the stream is
-        told to publish this one silently and let the reply speak instead.
-        """
-        self._stream.own_compaction = True
-        extra = {"customInstructions": argument} if argument else {}
-        await process.command("compact", timeout=slash.COMPACT_TIMEOUT, **extra)
 
     async def apply_settings(
         self,

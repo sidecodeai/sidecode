@@ -151,6 +151,7 @@ class PiExtensionService:
         log.info("a terminal pi took a session the device was running; stopping the device's")
         entry.runner = None
         await runner.close()
+        await runner.gone()
 
     def _entry(self, session_id: str, link: PiLink) -> tuple[SessionEntry, bool]:
         """The session this pi process is in, created the first time it is seen."""

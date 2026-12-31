@@ -171,7 +171,7 @@ class PiTerminalSession:
         self, text: str, attachments: list[dict[str, Any]], block_id: str | None = None
     ) -> bool:
         """`send` with `deliver: "steer"`: the extension hands pi the images either way."""
-        if not self.busy:
+        if not self._stream.takes_steers:
             return False
         prompt = await build(self.channel.session.session_id, text, attachments)
         try:
@@ -233,7 +233,7 @@ class PiTerminalSession:
         )
         if name == slash.COMPACT:
             extra = {"instructions": argument} if argument else {}
-            await self.link.command(frames.COMPACT, timeout=slash.COMPACT_TIMEOUT, **extra)
+            await self._stream.compact(self.link.command(frames.COMPACT, timeout=None, **extra))
             return
         # The bubble is drawn above rather than from pi's own `input` event,
         # because an extension command raises no `input` at all, so the

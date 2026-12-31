@@ -28,9 +28,9 @@ from ...models import Command
 from . import runtime
 
 COMPACT = "compact"
-# Compaction summarises the whole session with a model call of its own, so it
-# takes far longer than the ordinary command round trip.
-COMPACT_TIMEOUT = 600.0
+# How long pi may take to refuse a compaction. Without a refusal it is at work on it then, for as
+# long as a model call over the whole session takes.
+COMPACTION_BEGINS = 1.0
 
 BUILT_IN = "Built-in"
 # pi's word for where a command came from, in the protocol's vocabulary (4.11).
