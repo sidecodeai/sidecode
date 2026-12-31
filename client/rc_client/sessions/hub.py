@@ -178,6 +178,8 @@ class SessionEntry:
     let_go_at: int = 0
     # What lets go of the runner of a close, which can take longer than the close (A39).
     leaving: asyncio.Task[None] | None = None
+    # Held by a close. Another one waits for it, and finds nothing left to end.
+    closes: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class SessionHub:
@@ -1704,9 +1706,11 @@ class SessionHub:
         if archived and holds_terminal(entry) and await close_terminal(self, entry):
             # A61: the terminal's CLI was ended first; a refusal changes nothing at all.
             return {"session": entry.session.to_dict()}
-        if archived and (entry.runner is not None or self.holds(entry)):
-            await self._close_session(entry)
-            return {"session": entry.session.to_dict()}
+        if archived:
+            async with entry.closes:
+                if entry.runner is not None or self.holds(entry):
+                    await self._close_session(entry)
+                    return {"session": entry.session.to_dict()}
         entry.session.archived = archived
         await entry.channel.publish_summary()
         return {"session": entry.session.to_dict()}

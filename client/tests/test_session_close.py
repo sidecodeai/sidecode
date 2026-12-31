@@ -94,6 +94,22 @@ class SlowRunner(FakeRunner):
         await super().shutdown()
 
 
+class DeadRunner(FakeRunner):
+    """An agent that heeds the first Stop, and is gone when the second one is waited for."""
+
+    def __init__(self, channel: Any) -> None:
+        super().__init__(channel)
+        self._busy = True
+        self.stops = 0
+        self.given_up = asyncio.Event()
+
+    async def interrupt(self) -> bool:
+        self.stops += 1
+        if self.stops > 1:
+            await self.given_up.wait()
+        return True
+
+
 class DrainingRunner(FakeRunner):
     """An agent whose interrupted turn ends as a real one does: by draining the queue."""
 
@@ -246,6 +262,32 @@ async def test_a_revive_racing_the_close_changes_nothing(tmp_path: Path) -> None
     assert result["session"]["archived"] is True
     assert (entry.session.archived, entry.session.state) == (True, "stopped")
     assert summaries(frames)[before:] == [result["session"]]
+    registry.close()
+
+
+async def test_a_second_close_leaves_the_next_message_its_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both came before the first was over, and the message right after that."""
+    hub, _, registry = build_hub(tmp_path)
+    entry = add_session(hub)
+    gone = entry.runner = DeadRunner(entry.channel)
+    newer = FakeRunner(entry.channel)
+
+    async def build(*_: Any, **__: Any) -> FakeRunner:
+        return newer
+
+    monkeypatch.setattr(hub, "_build_runner", build)
+    close = {"session_id": "sess-1", "archived": True}
+    first, second = (asyncio.create_task(hub.archive(close)) for _ in range(2))
+    await first
+    sent = await hub.send({"id": "req-1", "session_id": "sess-1", "text": "go"})
+    gone.given_up.set()
+    await second
+
+    assert sent == {"accepted": "sent"}
+    assert entry.runner is newer, "it would work on with nobody to stop it"
+    assert (entry.session.archived, newer.order) == (False, [])
     registry.close()
 
 

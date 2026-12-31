@@ -764,7 +764,9 @@ first. `hub.archive` does the close of a session the device drives in one motion
 channel `closing` first, so `revive()` — the A15 path a turn ending or a status changing would
 otherwise take — returns at once; interrupts the runner when it is busy; calls the runner's
 `shutdown()`; and only then writes `archived: true`, `control: "none"`, `state: "stopped"`, clears
-the turn and the detail, publishes the summary once and answers. The whole close is bounded (8 s);
+the turn and the detail, publishes the summary once and answers. A second close waits for the first
+and finds nothing left to end; it would otherwise let go of the agent that a message had started in
+between, and nobody could stop that one any more. The whole close is bounded (8 s);
 an agent that will not die is let go of anyway, because the person asked for the session to end and
 a request that never answers helps nobody. Its `shutdown()` is called all the same, also when the turn
 has used up the time without stopping, and goes on by itself after the answer (`ending.let_go`): an
