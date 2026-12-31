@@ -2,7 +2,7 @@
 
 Two rules from the upstream recon shape this file: exactly one consumer of
 `receive_messages()`, and `interrupt()` must be followed by draining until the
-terminal `ResultMessage` under a single absolute deadline.
+terminal `ResultMessage` under a single deadline.
 
 A turn an app sees goes from `_open_turn` to `_end_turn`. The CLI has turns of its
 own (`at_work.py`), and is handed messages while one runs, which it takes when it
@@ -60,6 +60,9 @@ log = logger("rc_client.claude")
 
 APPROVAL_TIMEOUT = 30 * 60.0
 DRAIN_TIMEOUT = 15.0
+# How long a Stop waits for a message that is being written to the CLI, which is to read that first.
+# One not written by then hangs in the full pipe, and the Stop gets behind it all the same.
+WRITE_TIMEOUT = 2.0
 DEFAULT_MODEL_ID = "default"
 # How long the CLI may take to start. The SDK allows it a minute, which a busy computer can need
 # for what takes a second otherwise, and reads another limit from its environment alone.
@@ -871,7 +874,7 @@ class ClaudeRunner:
             waited = self._written.take_back(prompt)
             if opens:
                 self._down = True
-                await self._abandon_turn("error")
+                await self._abandon_turn("interrupted" if self._interrupting else "error")
             if self._steers and not waited:
                 # The end of the CLI had it shown already, as one that was not read.
                 return
@@ -950,9 +953,7 @@ class ClaudeRunner:
         if once and await self._cut_off(client, done):
             await self._end_turn("interrupted", self._elapsed())
             return True
-        try:
-            await asyncio.wait_for(done.wait(), timeout=DRAIN_TIMEOUT)
-        except TimeoutError:
+        if not await at_work.running_for(DRAIN_TIMEOUT, done):
             await self._give_up_turn(done)
         return True
 
@@ -971,9 +972,10 @@ class ClaudeRunner:
             # A turn parked on an approval can never reach its ResultMessage, so
             # release every pending prompt before starting the drain clock.
             self._cancel_pending("Interrupted before the user answered.")
-        async with self._writing:
-            # A message on its way goes first. A Stop that Claude read before it is not for it.
-            pass
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(WRITE_TIMEOUT), self._writing:
+                # A message on its way goes first. A Stop that Claude read before it is not for it.
+                pass
         if not closing and (self._ending is done or done.is_set()):
             # Its result is here, and Claude may be at the next turn, which goes on. At a close
             # that is stopped too: nobody waits for an answer any more.
@@ -994,7 +996,7 @@ class ClaudeRunner:
 
     async def _give_up_turn(self, done: asyncio.Event) -> None:
         """End a turn that does not stop, by starting the CLI again."""
-        if self._down or self._ending is done or done.is_set():
+        if self._down or self._ending is done:
             # An earlier Stop is at it already, or its result has come after all.
             await done.wait()
             return

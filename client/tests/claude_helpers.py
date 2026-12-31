@@ -54,6 +54,7 @@ class Query:
         self.cli = cli
 
     async def _send_control_request(self, request: Request, timeout: float = 60.0) -> Request:
+        await self.cli.reads()
         if request["subtype"] == "interrupt":
             await self.cli.interrupt()
             return {"still_queued": [self.cli.names[words] for words in self.cli.queued]}
@@ -75,6 +76,10 @@ class Cli:
         self.recalled: list[str] = []
         self.interrupts = 0
         self.broken = False
+        # Whether it hangs with a full pipe, and how much was written to it since.
+        self.hangs = False
+        self.unread = 0
+        self._over = asyncio.Event()
         self._query: Query | None = None
         self._messages: asyncio.Queue[Any] = asyncio.Queue()
         self._failure: Exception | None = None
@@ -95,10 +100,19 @@ class Cli:
         if self.device.while_ending is not None:
             await self.device.while_ending()
         self._query = None
+        self._over.set()
+
+    async def reads(self) -> None:
+        """What is written to one that hangs waits in the pipe until the process has ended."""
+        if self.hangs:
+            self.unread += 1
+            await self._over.wait()
+            raise CLIConnectionError("Failed to write to process stdin")
 
     async def query(self, prompt: str | AsyncIterable[dict[str, Any]]) -> None:
         if self._query is None or self.broken:
             raise CLIConnectionError("Not connected. Call connect() first.")
+        await self.reads()
         if isinstance(prompt, str):
             self.prompts.append(prompt)
             return

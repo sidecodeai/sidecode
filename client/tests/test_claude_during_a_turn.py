@@ -66,6 +66,15 @@ async def answering(bench: Bench) -> Bench:
     return bench
 
 
+@pytest.fixture
+def quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Claude that does not react to a Stop or a close is not waited for."""
+    limits = [(adapter, "WRITE_TIMEOUT"), (adapter, "DRAIN_TIMEOUT")]
+    limits += [(written, "RECALL_TIMEOUT"), (written, "STOP_TIMEOUT")]
+    for owner, limit in limits:
+        monkeypatch.setattr(owner, limit, 0.01)
+
+
 class Team:
     """The subagents of the session, by what their transcripts would say."""
 
@@ -827,7 +836,7 @@ async def test_a_stop_as_the_limit_ends_the_turn_leaves_that_the_reason(
 
 
 async def test_a_claude_that_answers_no_stop_is_not_waited_for_long(
-    answering: Bench, monkeypatch: pytest.MonkeyPatch
+    answering: Bench, quick: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """It hangs, or was closed as it was told, and the next message waits for this one."""
 
@@ -835,13 +844,85 @@ async def test_a_claude_that_answers_no_stop_is_not_waited_for_long(
         await asyncio.sleep(timeout)
         raise too_slow(request["subtype"])
 
-    monkeypatch.setattr(written, "STOP_TIMEOUT", 0.01)
-    monkeypatch.setattr(adapter, "DRAIN_TIMEOUT", 0.01)
     monkeypatch.setattr(answering.cli._query, "_send_control_request", unanswered)
 
     async with asyncio.timeout(1):
         assert await answering.runner.interrupt()
     assert story(answering)[2:] == [f"notice: {GIVING_UP}", "ended: interrupted"]
+
+
+async def test_a_stop_goes_past_a_message_that_claude_does_not_read(
+    answering: Bench, quick: None
+) -> None:
+    """Claude hangs with a full pipe, and what is written after the message hangs behind it."""
+    answering.cli.hangs = True
+    sending = asyncio.create_task(send(answering, "b"))
+    await until(lambda: answering.cli.unread == 1)
+
+    async with asyncio.timeout(1):
+        assert await answering.runner.interrupt()
+        assert await sending == "steered"
+    assert story(answering)[2:] == [
+        f"notice: {GIVING_UP}",
+        "user: b",
+        f"notice: {UNANSWERED}",
+        "ended: interrupted",
+    ]
+    assert await send(answering, "on") == "sent"
+    assert answering.claudes.prompts == [["go"], ["on"]]
+
+
+async def test_a_turn_whose_own_message_claude_does_not_read_can_be_stopped(
+    bench: Bench, quick: None
+) -> None:
+    bench.cli.hangs = True
+    sending = asyncio.create_task(send(bench, "b"))
+    await until(lambda: bench.cli.unread == 1)
+
+    async with asyncio.timeout(1):
+        assert await bench.runner.interrupt()
+        assert await sending == "sent"
+    assert story(bench) == [
+        "user: b",
+        "started by: remote",
+        f"notice: {GIVING_UP}",
+        f"notice: {UNANSWERED}",
+        "ended: interrupted",
+    ]
+
+
+async def test_a_stop_reaches_a_claude_that_is_slow_to_read(
+    answering: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is written behind the message that hangs, and Claude need not be started again."""
+    cli = answering.cli
+    monkeypatch.setattr(adapter, "WRITE_TIMEOUT", 0.01)
+    writing = held_up(monkeypatch, cli, "query")
+    sending = asyncio.create_task(send(answering, "b"))
+    await writing.reached.wait()
+    stopping = asyncio.create_task(answering.runner.interrupt())
+    await until(lambda: cli.interrupts == 1)
+    writing.opened.set()
+    assert await sending == "steered"
+    cli.finishes(subtype="error_during_execution", is_error=True)
+
+    async with asyncio.timeout(1):
+        assert await stopping
+    assert story(answering)[2:] == ["ended: interrupted", "started by: remote"]
+    assert len(answering.claudes.started) == 1
+
+
+async def test_a_close_goes_past_a_message_that_claude_does_not_read(
+    answering: Bench, quick: None
+) -> None:
+    answering.cli.hangs = True
+    sending = asyncio.create_task(send(answering, "b"))
+    await until(lambda: answering.cli.unread == 1)
+
+    async with asyncio.timeout(1):
+        await answering.runner.close()
+        assert await sending == "steered"
+    assert story(answering)[2:] == ["user: b", f"notice: {UNANSWERED}"]
 
 
 async def test_a_turn_that_is_ending_as_a_stop_gives_up_costs_no_claude(
@@ -872,11 +953,39 @@ async def test_a_result_that_comes_as_a_stop_gives_up_counts(
     await until(lambda: answering.cli.interrupts == 1)
     await asyncio.sleep(0)
     answering.cli.finishes(subtype="error_during_execution", is_error=True)
-    time.sleep(0.04)
+    time.sleep(0.03)
 
     assert await stopping
     assert len(answering.claudes.started) == 1, "Claude goes on with b"
     assert story(answering)[2:] == ["ended: interrupted", "started by: remote"]
+
+
+async def test_a_stop_that_a_standstill_of_the_computer_meets_costs_no_claude(
+    answering: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its time is up as the computer goes on, and the result is still to be read."""
+    cli, loop = answering.cli, asyncio.get_running_loop()
+    await send(answering, "b")
+    stopping = asyncio.create_task(answering.runner.interrupt())
+    await until(lambda: cli.interrupts == 1)
+    await asyncio.sleep(0.01)
+    clock = loop.time
+    monkeypatch.setattr(loop, "time", lambda: clock() + 220.0)
+    await asyncio.sleep(0.05)
+    cli.finishes(subtype="error_during_execution", is_error=True)
+    cli.begins()
+    cli.takes("b")
+    cli.finishes()
+
+    assert await stopping
+    await cli.heard()
+    assert len(answering.claudes.started) == 1
+    assert story(answering)[2:] == [
+        "ended: interrupted",
+        "started by: remote",
+        "user: b",
+        "ended: completed",
+    ]
 
 
 async def test_a_stop_after_claude_has_ended_leaves_it_at_that(

@@ -12,6 +12,7 @@ cross that word on its way to it, and a command left running in the background d
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import math
 from dataclasses import dataclass, field
 
@@ -23,19 +24,22 @@ IDLE = "idle"
 STEP_S = 1.0
 
 
-async def running_for(seconds: float) -> None:
-    """Wait for the CLI to say something, for this long of the time in which the computer runs.
+async def running_for(seconds: float, met: asyncio.Event | None = None) -> bool:
+    """Wait so long of the time in which the computer runs, or until this is met; whether it was.
 
     After a standstill a timer that has come due is seen to before what the CLI said meanwhile. So a
     step that took twice its time or more does not count, and that is read during the next one.
     """
+    met = met or asyncio.Event()
     steps, loop = math.ceil(seconds / STEP_S), asyncio.get_running_loop()
     step = seconds / steps
     while steps:
         began = loop.time()
-        await asyncio.sleep(step)
+        with contextlib.suppress(TimeoutError):
+            return await asyncio.wait_for(met.wait(), step)
         if loop.time() - began < 2 * step:
             steps -= 1
+    return met.is_set()
 
 
 def said_state(row: SystemMessage) -> str | None:

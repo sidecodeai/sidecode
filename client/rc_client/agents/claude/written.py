@@ -28,7 +28,8 @@ NAMES_PROMPTS: dict[str, str | None] = {"replay-user-messages": None}
 # What the words of a refused prompt stand behind, at the end of the line that says why.
 _ORIGINAL = "\n\nOriginal prompt: "
 # How long the CLI has to drop the prompts it is asked to, and to answer a Stop. The SDK would wait
-# a minute, for one that was closed meanwhile as well.
+# a minute for the answer, of one that was closed meanwhile as well, and for ever to write to a CLI
+# that reads nothing any more.
 RECALL_TIMEOUT = 2.0
 STOP_TIMEOUT = 15.0
 
@@ -114,7 +115,7 @@ class Written:
             {"subtype": "cancel_async_message", "message_uuid": prompt.uuid} for prompt in asked
         ]
         answers = await asyncio.gather(
-            *(send(request, timeout=RECALL_TIMEOUT) for request in requests),
+            *(asyncio.wait_for(send(request), RECALL_TIMEOUT) for request in requests),
             return_exceptions=True,
         )
         for prompt, answer in zip(asked, answers, strict=True):
@@ -128,13 +129,12 @@ class Written:
 
         Its answer names those that do. The SDK's own method keeps that to itself.
         """
-        send = _requests(client)
-        if send is None:
-            await client.interrupt()
-            return False
-        waiting = tuple(self._waiting)
-        answer = await send({"subtype": "interrupt"}, timeout=STOP_TIMEOUT)
-        queued = answer.get("still_queued")
+        send, waiting = _requests(client), tuple(self._waiting)
+        async with asyncio.timeout(STOP_TIMEOUT):
+            if send is None:
+                await client.interrupt()
+                return False
+            queued = (await send({"subtype": "interrupt"})).get("still_queued")
         return isinstance(queued, list) and all(prompt.uuid in queued for prompt in waiting)
 
     def await_all(self) -> None:
