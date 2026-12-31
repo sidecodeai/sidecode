@@ -113,6 +113,8 @@ class GrokRunner:
         )
         self._echoes = EchoLog()
         self._turn: asyncio.Task[None] | None = None
+        # The prompts the leader did not stop in time, which it may answer yet, or never.
+        self._given_up: set[asyncio.Task[None]] = set()
         # The turn-end callback a finished prompt task set going.
         self._turn_over: asyncio.Future[None] | None = None
         self._turn_started_at = 0
@@ -285,6 +287,8 @@ class GrokRunner:
         keep = self.attached and self.terminal_holds
         self._closed = True
         await self._dialogs.let_go(keep_for_others=keep)
+        for prompt in self._given_up:
+            prompt.cancel()
         if self._turn is not None:
             self._turn.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -586,7 +590,10 @@ class GrokRunner:
                 # it, so nothing will open its files (A49). Any other failure
                 # may come after it read them; those wait for the age limit.
                 await drop(sent.written)
-            await self._fail_turn(exc.message if isinstance(exc, RcError) else str(exc))
+            if asyncio.current_task() not in self._given_up:
+                await self._fail_turn(exc.message if isinstance(exc, RcError) else str(exc))
+            return
+        if asyncio.current_task() in self._given_up:
             return
         # The `turn_completed` notification normally ends the turn; this closes
         # one the agent answered without sending it.
@@ -626,7 +633,7 @@ class GrokRunner:
         try:
             await asyncio.wait_for(asyncio.shield(turn), timeout=DRAIN_TIMEOUT)
         except TimeoutError:
-            await self._did_not_settle()
+            await self._did_not_settle(turn)
         return True
 
     async def _interrupt_terminal(self, transport: GrokTransport) -> bool:
@@ -639,16 +646,24 @@ class GrokRunner:
         await transport.notify("session/cancel", {"sessionId": self._session_id})
         return True
 
-    async def _did_not_settle(self) -> None:
+    async def _did_not_settle(self, turn: asyncio.Task[None]) -> None:
         """The agent kept going after a cancel. A private child is restarted.
 
         A session on the leader is not: restarting it would mean unloading the
         session every other client is in. The turn is closed here instead and
         the leader's own `turn_completed`, whenever it comes, finds nothing open.
+        Nor does the session wait for that prompt's answer, which may never come:
+        the next message goes to the leader, which takes it when it can.
         """
+        if self._turn is not turn:
+            # An earlier Stop gave up on it already.
+            return
         log.warning("grok did not settle after cancel")
         await self.channel.notice("warn", "the agent did not stop in time")
         if self.attached:
+            self._turn = None
+            self._given_up.add(turn)
+            turn.add_done_callback(self._given_up.discard)
             await self._end_here({"stop_reason": "interrupted", "duration_ms": 0})
             return
         await self.channel.notice("warn", "reconnecting to the agent")

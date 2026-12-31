@@ -13,6 +13,8 @@ import json
 import os
 import urllib.parse
 import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -871,23 +873,112 @@ async def test_a_turn_ending_again_later_leaves_the_next_turn_alone(
     await service.stop()
 
 
-async def test_a_turn_the_device_gave_up_on_ends_once(
+@dataclass
+class Stuck:
+    """A session on a leader that never settles a cancelled prompt, at work on the first one."""
+
+    hub: SessionHub
+    recorder: Recorder
+    service: GrokLeaderService
+    peer: Peer
+
+    @property
+    def runner(self) -> GrokRunner:
+        runner = self.hub.entries[SESSION].runner
+        assert isinstance(runner, GrokRunner)
+        return runner
+
+    async def send(self, text: str, mode: str = "auto") -> str:
+        frame = {"id": text, "session_id": SESSION, "text": text, "mode": mode}
+        accepted: str = (await self.hub.send(frame))["accepted"]
+        return accepted
+
+    def prompts(self) -> list[dict[str, Any]]:
+        return [each for each in self.peer.requests() if each.get("method") == "session/prompt"]
+
+    def read(self) -> list[str]:
+        return [each["params"]["prompt"][0]["text"] for each in self.prompts()]
+
+    def ended(self) -> list[str]:
+        return [each["stop_reason"] for each in self.recorder.events("turn_completed")]
+
+
+@pytest.fixture
+async def stuck(
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A cancel the leader never settles: the device ends its turn itself, and the leader's own
-    ending of that turn, arriving after the next turn asked, ends nothing."""
+) -> AsyncIterator[Stuck]:
     monkeypatch.setattr(grok_adapter, "DRAIN_TIMEOUT", 0.3)
     register(home)
     binary, peer = leader_peer(tmp_path, mode="leader-stuck")
     hub, recorder, service = build(tmp_path)
     grok_cursor.write(hub.registry, SESSION, 999)
     await service.tick(binary)
-    runner = hub.entries[SESSION].runner
-    assert isinstance(runner, GrokRunner)
-    await runner.send("keep going")
+    at = Stuck(hub, recorder, service, peer)
+    assert await at.send("keep going") == "sent"
     await wait_for(lambda: recorder.events("thinking"))
-    assert await runner.interrupt() is True
-    assert recorder.events("turn_completed")[-1]["stop_reason"] == "interrupted"
+    yield at
+    await service.stop()
+
+
+async def test_what_is_sent_with_a_stop_grok_does_not_heed_reaches_it(stuck: Stuck) -> None:
+    """Grok may never answer the prompt it was to leave, and the session is through with it."""
+    assert await stuck.send("do this instead", "interrupt") == "sent"
+    await wait_for(lambda: stuck.read() == ["keep going", "do this instead"])
+    assert stuck.hub.entries[SESSION].queue == []
+
+
+async def test_the_queue_goes_on_after_a_stop_grok_does_not_heed(stuck: Stuck) -> None:
+    assert await stuck.send("and then this", "queue") == "queued"
+    assert await stuck.runner.interrupt() is True
+    await wait_for(lambda: stuck.read() == ["keep going", "and then this"])
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"result": {"stopReason": "cancelled"}},
+        {"error": {"code": -32603, "message": "the first prompt failed"}},
+    ],
+    ids=["settled", "failed"],
+)
+async def test_the_late_answer_of_a_prompt_that_was_given_up_ends_nothing(
+    stuck: Stuck, answer: dict[str, Any]
+) -> None:
+    await stuck.send("do this instead", "interrupt")
+    await wait_for(lambda: len(stuck.prompts()) == 2)
+    late = {"jsonrpc": "2.0", "id": stuck.prompts()[0]["id"], **answer}
+    inject(stuck.peer, "10-late.json", late)
+    await wait_for(lambda: not stuck.runner._given_up)
+    await asyncio.sleep(0.1)
+    assert stuck.ended() == ["interrupted"] and stuck.runner.busy
+    assert stuck.recorder.events("error") == []
+
+
+async def test_a_close_waits_for_no_prompt_that_was_given_up(stuck: Stuck) -> None:
+    await stuck.send("do this instead", "interrupt")
+    waiting = list(stuck.runner._given_up)
+    await stuck.runner.close()
+    await wait_for(lambda: all(prompt.done() for prompt in waiting))
+    assert [prompt.cancelled() for prompt in waiting] == [True]
+
+
+async def test_two_stops_grok_does_not_heed_end_one_turn(stuck: Stuck) -> None:
+    first = asyncio.create_task(stuck.runner.interrupt())
+    await asyncio.sleep(0.1)
+    second = asyncio.create_task(stuck.runner.interrupt())
+    await first
+    assert await stuck.send("and now this") == "sent"
+    await second
+    await asyncio.sleep(0.1)
+    assert stuck.ended() == ["interrupted"] and stuck.runner.busy
+
+
+async def test_a_turn_the_device_gave_up_on_ends_once(stuck: Stuck) -> None:
+    """A cancel the leader never settles: the device ends its turn itself, and the leader's own
+    ending of that turn, arriving after the next turn asked, ends nothing."""
+    recorder, peer = stuck.recorder, stuck.peer
+    assert await stuck.runner.interrupt() is True
+    assert stuck.ended() == ["interrupted"]
 
     ask_in_terminal(peer, "10")
     await wait_for(lambda: statuses(recorder) == ["pending"])
@@ -896,8 +987,7 @@ async def test_a_turn_the_device_gave_up_on_ends_once(
     await settled(peer)
     await asyncio.sleep(0.2)
     assert statuses(recorder) == ["pending"]
-    assert hub.entries[SESSION].session.state == "needs_input"
-    await service.stop()
+    assert stuck.hub.entries[SESSION].session.state == "needs_input"
 
 
 async def test_prompts_for_a_session_nobody_here_holds_get_no_reply(
