@@ -1178,13 +1178,21 @@ waits, and that can be a message the turn was to answer: one that went into a tu
 subagents, a moment before the Stop. The Stop ends those, the CLI goes on with the message, and no
 result comes for the turn, which the runner ends itself. A close has the CLI drop what waits first
 (`cancel_async_message`): it would go on with it, tools and all, until its process is gone. Neither
-overtakes a message that is being written to the CLI.
+overtakes a message that is being written to the CLI. A Stop pressed again waits for the first one:
+told twice, the CLI could be at what waits by then.
 
-A message nobody will take any more is published with a `notice` of level `warn` below it, "the agent
-was stopped before it read your message", and its files are deleted. That is so when the CLI has ended,
-was started again after a Stop it did not heed, or was closed; and ten seconds (`UNTAKEN_S`) after its
-word that it is idle, for what has waited since. That word can cross a prompt on its way to it, so it is
-not believed at once. A turn that got no result ends then too.
+A message nobody will take any more is published with a `notice` of level `warn` below it. That is so
+when the CLI has ended, was started again after a Stop it did not heed, or was closed; and a minute
+(`UNTAKEN_S`) after its word that it is idle, for what has waited since. That word can cross a prompt on
+its way to it, so it is not believed at once. A turn that got no result ends ten seconds (`UNENDED_S`)
+after that word. Both are time in which the computer runs (`at_work.running_for`): after a standstill,
+what the CLI has said meanwhile is read first.
+
+The notice says "the agent was stopped before it read your message", and the files are deleted, where
+the CLI has dropped the prompt, or has ended or been idle for that minute with no turn begun since the
+prompt was written. In every other case the CLI can be at it: it names a prompt with the first words of
+the answer, and has it in its transcript, with the paths of its files, before that. Then the notice says
+"the agent was stopped before it answered your message", and the files stay.
 
 ### Why an agent asks (A73)
 

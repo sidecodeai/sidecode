@@ -12,12 +12,30 @@ cross that word on its way to it, and a command left running in the background d
 from __future__ import annotations
 
 import asyncio
+import math
 from dataclasses import dataclass, field
 
 from claude_agent_sdk import SystemMessage
 
 SAYS_STATE = {"CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS": "1"}
 IDLE = "idle"
+# The steps in which `running_for` waits.
+STEP_S = 1.0
+
+
+async def running_for(seconds: float) -> None:
+    """Wait for the CLI to say something, for this long of the time in which the computer runs.
+
+    After a standstill a timer that has come due is seen to before what the CLI said meanwhile. So a
+    step that took twice its time or more does not count, and that is read during the next one.
+    """
+    steps, loop = math.ceil(seconds / STEP_S), asyncio.get_running_loop()
+    step = seconds / steps
+    while steps:
+        began = loop.time()
+        await asyncio.sleep(step)
+        if loop.time() - began < 2 * step:
+            steps -= 1
 
 
 def said_state(row: SystemMessage) -> str | None:

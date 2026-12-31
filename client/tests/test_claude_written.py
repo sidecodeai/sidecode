@@ -5,6 +5,7 @@ The rows are those of Claude Code 2.1.291 and 2.1.358, which say the same.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
@@ -14,6 +15,7 @@ from claude_agent_sdk import SystemMessage
 
 from rc_client.agents.claude.at_work import AtWork, said_state
 from rc_client.agents.claude.written import Prompt, Written
+from tests.claude_helpers import too_slow
 
 BLOCKED = "UserPromptSubmit operation blocked by hook:\nno secrets here"
 
@@ -70,13 +72,67 @@ def asked(answer: Callable[[dict[str, Any]], dict[str, Any]]) -> Any:
 
 async def test_all_are_dropped_where_claude_says_so_of_each() -> None:
     written, (first, second) = waiting("one", "two")
-    dropped = [first.uuid, second.uuid]
-    client = asked(lambda request: {"cancelled": request["message_uuid"] in dropped})
+    queued = [second.uuid]
 
-    assert await written.recall(client)
-    dropped.remove(first.uuid)
-    assert not await written.recall(client), "it is at that one already"
-    assert not await written.recall(asked(lambda _: {})), "nor does it know the request"
+    def drops(request: dict[str, Any]) -> dict[str, Any]:
+        """It knows one that it has dropped no more."""
+        if request["message_uuid"] not in queued:
+            return {"cancelled": False}
+        queued.remove(request["message_uuid"])
+        return {"cancelled": True}
+
+    assert not await written.recall(asked(drops)), "it is at the first already"
+    assert (first.begun, second.begun) == (True, False)
+
+    written.take_back(first)
+    assert await written.recall(asked(drops)), "it has not forgotten that it dropped the second"
+    assert not second.begun
+
+
+@pytest.mark.parametrize("silent", [True, False])
+async def test_claude_may_be_at_one_that_it_does_not_say_it_has_dropped(silent: bool) -> None:
+    """It is too slow to answer, or knows no such request."""
+    written, (prompt,) = waiting("one")
+
+    def says(request: dict[str, Any]) -> dict[str, Any]:
+        if silent:
+            raise too_slow(request["subtype"])
+        return {}
+
+    assert not await written.recall(asked(says))
+    assert prompt.begun
+
+
+async def test_a_turn_is_not_for_a_prompt_that_claude_has_dropped() -> None:
+    written, (prompt,) = waiting("one")
+    await written.recall(asked(lambda _: {"cancelled": True}))
+
+    written.turn_begins()
+
+    assert not prompt.begun
+    assert written.passed_over() is None
+
+
+async def test_a_prompt_that_claude_drops_was_not_the_one_it_had_begun_with() -> None:
+    written, (first, second) = waiting("one", "two")
+    written.turn_begins()
+    client = asked(lambda request: {"cancelled": request["message_uuid"] == first.uuid})
+
+    await written.recall(client)
+
+    assert (first.begun, second.begun) == (False, True)
+    assert written.passed_over() is second
+
+
+async def test_claude_drops_a_prompt_once_though_it_is_asked_twice() -> None:
+    """The close of a session asks, and so does the end of its Claude, which can come meanwhile."""
+    written, (prompt,) = waiting("one")
+    answers = iter([True, False])
+    client = asked(lambda _: {"cancelled": next(answers)})
+
+    await asyncio.gather(written.recall(client), written.recall(client))
+
+    assert (prompt.dropped, prompt.begun) == (True, False)
 
 
 async def test_all_wait_on_where_a_stopped_claude_names_each() -> None:
@@ -175,13 +231,13 @@ def test_a_refusal_names_a_prompt_too() -> None:
     assert written.passed_over() is None
 
 
-def test_only_a_command_can_be_read_before_it_is_named() -> None:
-    written, prompts = waiting("/compact", "one")
-    assert [prompt.maybe_read for prompt in prompts] == [False, False]
-
+def test_claude_may_be_at_any_that_waited_as_it_began_a_turn() -> None:
+    written, (first,) = waiting("one")
     written.turn_begins()
+    second = Prompt("two", [], None)
+    written.add(second)
 
-    assert [prompt.maybe_read for prompt in prompts] == [True, False]
+    assert (first.begun, second.begun) == (True, False)
 
 
 def system(subtype: str, **data: Any) -> SystemMessage:

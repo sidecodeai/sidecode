@@ -27,8 +27,10 @@ from ...attachments import Attachment
 NAMES_PROMPTS: dict[str, str | None] = {"replay-user-messages": None}
 # What the words of a refused prompt stand behind, at the end of the line that says why.
 _ORIGINAL = "\n\nOriginal prompt: "
-# How long the CLI has to drop the prompts it is asked to.
+# How long the CLI has to drop the prompts it is asked to, and to answer a Stop. The SDK would wait
+# a minute, for one that was closed meanwhile as well.
 RECALL_TIMEOUT = 2.0
+STOP_TIMEOUT = 15.0
 
 
 @dataclass(slots=True, eq=False)
@@ -42,14 +44,12 @@ class Prompt:
     bubble: dict[str, Any] | None
     # Whether the open turn is to answer it, and so cannot end before it was taken.
     awaited: bool = False
-    # Whether the CLI began a turn after it was written.
+    # Whether the CLI may be at it, though it has not named it: it has begun a turn since this was
+    # written, or has not said that it dropped it when it was asked to.
     begun: bool = False
+    # Whether it has said so. Asked again, it does not know the prompt any more.
+    dropped: bool = False
     uuid: str = field(default_factory=lambda: str(uuid4()))
-
-    @property
-    def maybe_read(self) -> bool:
-        """Whether the CLI may be at it already, though it has not named it."""
-        return self.begun and self.text.startswith("/")
 
     async def row(self) -> AsyncIterator[dict[str, Any]]:
         """What the CLI reads, in the shape the SDK's `query` takes a prompt with a uuid in."""
@@ -101,21 +101,27 @@ class Written:
         return True
 
     async def recall(self, client: Any) -> bool:
-        """Have the CLI drop them, and say whether it has dropped every one.
+        """Have the CLI drop them all, and say whether it has dropped every one.
 
         One that is stopped, or told to end, would go on with them. It keeps those that it has
-        begun with, and a CLI that does not answer ends all the same.
+        begun with, and one that is slow to answer can be at them as well.
         """
         send = _requests(client)
         if send is None:
             return False
+        asked = tuple(self._waiting)
         requests = [
-            {"subtype": "cancel_async_message", "message_uuid": prompt.uuid}
-            for prompt in self._waiting
+            {"subtype": "cancel_async_message", "message_uuid": prompt.uuid} for prompt in asked
         ]
-        asked = [send(request, timeout=RECALL_TIMEOUT) for request in requests]
-        answers = await asyncio.gather(*asked, return_exceptions=True)
-        return all(isinstance(answer, dict) and answer.get("cancelled") for answer in answers)
+        answers = await asyncio.gather(
+            *(send(request, timeout=RECALL_TIMEOUT) for request in requests),
+            return_exceptions=True,
+        )
+        for prompt, answer in zip(asked, answers, strict=True):
+            if isinstance(answer, dict) and answer.get("cancelled"):
+                prompt.dropped = True
+            prompt.begun = not prompt.dropped
+        return all(prompt.dropped for prompt in asked)
 
     async def interrupt(self, client: Any) -> bool:
         """Have the CLI stop what it is at, and say whether all of them wait on.
@@ -127,7 +133,8 @@ class Written:
             await client.interrupt()
             return False
         waiting = tuple(self._waiting)
-        queued = (await send({"subtype": "interrupt"})).get("still_queued")
+        answer = await send({"subtype": "interrupt"}, timeout=STOP_TIMEOUT)
+        queued = answer.get("still_queued")
         return isinstance(queued, list) and all(prompt.uuid in queued for prompt in waiting)
 
     def await_all(self) -> None:
@@ -139,7 +146,7 @@ class Written:
         """The CLI begins a turn, for one of them or by itself."""
         self._named = False
         for prompt in self._waiting:
-            prompt.begun = True
+            prompt.begun = not prompt.dropped
 
     def claim(self, name: str | None) -> Prompt | None:
         """The prompt a row of the CLI's names, or None for a row that is no prompt of ours."""

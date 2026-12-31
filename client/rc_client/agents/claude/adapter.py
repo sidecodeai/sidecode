@@ -69,12 +69,17 @@ TOO_SLOW = "Claude Code did not start in time; this computer may be busy"
 CLOSED = "the session was closed"
 # What follows a bubble whose message the CLI never got (A49).
 UNREAD = "the agent was stopped before it read your message"
+# The same for one that the CLI may have been at.
+UNANSWERED = "the agent was stopped before it answered your message"
 # How often a turn held open for its subagents asks whether they are done, and how long the CLI has
 # then to begin the turn that reports on the last of them.
 SUBAGENT_POLL_S = 5.0
-# How long a CLI that says it is idle may leave a prompt untaken, or a turn without its result.
-# Shorter than `DRAIN_TIMEOUT`, so a Stop starts no CLI again that only had nothing to stop.
-UNTAKEN_S = 10.0
+# How long a CLI that says it is idle may leave a prompt untaken. A loaded computer can leave a
+# process standing for tens of seconds, and what it reads after that it answers all the same.
+UNTAKEN_S = 60.0
+# How long it may leave a turn without its result. Shorter than `DRAIN_TIMEOUT`, so a Stop starts no
+# CLI again that only had nothing to stop.
+UNENDED_S = 10.0
 # How long the CLI has to answer a request to rename its session (A55).
 RENAME_TIMEOUT = 10.0
 
@@ -268,7 +273,7 @@ class ClaudeRunner:
         self._work = at_work.AtWork()
         try:
             await self._written.recall(self._client)
-            await self._settle_unread(self._written)
+            await self._settle_untaken(self._written)
         finally:
             if self._client is not None:
                 with contextlib.suppress(Exception):
@@ -330,7 +335,7 @@ class ClaudeRunner:
                 await self.channel.flush_all()
                 await self.channel.error("the Claude session ended unexpectedly", code="internal")
                 await self.channel.set_state("error", "agent connection lost")
-                await self._settle_unread(self._written)
+                await self._settle_untaken(self._written)
             finally:
                 self._turn_done.set()
 
@@ -447,10 +452,11 @@ class ClaudeRunner:
         close takes it at its word.
         """
         left = list(self._written)
-        await asyncio.sleep(0 if self.channel.closing else UNTAKEN_S)
+        if not self.channel.closing:
+            await at_work.running_for(UNTAKEN_S if left else UNENDED_S)
         self._lapse = None
         log.warning("claude is idle and has left something over", prompts=len(left))
-        await self._settle_unread(left)
+        await self._settle_untaken(left)
         if self._work.turn is not None:
             # Claude has gone on meanwhile, and says it when it is idle again.
             return
@@ -474,14 +480,19 @@ class ClaudeRunner:
         if lapse is not None:
             lapse.cancel()
 
-    async def _settle_unread(self, prompts: Iterable[Prompt]) -> None:
-        """Show those the CLI will not take any more as messages that it never read.
+    async def _settle_untaken(self, prompts: Iterable[Prompt]) -> None:
+        """Show those the CLI will not take any more, and what became of each.
 
         They leave the list one at a time: where this is cut off, the others still wait.
         """
         for prompt in prompts:
-            waited = self._written.take_back(prompt)
-            if waited and (prompt.bubble is not None or not prompt.maybe_read):
+            if not self._written.take_back(prompt):
+                continue
+            if prompt.begun:
+                # Claude's own record of the conversation can have it by now, and names its files.
+                await self._show(prompt)
+                await self.channel.notice("warn", UNANSWERED)
+            else:
                 await self._set_aside(prompt, UNREAD)
 
     # ----------------------------------------------------------------- turns
@@ -623,8 +634,8 @@ class ClaudeRunner:
         """
         with self._while_ending() as done:
             try:
-                if not self._reachable:
-                    await self._settle_unread(self._written)
+                # It can be at any of the others: in a close as well, where it lives on for a while.
+                await self._settle_untaken([prompt for prompt in self._written if prompt.dropped])
                 await self.channel.end_turn(stop_reason, duration_ms, usage, limit=limit)
                 self._interrupting = False
                 self._translator.clear_interrupt()
@@ -786,9 +797,10 @@ class ClaudeRunner:
 
     async def _set_aside(self, prompt: Prompt, why: str) -> None:
         """Show a message Claude will not read, with the reason below it, and drop its files."""
-        await drop(prompt.files)
         await self._show(prompt)
         await self.channel.notice("warn", why)
+        # Last, for it takes a while, and the next message can cut off what goes on meanwhile.
+        await drop(prompt.files)
 
     async def send(
         self,
@@ -835,6 +847,9 @@ class ClaudeRunner:
         client = self._client
         if client is None:
             raise RcError("agent_unavailable", "the Claude session is not connected")
+        if self._closed or self.channel.closing:
+            # The close came after this had set out, and saw nothing to stop.
+            raise RcError("conflict", CLOSED)
         opens = not (self._steers and self.busy)
         if self._steers:
             # One that is shown already is answered in the turn it stands in.
@@ -852,10 +867,13 @@ class ClaudeRunner:
                 await self._abandon_turn("interrupted")
             raise
         except Exception as exc:
-            self._written.take_back(prompt)
+            waited = self._written.take_back(prompt)
             if opens:
                 self._down = True
                 await self._abandon_turn("error")
+            if self._steers and not waited:
+                # The end of the CLI had it shown already, as one that was not read.
+                return
             raise RcError(
                 "agent_unavailable", f"claude query failed: {type(exc).__name__}"
             ) from exc
@@ -908,11 +926,13 @@ class ClaudeRunner:
         client = self._client
         if client is None or not self.busy:
             return False
-        done = self._turn_done
+        done, again = self._turn_done, self._interrupting
         self._interrupting = True
         await self._stop_hold()
-        if done.is_set():
-            # Another Stop was quicker.
+        if self._down or done.is_set():
+            # Claude is gone or is being started again, and whoever sees to that ends the turn. Or
+            # another Stop was quicker.
+            await done.wait()
             return True
         if self._held is not None and self._ending is None and not self._claude_works:
             # The CLI's own turn is long over; what is still running are the
@@ -924,7 +944,9 @@ class ClaudeRunner:
             self._held.pop("limit", None)
             await self._close_turn(0)
             return True
-        if await self._cut_off(client, done):
+        # Told again, Claude could be at what waits by then, which only a close is to stop too.
+        once = not again or self.channel.closing
+        if once and await self._cut_off(client, done):
             await self._end_turn("interrupted", self._elapsed())
             return True
         try:
@@ -971,7 +993,7 @@ class ClaudeRunner:
 
     async def _give_up_turn(self, done: asyncio.Event) -> None:
         """End a turn that does not stop, by starting the CLI again."""
-        if self._down or self._ending is done:
+        if self._down or self._ending is done or done.is_set():
             # An earlier Stop is at it already, or its result has come after all.
             await done.wait()
             return

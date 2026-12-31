@@ -127,8 +127,10 @@ class Cli:
         row = {"type": "system", "subtype": subtype, "session_id": "s1", **data}
         self._messages.put_nowait(SystemMessage(subtype=subtype, data=row))
 
-    def begins(self) -> None:
-        """A turn of the CLI's opens, for a prompt or by itself."""
+    def begins(self, *, by_itself: bool = False) -> None:
+        """A turn of the CLI's opens, for all that was queued or `by_itself`."""
+        if not by_itself:
+            self.queued.clear()
         self.system("init")
 
     def looks_at(self, words: str) -> None:
