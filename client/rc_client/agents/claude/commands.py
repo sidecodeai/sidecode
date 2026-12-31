@@ -133,14 +133,6 @@ def line(listed: Sequence[Command], name: str, argument: str | None) -> str:
     return said
 
 
-def other_names(listed: Sequence[Command], name: str) -> list[str]:
-    """What else an offered command is called. Claude Code may run it by one of these names.
-
-    One whose head has a `name` of its own is completed, and recorded, by the name of its folder.
-    """
-    return next((command.aliases for command in listed if command.name == name), [])
-
-
 def _command(row: Mapping[str, Any]) -> Command | None:
     name = str(row.get("name") or "")
     own = bool(row.get("builtin"))

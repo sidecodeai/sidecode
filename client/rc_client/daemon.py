@@ -49,6 +49,7 @@ from .registry import Registry
 from .rounds import ROUND_LIMIT, run_round
 from .sessions.attach import AttachServer
 from .sessions.busy import busy_sessions
+from .sessions.command_lines import looking
 from .sessions.hub import SessionHub
 from .sessions.mirror import MirrorService
 from .sessions.own_commands import command_name, may_only_look
@@ -483,7 +484,7 @@ class Daemon:
         if not isinstance(session_id, str) or session_id not in self.hub.entries:
             return
         self.hub.note_app_request(session_id)
-        looks = kind == "session.command" and may_only_look(command_name(frame))
+        looks = looking(frame) if kind == "session.send" else may_only_look(command_name(frame))
         if kind in {"session.send", "session.command"} and not looks:
             await self.hub.resumes.cancelled_by_person(session_id)
 

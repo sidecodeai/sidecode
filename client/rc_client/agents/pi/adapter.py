@@ -277,9 +277,7 @@ class PiRunner:
     async def command(self, name: str, argument: str | None, block_id: str) -> None:
         """Run one of them (A27), which for pi is one of exactly two things."""
         process = self._require_process()
-        listed = await self.commands()
-        if not any(command.name == name for command in listed):
-            raise RcError("not_found", f"/{name} is not a command this session offers")
+        command = slash.offered(await self.commands(), name)
         text = slash.typed(name, argument)
         await self.channel.emit(
             "user_message", block_id=bubble_id(block_id), text=text, source="remote"
@@ -292,8 +290,9 @@ class PiRunner:
         # so the turn — if there is one — opens on `agent_start` rather than
         # here. Beginning one now would leave an extension command's session
         # running for ever.
-        self._stream.trigger = "remote"
+        self._stream.expect()
         await self._prompt(process, text)
+        await self._stream.opened(slash.turn_within(command))
 
     async def _compact(self, process: PiProcess, argument: str | None) -> None:
         """pi's own `compact`, whose refusal is the message an app shows.

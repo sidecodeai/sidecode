@@ -470,3 +470,39 @@ def test_no_record_says_nothing_about_a_dialog() -> None:
     assert live.dialog_open(PID, SESSION) is None
     write(PID, "not json")
     assert live.dialog_open(PID, SESSION) is None
+
+
+# ---------------------------------------------------------- since when it is idle (A85)
+
+SINCE = 1798735064151
+
+
+@pytest.mark.parametrize("status", ["idle", "shell"])
+def test_a_record_says_since_when_its_cli_is_idle(status: str) -> None:
+    write(PID, record(status=status, statusUpdatedAt=SINCE))
+    assert live.idle_since(PID, SESSION) == SINCE
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"status": "busy"},
+        {"status": "waiting", "waitingFor": "dialog open"},
+        {"status": None},
+        {"status": ["idle"]},
+        {"sessionId": "another-session"},
+        {"pid": PID + 1},
+        {"statusUpdatedAt": None},
+        {"statusUpdatedAt": True},
+        {"statusUpdatedAt": "soon"},
+    ],
+)
+def test_a_record_that_does_not_say_it_of_its_own_cli_says_nothing(changes: dict[str, Any]) -> None:
+    write(PID, record(**{"status": "idle", "statusUpdatedAt": SINCE, **changes}))
+    assert live.idle_since(PID, SESSION) is None
+
+
+def test_no_record_says_nothing_about_an_idle_cli() -> None:
+    assert live.idle_since(PID, SESSION) is None
+    write(PID, "not json")
+    assert live.idle_since(PID, SESSION) is None

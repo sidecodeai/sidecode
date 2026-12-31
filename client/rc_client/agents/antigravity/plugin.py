@@ -28,6 +28,7 @@ CAPABILITIES = [
     "effort",
     "history",
     "commands",
+    "queue_commands",
     # A81: `agy`'s own list, without the rows of a conversation until it is resumed.
     "past_sessions",
 ]

@@ -76,6 +76,7 @@ async def test_claude_detection_reads_the_version_and_advertises_capabilities(
         "worktree",
         # A40: `/compact`, and nothing else Claude Code offers.
         "commands",
+        "queue_commands",
         "past_sessions",
         "rename",
         "close_terminal",
@@ -172,6 +173,7 @@ async def test_codex_detection_without_a_reachable_app_server(
         "attachments",
         "effort",
         "commands",
+        "queue_commands",
         "past_sessions",
         "rename",
         "close_terminal",

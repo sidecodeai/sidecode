@@ -49,6 +49,8 @@ CAPABILITIES = [
     # A command is the text of a turn on a session the device runs, and typed into the
     # terminal of a shared one (A40, A80).
     "commands",
+    # A85: one that is sent during a turn waits in the queue.
+    "queue_commands",
     # A81: the transcripts, however old.
     "past_sessions",
     # A55: the SDK's `rename_session` request, `/rename` typed into a terminal, or

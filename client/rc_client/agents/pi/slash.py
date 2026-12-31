@@ -19,9 +19,11 @@ listed a project template under `--approve` and not under `--no-approve`.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from ...errors import RcError
 from ...models import Command
 from . import runtime
 
@@ -33,6 +35,11 @@ COMPACT_TIMEOUT = 600.0
 BUILT_IN = "Built-in"
 # pi's word for where a command came from, in the protocol's vocabulary (4.11).
 GROUPS = {"extension": "Extensions", "prompt": "Prompts", "skill": "Skills"}
+
+# How long the turn of a command may take to begin once pi has taken the command. A prompt
+# template or a skill is the text of one. An extension's command rarely starts any.
+TURN_BEGINS = 5.0
+TURN_MAY_BEGIN = 1.0
 
 # `Command.name` in `protocol/schema/objects.json`. A file whose name does not
 # match it cannot be offered at all, because an app could not send it back.
@@ -57,6 +64,20 @@ def compact() -> Command:
 def typed(name: str, argument: str | None) -> str:
     """What the person typed, which is what their bubble shows."""
     return f"/{name} {argument}" if argument else f"/{name}"
+
+
+def offered(listed: Sequence[Command], name: str) -> Command:
+    """The command of this name, which has to be one of those the session offers."""
+    found = next((command for command in listed if command.name == name), None)
+    if found is None:
+        raise RcError("not_found", f"/{name} is not a command this session offers")
+    return found
+
+
+def turn_within(command: Command) -> float:
+    """How long to wait for the turn of a command, before it is taken for one without."""
+    starts_one = command.group in (GROUPS["prompt"], GROUPS["skill"])
+    return TURN_BEGINS if starts_one else TURN_MAY_BEGIN
 
 
 def from_agent(listed: Any) -> list[Command]:

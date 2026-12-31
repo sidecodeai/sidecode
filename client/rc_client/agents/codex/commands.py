@@ -15,6 +15,8 @@ terminal the apps cannot see.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any, Protocol
@@ -47,12 +49,16 @@ COMMANDS: tuple[Command, ...] = (
 # Longer than a turn's own requests: `skills/list` walks every skill directory.
 REPORT_TIMEOUT = 30.0
 DIFF_TIMEOUT = 30.0
+# How long a turn that Codex begins by itself may take to begin once it has answered.
+TURN_BEGINS = 5.0
 
 
 class CommandHost(Protocol):
     """What a Codex session has to offer for its commands to run."""
 
     channel: SessionChannel
+    # Cleared while a command waits for the turn it asked for, and set when one begins.
+    turn_began: asyncio.Event
 
     @property
     def thread_id(self) -> str | None: ...
@@ -112,7 +118,7 @@ async def run(host: CommandHost, name: str, argument: str | None, block_id: str)
 async def _compact(host: CommandHost, thread_id: str, argument: str | None, block: str) -> None:
     """Codex compacts inside a turn of its own, which reports itself."""
     await echo(host.channel, "/compact", block)
-    await host.call("thread/compact/start", {"threadId": thread_id})
+    await _own_turn(host, "thread/compact/start", {"threadId": thread_id})
 
 
 async def _review(host: CommandHost, thread_id: str, argument: str | None, block: str) -> None:
@@ -121,7 +127,23 @@ async def _review(host: CommandHost, thread_id: str, argument: str | None, block
     target = (
         {"type": "custom", "instructions": argument} if argument else {"type": "uncommittedChanges"}
     )
-    await host.call("review/start", {"threadId": thread_id, "target": target, "delivery": "inline"})
+    asked = {"threadId": thread_id, "target": target, "delivery": "inline"}
+    await _own_turn(host, "review/start", asked)
+
+
+async def _own_turn(host: CommandHost, method: str, params: dict[str, Any]) -> None:
+    """Ask for a turn that Codex begins by itself, which it does only after it has answered.
+
+    Until then the session looks idle, and the queue would go on behind the command (A85).
+    """
+    host.turn_began.clear()
+    try:
+        await host.call(method, params)
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(TURN_BEGINS):
+                await host.turn_began.wait()
+    finally:
+        host.turn_began.set()
 
 
 async def _init(host: CommandHost, thread_id: str, argument: str | None, block: str) -> None:

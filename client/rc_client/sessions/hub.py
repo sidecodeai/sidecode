@@ -14,7 +14,6 @@ from typing import Any, Protocol
 
 from .. import attachments, exits, procscan
 from ..agents.base import AttachmentSteering, SessionRunner, agent_idle
-from ..agents.claude import commands as slash
 from ..agents.claude import live, transcripts
 from ..agents.claude.background import QuietBridges
 from ..agents.claude.holders import Holder, HolderScan, hang_up, wake
@@ -55,10 +54,11 @@ from ..models import (
     title_from_text,
 )
 from ..registry import Registry
-from . import offsets, own_commands, rename, titles
+from . import command_lines, offsets, own_commands, rename, titles
 from .attach import Attachment, HookQuestion, SessionStart, TurnHook
 from .bindings import Binding, TerminalBindings
 from .channel import SessionChannel
+from .command_lines import CommandLine
 from .ending import close_terminal, has_left, holds_terminal, let_go
 from .idle import IdleRelease, unused
 from .limits import TurnEnd
@@ -734,6 +734,11 @@ class SessionHub:
         if cached is not None:
             return cached
         if source == "remote":
+            line = command_lines.looking(params)
+            if line is not None and self._takes_commands(entry):
+                looked = await self._look(entry, line, request_id, {"accepted": "sent"})
+                if looked is not None:
+                    return looked
             # As it arrives, not when it gets through the gate: a person's message that waits
             # behind another request must still cancel a resume that falls due meanwhile.
             await self.resumes.cancelled_by_person(session_id)
@@ -817,11 +822,18 @@ class SessionHub:
 
         # Before the lock: the bridge it waits for registers under it.
         await self._await_terminal(entry, arrived)
+        command = await self._command_in(entry, params) if source == "remote" else None
+        waits = partial(self._enqueue, entry, request_id, text, attachments, source, command)
         async with entry.lock:
             if entry.shared is not None:
-                result = await self._send_shared(
-                    entry, mode, request_id, text, attachments, source, queue_ts
-                )
+                if command is None:
+                    result = await self._send_shared(
+                        entry, mode, request_id, text, attachments, source, queue_ts
+                    )
+                else:
+                    result = await self.shared.commands.send(
+                        entry, command, mode, request_id, queue_ts, waits
+                    )
                 if request_id:
                     self.registry.remember_request(session_id, request_id, result)
                 return result
@@ -830,7 +842,7 @@ class SessionHub:
                     raise RcError("conflict", self._terminal_conflict_message(entry))
                 # A43: the edited words go back where they waited, and go out with the rest of
                 # the queue once the device has the session again (A64).
-                result = await self._enqueue(entry, request_id, text, attachments, source, queue_ts)
+                result = await waits(queue_ts)
                 if request_id:
                     self.registry.remember_request(session_id, request_id, result)
                 return result
@@ -854,22 +866,34 @@ class SessionHub:
                 # Claude Code can be at work again, on what it had not read yet (A84). This one is
                 # next after that, whatever else waits.
                 queue_ts = ahead(entry.queue)
-            # The resume prompt is the device's own, and never steers Claude Code (A35).
-            steers = source != "resume" or entry.session.agent != "claude"
+                if command is not None:
+                    # The queue runs it, so that the answer does not wait until it is through.
+                    mode = "queue"
+            # A command is never steered (A85), and the resume prompt, which is the device's own,
+            # never steers Claude Code (A35).
+            steers = command is None and (source != "resume" or entry.session.agent != "claude")
 
             if mode == "queue":
                 # An explicit queue request always queues, even when idle: the
                 # app told the user their message would wait its turn.
-                result = await self._enqueue(entry, request_id, text, attachments, source, queue_ts)
+                result = await waits(queue_ts)
             elif agent_idle(runner):
-                await self._start_turn(entry, text, attachments, request_id, source)
+                if command is not None:
+                    await self._run_command(entry, command, request_id)
+                else:
+                    await self._start_turn(entry, text, attachments, request_id, source)
                 result = {"accepted": "sent"}
             elif steers and await self._steer(runner, text, attachments, request_id):
                 result = {"accepted": "steered"}
             else:
-                result = await self._enqueue(entry, request_id, text, attachments, source, queue_ts)
+                result = await waits(queue_ts)
             if mode == "queue" and agent_idle(runner):
-                await self._drain_queue_locked(entry)
+                if command is None:
+                    await self._drain_queue_locked(entry)
+                else:
+                    # It can take minutes, and an app keeps the words of an edited entry in its
+                    # field until it is answered.
+                    self.schedule_drain(entry)
 
         if request_id:
             self.registry.remember_request(session_id, request_id, result)
@@ -986,15 +1010,17 @@ class SessionHub:
         request_id: str,
         text: str,
         attachments: list[dict[str, Any]],
-        source: str = "remote",
-        queue_ts: int | None = None,
+        source: str,
+        command: CommandLine | None,
+        queue_ts: int | None,
     ) -> dict[str, Any]:
         """Hold a message until the turn boundary, keeping its attachments.
 
         The item's id is the app's request id where there is one, and it is
         also the id its `user_message` carries when the queue drains, so the
         bubble the app drew on sending is the one that is filled in later. An
-        edited message is held where it was taken out from (A43).
+        edited message is held where it was taken out from (A43). One that is a
+        command is an entry like any other, and runs when its turn comes (A85).
         """
         queued_id = request_id or str(uuid.uuid4())
         item: dict[str, Any] = {
@@ -1003,6 +1029,8 @@ class SessionHub:
             "attachments": attachments,
             "source": source,
         }
+        if command is not None:
+            item["command"] = command
         hold(entry.queue, item, queue_ts)
         await entry.channel.publish_queue(self.queue_snapshot(entry))
         return {"accepted": "queued", "queued_id": queued_id}
@@ -1085,14 +1113,18 @@ class SessionHub:
     async def _drain_queue_locked(self, entry: SessionEntry) -> None:
         """Launch the oldest queued message if the agent is idle; the caller holds the lock.
 
+        A command that starts no turn has no end that asks for the next one, so the queue goes on
+        behind it at once, unless the agent is at work then (A85).
+
         A session a terminal took while messages waited lost its process and kept them; once it is
         the device's again, it opens again for them as it would for a message (A58, A64).
         """
         if self._reopens_for_queue(entry):
             await self._resume(entry)
-        item = self._take_queued(entry)
-        if item is not None:
+        while (item := self._take_queued(entry)) is not None:
             await self._send_queued(entry, item)
+            if item.get("command") is None:
+                return
 
     def _reopens_for_queue(self, entry: SessionEntry) -> bool:
         """Whether messages wait for a session the device holds and runs no process for."""
@@ -1122,6 +1154,9 @@ class SessionHub:
         runner = entry.runner
         if runner is None:
             return
+        if item.get("command") is not None:
+            await command_lines.run(entry.channel, item, partial(self._run_held, runner, item))
+            return
         try:
             await runner.send(
                 str(item["text"]),
@@ -1133,6 +1168,13 @@ class SessionHub:
             )
         except RcError as exc:
             await entry.channel.error(exc.message, code=exc.code)
+
+    @staticmethod
+    async def _run_held(runner: SessionRunner, item: dict[str, Any]) -> None:
+        """Run a held command by the name this process has for it: a terminal had its own (A80)."""
+        held: CommandLine = item["command"]
+        line = command_lines.offered(runner.agent, await runner.commands(), held) or held
+        await runner.command(line.name, line.argument, str(item["id"]))
 
     async def _resume(self, entry: SessionEntry, *, taking: bool = False) -> None:
         """Reconnect a `control: "none"` session before sending to it.
@@ -1432,9 +1474,11 @@ class SessionHub:
 
     # ------------------------------------------------------------- commands
 
+    def _takes_commands(self, entry: SessionEntry) -> bool:
+        return "commands" in self.agent_info(entry.session.agent).capabilities
+
     def _check_commands_capability(self, entry: SessionEntry) -> None:
-        info = self.agent_info(entry.session.agent)
-        if "commands" not in info.capabilities:
+        if not self._takes_commands(entry):
             raise RcError("unsupported", f"{entry.session.agent} takes no commands from here")
 
     async def commands(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -1442,10 +1486,13 @@ class SessionHub:
         known without starting one, and the device's own two (A82)."""
         entry = self.entry(str(params.get("session_id") or ""))
         self._check_commands_capability(entry)
-        listed = own_commands.offered(self.shared.takes(entry, await self._agents_commands(entry)))
-        return {"commands": [command.to_dict() for command in listed]}
+        return {"commands": [command.to_dict() for command in await self._offered(entry)]}
 
-    async def _agents_commands(self, entry: SessionEntry) -> list[Command]:
+    async def _offered(self, entry: SessionEntry) -> list[Command]:
+        return own_commands.offered(self.shared.takes(entry, await self.agents_commands(entry)))
+
+    async def agents_commands(self, entry: SessionEntry) -> list[Command]:
+        """The agent's own, without the device's two."""
         if entry.runner is not None:
             return await entry.runner.commands()
         return await offline_commands(entry.session.agent, self._commands_spec(entry))
@@ -1459,7 +1506,7 @@ class SessionHub:
         )
 
     async def command(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Run one slash command (A27). Same gates as `send`, plus "idle only".
+        """Run one slash command (A27). Same gates as `send`, and refused while a turn is shown.
 
         One that needs no turn has neither: it runs beside a turn and a terminal, and
         whatever else the session is being asked. It only looks, so it leaves a scheduled
@@ -1475,24 +1522,51 @@ class SessionHub:
         name = own_commands.command_name(params)
         if not name:
             raise RcError("bad_request", "name is required")
-        argument = str(params.get("argument") or "").strip() or None
-        listed = await self._agents_commands(entry)
-        found = next((c for c in own_commands.offered(listed) if c.name == name), None)
-        if found is not None and found.anytime:
-            if argument:
-                raise RcError("bad_request", f"/{name} takes no argument")
-            return await self._once(
-                entry, request_id, lambda: self._report(entry, name, request_id, listed)
-            )
+        command = CommandLine(name, str(params.get("argument") or "").strip() or None)
+        looked = await self._look(entry, command, request_id, {})
+        if looked is not None:
+            return looked
         await self.resumes.cancelled_by_person(session_id)
         return await self._in_order(
-            entry,
-            request_id,
-            lambda arrived: self._command(entry, name, argument, request_id, arrived),
+            entry, request_id, lambda arrived: self._command(entry, command, request_id, arrived)
         )
 
+    async def _look(
+        self, entry: SessionEntry, asked: CommandLine, request_id: str, reply: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Answer a command that needs no turn (A82); None when what is asked for is not one."""
+        listed = await self.agents_commands(entry)
+        found = command_lines.find(own_commands.offered(listed), asked.name)
+        if found is None or not found.anytime:
+            return None
+        if asked.argument:
+            raise command_lines.takes_no_words(found)
+        name = found.name
+        return await self._once(
+            entry, request_id, lambda: self._report(entry, name, request_id, listed, reply)
+        )
+
+    async def _command_in(self, entry: SessionEntry, params: dict[str, Any]) -> CommandLine | None:
+        """The command of the session's that a message is the line of (A85), if it is one.
+
+        Only a text that looks like a line costs a look at the list, which can start a CLI.
+        """
+        line = command_lines.in_message(params)
+        if line is None or not self._takes_commands(entry):
+            return None
+        agent, listed = entry.session.agent, await self._offered(entry)
+        if entry.shared is not None and command_lines.unlisted(listed):
+            # Words go to the model there, and nobody can tell a command from them now.
+            return command_lines.named(agent, listed, line)
+        return command_lines.offered(agent, listed, line)
+
     async def _report(
-        self, entry: SessionEntry, name: str, request_id: str, listed: list[Command]
+        self,
+        entry: SessionEntry,
+        name: str,
+        request_id: str,
+        listed: list[Command],
+        reply: dict[str, Any],
     ) -> dict[str, Any]:
         """Answer a command that needs no turn (A82): the agent's own of that name, or the
         device's."""
@@ -1501,10 +1575,9 @@ class SessionHub:
             await entry.runner.command(name, None, block_id)
         else:
             await report(entry.channel, name, block_id, partial(self._own, entry, name, listed))
-        result: dict[str, Any] = {}
         if request_id:
-            self.registry.remember_request(entry.session.session_id, request_id, result)
-        return result
+            self.registry.remember_request(entry.session.session_id, request_id, reply)
+        return reply
 
     async def _own(
         self, entry: SessionEntry, name: str, listed: list[Command]
@@ -1518,42 +1591,64 @@ class SessionHub:
             told = await offline_skills(agent, self._commands_spec(entry))
         return told or own_commands.skills_text(listed), None
 
+    async def _run_command(
+        self, entry: SessionEntry, command: CommandLine, request_id: str
+    ) -> None:
+        """Run a command in a session the device drives, whose agent is idle."""
+        block_id = request_id or str(uuid.uuid4())
+        await self._running(entry).command(command.name, command.argument, block_id)
+
     async def _command(
-        self,
-        entry: SessionEntry,
-        name: str,
-        argument: str | None,
-        request_id: str,
-        arrived: float,
+        self, entry: SessionEntry, command: CommandLine, request_id: str, arrived: float
     ) -> dict[str, Any]:
+        """Run a command now, or hold it behind what goes before it (A85).
+
+        An app sends one this way while it sees no turn. What it cannot see, a compaction in a
+        terminal or a message about to go out, is no reason to refuse.
+        """
         session_id = entry.session.session_id
         await self._await_terminal(entry, arrived)
-        if entry.shared is not None:
-            # A40: a Claude channel carries no commands, so the device types
-            # this one into the terminal instead, under the same lock.
-            listed = await self._agents_commands(entry)
-            line = slash.line(listed, name, argument)
-            block_id = request_id or str(uuid.uuid4())
-            await self.shared.run_command(entry, line, block_id, slash.other_names(listed, name))
-            typed: dict[str, Any] = {}
-            if request_id:
-                self.registry.remember_request(session_id, request_id, typed)
-            return typed
         async with entry.lock:
-            if entry.session.control == "terminal":
-                raise RcError("conflict", self._terminal_conflict_message(entry))
-            if entry.runner is None:
-                await self._resume(entry)
-            runner = entry.runner
-            assert runner is not None
-            if not agent_idle(runner):
-                raise RcError("conflict", "wait for the turn to finish")
-            await entry.channel.revive()
-            await runner.command(name, argument, request_id or str(uuid.uuid4()))
+            if entry.shared is None:
+                if entry.session.control == "terminal":
+                    raise RcError("conflict", self._terminal_conflict_message(entry))
+                if entry.runner is None:
+                    await self._resume(entry)
+            if self._something_before(entry):
+                if entry.session.turn is not None:
+                    raise RcError("conflict", "wait for the turn to finish")
+                await self._hold_command(entry, command, request_id)
+            elif entry.shared is not None:
+                # A40: a Claude channel carries no commands, so the device types
+                # this one into the terminal instead, under the same lock.
+                await self.shared.commands.type(entry, command, request_id)
+            else:
+                await entry.channel.revive()
+                await self._run_command(entry, command, request_id)
         result: dict[str, Any] = {}
         if request_id:
             self.registry.remember_request(session_id, request_id, result)
         return result
+
+    def _something_before(self, entry: SessionEntry) -> bool:
+        """Whether a command has to wait, for what is held already or for an agent at work."""
+        if entry.shared is not None:
+            return self.shared.commands.something_before(entry)
+        return bool(entry.queue) or not agent_idle(self._running(entry))
+
+    async def _hold_command(
+        self, entry: SessionEntry, command: CommandLine, request_id: str
+    ) -> None:
+        """Hold a command as one sent with `mode: "queue"`, unless it is known not to run."""
+        listed = await self.agents_commands(entry)
+        line = command_lines.named(entry.session.agent, listed, command)
+        waits = partial(self._enqueue, entry, request_id, line.text, [], "remote", line)
+        if entry.shared is not None:
+            await self.shared.commands.send(entry, line, "queue", request_id, None, waits)
+            return
+        await entry.channel.revive()
+        await waits(None)
+        self.schedule_drain(entry)
 
     async def history(self, params: dict[str, Any]) -> dict[str, Any]:
         """One page of stored events (6.4); with `brief`, tool calls cut short (A60)."""

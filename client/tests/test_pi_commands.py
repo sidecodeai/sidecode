@@ -189,7 +189,7 @@ def test_a_project_s_own_prompts_are_never_promised(tmp_path: Path) -> None:
 
 
 async def test_the_plugin_answers_for_a_session_with_no_process(tmp_path: Path) -> None:
-    assert "commands" in plugin.CAPABILITIES
+    assert {"commands", "queue_commands"} <= set(plugin.CAPABILITIES)
     prompts = pi_runtime.home() / "agent" / "prompts"
     write_prompt(prompts, "release-notes", "---\ndescription: Notes\n---\nGo.\n")
     session = Session(session_id=SESSION, device_id="d1", agent="pi", cwd=str(tmp_path))
@@ -314,6 +314,7 @@ async def test_an_attached_command_is_sent_expanded_and_echoed_here(attached: Be
         extension, {"commands": [entry("release-notes", "prompt", "/nowhere/n.md")]}
     )
     sent = await answer(extension, None)
+    await extension.event({"type": "agent_start"})
     await running
     extension.close()
 

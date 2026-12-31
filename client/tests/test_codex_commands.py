@@ -74,7 +74,9 @@ class Bench:
 
 
 @pytest.fixture
-async def bench(tmp_path: Path, socket_dir: Path) -> Any:
+async def bench(tmp_path: Path, socket_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    # This daemon begins no turn by itself (`test_command_turns.py`).
+    monkeypatch.setattr(slash, "TURN_BEGINS", 0.01)
     daemon = FakeDaemon(socket_dir / "codex.sock")
     await daemon.start()
     daemon.replies["thread/resume"] = {
@@ -162,7 +164,7 @@ def test_settings_and_lifecycle_are_never_commands() -> None:
 
 
 def test_codex_carries_the_capability_and_answers_without_a_process() -> None:
-    assert "commands" in codex_plugin.CAPABILITIES
+    assert {"commands", "queue_commands"} <= set(codex_plugin.CAPABILITIES)
 
 
 async def test_a_session_with_no_process_offers_the_table_but_what_the_device_answers() -> None:

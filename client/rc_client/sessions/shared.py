@@ -47,10 +47,11 @@ same moment (amendment A20). The terminal's dialog and the block raised from the
 other side is told what happened.
 
 A Claude channel carries user text and nothing else, so a settings change and
-`/compact` are typed into the terminal instead, through the pseudo-terminal the
+a command are typed into the terminal instead, through the pseudo-terminal the
 shim started the CLI inside (amendment A40). The scripts live in `typist.py`;
 what is here is the claim on the transcript rows they leave behind, which is
-the only thing that confirms a change actually happened. Stopping a turn takes
+the only thing that confirms a change actually happened. A command that waits its
+turn among the messages is typed by `held_commands.py` (A85). Stopping a turn takes
 the same route since amendment A42: Escape, the key the person would press.
 Attachments ride in the text as well (A49): a message's files are written when
 it is sent, and the words the CLI receives end with their paths.
@@ -91,6 +92,7 @@ from ..models import Command, now_ms
 from . import titles
 from .agents_at_work import AGENT_HANDOFF, AgentsAtWork
 from .attach import Attachment, HookQuestion, TurnHook
+from .held_commands import HeldCommands
 from .limit_dialog import RESET_LEAD_MS, LimitDialogs, LimitEpisode, Mode
 from .limits import LimitStop, TurnEnd
 from .prompt_calls import (
@@ -101,7 +103,7 @@ from .prompt_calls import (
     contested_question,
 )
 from .ptys import PtyLink
-from .queue import hold, release
+from .queue import hold, next_message, release
 from .typist import (
     COMPACT_COMMAND,
     NOT_TYPEABLE,
@@ -373,6 +375,11 @@ class SharedState:
         return self.typed is not None and not self.typed.expired
 
     @property
+    def commanding(self) -> bool:
+        """Whether the CLI is at a command typed for an app, as far as can be told (A85)."""
+        return self.echo is not None and self.echo.under_way
+
+    @property
     def injectable(self) -> bool:
         """Whether a message can go into the CLI right now.
 
@@ -620,6 +627,7 @@ class SharedControl:
         # which a test replaces.
         self.limits = LimitDialogs(self)
         self.clock: Callable[[], int] = now_ms
+        self.commands = HeldCommands(self)
 
     # ------------------------------------------------------------- lifecycle
 
@@ -681,6 +689,7 @@ class SharedControl:
         state.limit_ended = previous.limit_ended
         state.own_word = previous.own_word
         state.effort_ahead = previous.effort_ahead
+        state.echo, state.asked_until = previous.echo, previous.asked_until
         state.unconfirmed = previous.unconfirmed
 
     async def closed(self, entry: SessionEntry, attachment: Attachment, control: str) -> None:
@@ -736,6 +745,7 @@ class SharedControl:
         state.approvals.clear()
         state.by_channel.clear()
         self._drop_typed(state)
+        self.commands.forget_terminal(entry)
         for approval in approvals:
             await self._emit_approval(entry, approval, status="expired")
         await self._expire_question(entry, state)
@@ -811,6 +821,8 @@ class SharedControl:
         await self._recover_handed(entry, state)
         await self._recover_at_stop(entry, state)
         if began:
+            if state.echo is not None:
+                state.echo.passed = True
             await self.limits.moved_on(entry)
         await self._settle(entry, end)
         # After the turn has ended with it, so the stop is the turn's (A35) before it is the menu's.
@@ -818,7 +830,10 @@ class SharedControl:
         if limit is not None and limit is not state.limit_seen:
             state.limit_seen = limit
             await self.limits.stopped(entry, limit)
-        if self.deliverable(state) and (entry.queue or state.steers):
+        await self.commands.lapse(entry, state)
+        if not self.deliverable(state):
+            self.commands.pause(entry)
+        elif entry.queue or state.steers:
             self.hub.schedule_drain(entry)
 
     async def _settle(self, entry: SessionEntry, end: TurnEnd | None = None) -> None:
@@ -1391,8 +1406,12 @@ class SharedControl:
         return until is not None and self.clock() < until + RESET_LEAD_MS
 
     def deliverable(self, state: SharedState) -> bool:
-        """Whether a message can go in now: an idle CLI, and no limit it would stop at again."""
-        return state.injectable and not self.waiting_for_reset(state)
+        """Whether a message can go in now: an idle CLI, and no limit it would stop at again.
+
+        One is not idle at a command an app sent, though no turn shows it: `/compact` takes
+        minutes (A85).
+        """
+        return state.injectable and not state.commanding and not self.waiting_for_reset(state)
 
     def resumes_after_limit(self) -> bool:
         """The account's `resume_after_limit` (A35): "Wait here" is picked for the person (A63)."""
@@ -1564,11 +1583,12 @@ class SharedControl:
 
         Every steer the turn had no boundary left for goes, and with them the
         oldest held message when it was sent before them; with no steers, the
-        oldest held message alone, one per turn's end (A19, A43).
+        oldest held message alone, one per turn's end (A19, A43). A held command
+        is none of it, nor is what stands behind it (A85).
         """
         steers = sorted(state.steers, key=_sent_order)
         state.steers.clear()
-        head = entry.queue[0] if entry.queue else None
+        head = next_message(entry.queue)
         take = head is not None and (not steers or _sent_order(head) < _sent_order(steers[0]))
         if head is not None and take:
             entry.queue.pop(0)
@@ -1671,12 +1691,15 @@ class SharedControl:
         nothing is injected into the turn it starts while its files are
         written (A19, A43). It is the turn's end a CLI without the turn hooks
         has, and the one a turn ended without `Stop` has (A51). The usage limit
-        holds it until the limit resets and the CLI's menu is gone (A63).
+        holds it until the limit resets and the CLI's menu is gone (A63). A
+        command at the queue's head is typed here, and nowhere else (A85).
         """
         state = entry.shared
         if state is None or not self.deliverable(state) or not (entry.queue or state.steers):
             return
         state.inflight = None
+        if not state.steers and await self.commands.come_first(entry, state):
+            return
         items, took = self._turn_end_batch(entry, state)
         await self._deliver(entry, items, took)
 
@@ -1721,7 +1744,9 @@ class SharedControl:
         written = await self._files(entry, item)
         if written is None:
             return False
-        message_id = str(item["message_id"])
+        # The hub gives neither to a message it holds while no bridge is attached (A64).
+        item.setdefault("block_id", item["id"])
+        message_id = str(item.setdefault("message_id", str(uuid.uuid4())))
         prompt = attachments.describe(str(item["text"]), written)
         at_stop = at_stop or self._behind(entry, state)
         if not await state.attachment.inject(message_id, prompt):
@@ -1925,8 +1950,15 @@ class SharedControl:
         is all "I am done waiting" can mean.
         """
         async with entry.lock:
-            await Typist(entry, self.terminal(entry), self).interrupt()
-            await self._drop_background(entry)
+            await self.interrupt(entry)
+
+    async def interrupt(self, entry: SessionEntry) -> None:
+        """The same, for whoever holds the session's lock."""
+        await Typist(entry, self.terminal(entry), self).interrupt()
+        await self._drop_background(entry)
+        if self.reader is not None:
+            # A turn hook's word stands for as long, and no hook tells of an Escape.
+            self.reader.settle_soon(entry.session.session_id, PROMPT_GUARD)
 
     async def _drop_background(self, entry: SessionEntry) -> None:
         """Stop believing in the tasks the last `Stop` counted and the subagents, and show it."""
@@ -1949,13 +1981,6 @@ class SharedControl:
             return listed
         return [command for command in listed if f"/{command.name}" == COMPACT_COMMAND]
 
-    async def run_command(
-        self, entry: SessionEntry, line: str, block_id: str, aliases: Sequence[str]
-    ) -> None:
-        """Run one slash command the session offers by typing its line (A40, A80)."""
-        async with entry.lock:
-            await Typist(entry, self.terminal(entry), self).command(line, block_id, aliases)
-
     async def typed_command(self, entry: SessionEntry, text: str) -> bool:
         """A `<command-name>` row: ours, or the person's own keystrokes (A32).
 
@@ -1973,6 +1998,7 @@ class SharedControl:
             if state.typed is echo:
                 state.typed = None
             state.echo = None
+            state.may_type_again()
             # Before anything the command brings, though its script may still look at the box.
             await echo.show()
             return True

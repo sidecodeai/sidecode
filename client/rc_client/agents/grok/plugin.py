@@ -35,6 +35,7 @@ CAPABILITIES = [
     "effort",
     "history",
     "commands",
+    "queue_commands",
     # A81: the folder Grok keeps for each session.
     "past_sessions",
 ]

@@ -38,10 +38,14 @@ async def asking(harness: Harness) -> tuple[Any, BoxTerminal]:
     return entry, terminal
 
 
+async def not_drawn() -> None:
+    raise AssertionError("a command that was not typed is drawn")
+
+
 @pytest.mark.parametrize(
     "script",
     [
-        lambda script: script.command("/compact", "b-1"),
+        lambda script: script.command("/compact", not_drawn),
         lambda script: script.rename("New name"),
         lambda script: script.set_effort("max"),
         lambda script: script.set_model("opus"),

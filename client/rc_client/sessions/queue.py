@@ -58,6 +58,12 @@ def ahead(queue: list[dict[str, Any]]) -> int | None:
     return int(queue[0]["ts"]) - 1 if queue else None
 
 
+def next_message(queue: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The message whose turn is next; none where a command stands before it (A85)."""
+    head = queue[0] if queue else None
+    return None if head is None or head.get("command") is not None else head
+
+
 def snapshot_entry(item: dict[str, Any]) -> dict[str, Any]:
     """One held message as `queue.pending[]` carries it (5.12).
 

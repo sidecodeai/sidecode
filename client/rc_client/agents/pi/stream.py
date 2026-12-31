@@ -9,6 +9,7 @@ queue live here once and both paths own one of these.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -64,6 +65,7 @@ class PiStream:
         self.own_compaction = False
         self.done = asyncio.Event()
         self.done.set()
+        self._began = asyncio.Event()
         self._usage = usage
         self._on_turn_end = on_turn_end
         self._translator = PiTranslator()
@@ -81,7 +83,22 @@ class PiStream:
         self.streaming = True
         self._started_at = now_ms()
         self.done.clear()
+        self._began.set()
         await self.channel.begin_turn(trigger)
+
+    def expect(self) -> None:
+        """A command is going to pi, whose turn, if there is one, opens on `agent_start`."""
+        self.trigger = "remote"
+        self._began.clear()
+
+    async def opened(self, within: float) -> None:
+        """Wait until the turn of that command has begun, or it is clear that none will.
+
+        Until then the session looks idle, and the queue would go on behind the command (A85).
+        """
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(within):
+                await self._began.wait()
 
     async def finish(self, completion: dict[str, Any]) -> None:
         if self.channel.session.turn is None:

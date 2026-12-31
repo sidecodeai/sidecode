@@ -226,9 +226,7 @@ class PiTerminalSession:
         return slash.from_agent(answered.get("commands"))
 
     async def command(self, name: str, argument: str | None, block_id: str) -> None:
-        listed = await self.commands()
-        if not any(command.name == name for command in listed):
-            raise RcError("not_found", f"/{name} is not a command this session offers")
+        command = slash.offered(await self.commands(), name)
         text = slash.typed(name, argument)
         await self.channel.emit(
             "user_message", block_id=bubble_id(block_id), text=text, source="remote"
@@ -240,7 +238,9 @@ class PiTerminalSession:
         # The bubble is drawn above rather than from pi's own `input` event,
         # because an extension command raises no `input` at all, so the
         # extension is told to stay quiet about this one injection.
+        self._stream.expect()
         await self.link.command(frames.SEND, text=text, expand=True, echo=False)
+        await self._stream.opened(slash.turn_within(command))
 
     async def apply_settings(
         self,

@@ -12,7 +12,8 @@ nothing, and fields this module does not read are ignored.
 
 The record also says what the CLI is doing: `status` is `busy`, `idle` or `waiting`, and
 `waitingFor` says on what. While any dialog of its own is open, its usage-limit menu among them, it
-is `waiting` for `dialog open` (A63).
+is `waiting` for `dialog open` (A63). Idle with a shell command of its own still at work in the
+background is `shell` (read in 2.1.291). `statusUpdatedAt` is when that last changed.
 
 The record of a session Claude Code goes on running in the background says so in `kind`, and names
 in `jobId` the job `claude stop` takes (A72). One that lacks either is an ordinary session's.
@@ -42,6 +43,7 @@ _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 BACKGROUND = "bg"
 WAITING = "waiting"
 DIALOG_OPEN = "dialog open"
+IDLE = ("idle", "shell")
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,13 +118,29 @@ def dialog_open(pid: int, session_id: str) -> bool | None:
     Only the record of this pid that names this session counts, and only one that says what the
     CLI is doing: a Claude Code that writes no `status` has nothing to say here.
     """
-    payload = _load(sessions_dir() / f"{pid}.json")
-    if payload is None or payload.get("pid", pid) != pid:
-        return None
+    payload = _own(pid, session_id)
     status = payload.get("status")
-    if payload.get("sessionId") != session_id or not isinstance(status, str) or not status:
+    if not isinstance(status, str) or not status:
         return None
     return status == WAITING and payload.get("waitingFor") == DIALOG_OPEN
+
+
+def idle_since(pid: int, session_id: str) -> int | None:
+    """Since when this CLI's record says that it is idle, in milliseconds since the epoch.
+
+    None where it says anything else, or nothing, by the same measure as `dialog_open`.
+    """
+    payload = _own(pid, session_id)
+    if payload.get("status") not in IDLE:
+        return None
+    return _whole(payload.get("statusUpdatedAt")) or None
+
+
+def _own(pid: int, session_id: str) -> dict[str, object]:
+    """The record of this pid where it names this session, and an empty one otherwise."""
+    payload = _load(sessions_dir() / f"{pid}.json") or {}
+    named = payload.get("pid", pid) == pid and payload.get("sessionId") == session_id
+    return payload if named else {}
 
 
 def _load(path: Path) -> dict[str, object] | None:
@@ -149,13 +167,12 @@ def _parse(path: Path) -> LiveRecord | None:
         return None
     if not isinstance(started, str) or not started.strip():
         return None
-    updated = payload.get("updatedAt")
     job_id = _word(payload.get("jobId"))
     return LiveRecord(
         pid=pid,
         session_id=session_id,
         started=_plain(started),
-        updated_at=updated if isinstance(updated, int) and not isinstance(updated, bool) else 0,
+        updated_at=_whole(payload.get("updatedAt")),
         entrypoint=_word(payload.get("entrypoint")),
         kind=_word(payload.get("kind")),
         job_id=job_id if wire.JOB_ID.fullmatch(job_id) else "",
@@ -164,6 +181,10 @@ def _parse(path: Path) -> LiveRecord | None:
 
 def _word(value: object) -> str:
     return value if isinstance(value, str) else ""
+
+
+def _whole(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
 def _plain(started: str) -> str:

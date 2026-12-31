@@ -55,6 +55,8 @@ export const claudeAgent: AgentInfo = {
     'history',
     // A80: what Claude Code offers in the session's directory, typed where a terminal holds it.
     'commands',
+    // A85: sent while a turn runs, one waits for its end in the queue, with every agent.
+    'queue_commands',
     // A55: the SDK's `rename_session` for a session the device drives, a typed
     // `/rename` for one it is attached to, and rows appended to the transcript
     // for one nothing holds.
@@ -106,7 +108,9 @@ export const claudeNoShim: AgentInfo = {
   attach_ready: false,
   // A40: no shim means no pseudo-terminal to type into, so there is nothing
   // the device could change or run on a session this machine's terminal holds.
-  capabilities: claudeAgent.capabilities.filter((capability) => capability !== 'commands'),
+  capabilities: claudeAgent.capabilities.filter(
+    (capability) => capability !== 'commands' && capability !== 'queue_commands',
+  ),
   // A42: and nothing to type an Escape into either.
   shared_interrupt: false,
   shared_settings: false,
@@ -149,6 +153,7 @@ export const codexAgent: AgentInfo = {
     'history',
     // A27: the daemon has a method behind each command in `commandsFor`.
     'commands',
+    'queue_commands',
     // A55: `thread/name/set`, through the daemon or the runner. It is listed
     // wherever the device can name a Codex session at all; a thread nothing can
     // reach is refused with `unsupported` (`rename.ts`).
@@ -253,6 +258,7 @@ export const grokAgent: AgentInfo = {
     'effort',
     'history',
     'commands',
+    'queue_commands',
     'past_sessions',
     'rename',
     // A61: `session/cancel`, the CLI's end, then `session/close` once it is gone.
@@ -324,6 +330,7 @@ export const piAgent: AgentInfo = {
     'effort',
     'history',
     'commands',
+    'queue_commands',
     'past_sessions',
     // A55: RPC `set_session_name`, or the extension's `set_name` in a running pi.
     'rename',
@@ -393,6 +400,7 @@ export const antigravityAgent: AgentInfo = {
     'effort',
     'history',
     'commands',
+    'queue_commands',
     'past_sessions',
   ],
   attach: null,

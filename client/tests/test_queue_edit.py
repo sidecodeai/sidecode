@@ -10,12 +10,13 @@ from typing import Any
 import pytest
 
 from rc_client.errors import RcError
+from rc_client.ids import block_uuid
 from rc_client.sessions import queue as queue_module
 from rc_client.sessions.hub import SessionEntry, SessionHub
 from rc_client.sessions.queue import hold, snapshot_entry
 from tests.helpers import drain, event_validator, load_fixture, tick
 from tests.test_hub import FakeRunner, add_session, build_hub
-from tests.test_shared_control import Harness
+from tests.test_shared_control import FakeAttachment, Harness
 
 SHOT = {"name": "shot.png", "mime": "image/png", "data_base64": "aGk="}
 
@@ -371,4 +372,25 @@ async def test_an_edit_is_injected_at_once_into_an_idle_terminal(harness: Harnes
 
     assert result == {"accepted": "sent"}
     assert [text for _, text in harness.attachment.injected] == ["B, reworded"]
+    assert entry.queue == []
+
+
+async def test_an_edit_made_while_the_bridge_was_away_goes_in_once_it_is_back(
+    harness: Harness,
+) -> None:
+    """It is held as one is for a session the device runs, which no channel has named (A64)."""
+    entry = await harness.attach()
+    entry.session.held = True
+    await tick(harness.hub, entry, running=True)
+    await send(harness.hub, "req-a", "A")
+    a_ts = harness.events("queue")[-1]["pending"][0]["ts"]
+    await harness.hub.shared.closed(entry, harness.attachment, "terminal")
+    await harness.hub.queue_remove({"session_id": "sess-1", "queued_id": "req-a"})
+    await send(harness.hub, "req-a2", "A, reworded", mode="queue", queue_ts=a_ts)
+
+    harness.attachment = FakeAttachment()
+    await harness.attach()
+    await tick(harness.hub, entry, running=False)
+    assert [text for _, text in harness.attachment.injected] == ["A, reworded"]
+    assert harness.events("user_message")[-1]["block_id"] == block_uuid("req-a2")
     assert entry.queue == []

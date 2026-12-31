@@ -90,6 +90,8 @@ class CodexRunner:
         self._last_output_flush: dict[str, float] = {}
         self._turn_done = asyncio.Event()
         self._turn_done.set()
+        self.turn_began = asyncio.Event()
+        self.turn_began.set()
         self._turn_epoch = 0
         self._echoes = EchoLog()
 
@@ -157,6 +159,8 @@ class CodexRunner:
         if method == "turn/started":
             turn = params.get("turn") or {}
             self._turn_id = str(turn.get("id") or "") or self._turn_id
+            if not self.turn_began.is_set():
+                await self._own_turn_began()
         if method in {"item/started", "item/completed"}:
             item = params.get("item")
             if isinstance(item, dict) and item_type(item) == "userMessage":
@@ -169,6 +173,13 @@ class CodexRunner:
             await self._apply(emit)
         if completion is not None:
             await self._finish_turn(completion)
+
+    async def _own_turn_began(self) -> None:
+        """Codex began the turn of a command by itself, so no `turn/start` opens it here."""
+        self.turn_began.set()
+        self._turn_started_at = now_ms()
+        self._turn_done.clear()
+        await self.channel.begin_turn("remote")
 
     async def _take_echo(self, item: dict[str, Any]) -> None:
         """Publish the `user_message` a steer held back, if this is its echo.

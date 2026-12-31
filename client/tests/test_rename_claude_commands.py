@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from rc_client.agents.claude import initialize
 from rc_client.agents.claude import plugin as claude_plugin
 from rc_client.agents.claude.adapter import ClaudeRunner
 from rc_client.agents.claude.commands import offered
@@ -14,15 +16,16 @@ from rc_client.errors import RcError
 from rc_client.models import Session
 from rc_client.registry import Registry
 from rc_client.sessions.channel import SessionChannel
+from tests.test_claude_command_lists import answered
 from tests.test_typist import Harness
 
 RENAME_COMMANDS = {"rename", "name"}
+ROWS = [{"name": name, "description": "Rename", "builtin": True} for name in RENAME_COMMANDS]
 REQUEST = "7d2e9c41-5b8a-4f36-9a1d-3c4e5f6a7b8c"
 
 
 def test_a_rename_claude_reports_is_not_offered() -> None:
-    rows = [{"name": name, "description": "Rename", "builtin": True} for name in RENAME_COMMANDS]
-    listed = offered([*rows, {"name": "name", "source": "project"}], in_terminal=False)
+    listed = offered([*ROWS, {"name": "name", "source": "project"}], in_terminal=False)
     assert RENAME_COMMANDS.isdisjoint(command.name for command in listed)
 
 
@@ -48,7 +51,13 @@ async def test_a_session_the_device_drives_lists_and_runs_no_rename(tmp_path: Pa
     registry.close()
 
 
-async def test_an_attached_session_lists_no_rename_and_types_none(tmp_path: Path) -> None:
+async def test_an_attached_session_lists_no_rename_and_types_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def told(*argv: str, **how: Any) -> Any:
+        return answered(*ROWS, {"name": "compact", "description": "Free up context"})
+
+    monkeypatch.setattr(initialize, "run_helper", told)
     harness = Harness(tmp_path)
     try:
         await harness.attach()

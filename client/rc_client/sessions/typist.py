@@ -64,7 +64,6 @@ import time
 import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from functools import partial
 from typing import TYPE_CHECKING
 
 from ..channel.versions import takes_settings_in_turn
@@ -95,6 +94,10 @@ UNCONFIRMED = (
 NOT_TYPEABLE = "the session is open in a terminal this device cannot type into; rename it there"
 # What a command says to a CLI whose prompt box cannot be checked before Enter (A80).
 TOO_OLD = "this Claude Code is too old to be sent this command; update it on the computer"
+# And what one says that would have to wait there (A85).
+TOO_OLD_TO_WAIT = (
+    "this Claude Code is too old to have a command wait its turn; update it on the computer"
+)
 # What a line says that fills more rows than the prompt box has in that window, which
 # leaves no telling what else is in it (A80).
 TOO_TALL = "the terminal's window is too small to check a line this long; make it shorter"
@@ -275,6 +278,10 @@ PROMPT_TIMEOUT = 1.5
 CLOSE_WAIT = 0.3
 
 
+class MayHaveRun(TerminalSilent):
+    """The terminal went silent once Enter was pressed, so the command may be running (A85)."""
+
+
 @dataclass(slots=True)
 class Unconfirmed:
     """Text of the device's that may be in the prompt box still (A55, A80).
@@ -311,7 +318,9 @@ class TypedCommand:
     is `by_title`: what it waits for is the CLI's `custom-title` row, and `done`
     gets the name that row carries (A55). `bubble` shows an app the command it
     sent, once, when the first of its row and its script tells that it ran, and
-    `aliases` are the other names its row may have (A80).
+    `aliases` are the other names its row may have (A80). `passed` is set when a
+    turn begins and its row has not come, or when Claude Code's own record says it
+    has been idle since `entered_ms`, when its Enter was pressed (A85).
     """
 
     command: str
@@ -321,11 +330,19 @@ class TypedCommand:
     by_title: bool = False
     bubble: Callable[[], Awaitable[object]] | None = None
     aliases: Sequence[str] = ()
+    passed: bool = False
+    entered_ms: int | None = None
     expires_at: float = field(default_factory=lambda: time.monotonic() + ECHO_WINDOW)
 
     @property
     def expired(self) -> bool:
         return time.monotonic() >= self.expires_at
+
+    @property
+    def under_way(self) -> bool:
+        """Whether the CLI may be at it still, while its row has not come (A85)."""
+        late = LATE_ECHO if self.command == COMPACT_COMMAND else 0.0
+        return not self.passed and time.monotonic() < self.expires_at + late
 
     def echoed_by(self, command: str) -> bool:
         """Whether a row of `command` is this one's own (A80)."""
@@ -712,6 +729,8 @@ class Typist:
         self._in_turn = False
         self._ran = False
         self._opened = False
+        # The claim of a command of the session's, which is told when its Enter is pressed (A85).
+        self._claim: TypedCommand | None = None
         # When the keyboard was last known to be still, before the script's first key.
         self._still_at = time.monotonic()
 
@@ -775,11 +794,14 @@ class Typist:
             raise
         await self.entry.channel.set_meta(effort=taken)
 
-    async def command(self, line: str, block_id: str, aliases: Sequence[str] = ()) -> None:
+    async def command(
+        self, line: str, bubble: Callable[[], Awaitable[object]], aliases: Sequence[str] = ()
+    ) -> None:
         """A command of the session's, with what follows it: its row in the transcript is our echo.
 
-        What it does is the CLI's to show, so nothing is waited for (A80). `aliases` are its other
-        names: the CLI may complete it to one of them, and records it by that one.
+        What it does is the CLI's to show, so nothing is waited for (A80). `bubble` draws it, once.
+        `aliases` are its other names: the CLI may complete it to one of them, and records it by
+        that one.
         """
         name = line.partition(" ")[0]
         names = [name, *(f"/{alias}" for alias in aliases)]
@@ -792,15 +814,34 @@ class Typist:
             await self._gate()
         else:
             raise RcError("unsupported", TOO_OLD)
-        emit = self.entry.channel.emit
-        bubble = partial(emit, "user_message", block_id=block_id, text=line, source="remote")
-        pending = self.control.expect_echo(self.entry, names, bubble)
+        pending = self._claim = self.control.expect_echo(self.entry, names, bubble)
         try:
             await self._enter(line, names if line == name else ())
-        except RcError:
-            self.control.unclaim(self.entry, pending)
+        except RcError as exc:
+            # The row of one that may have run can still come, and is this one's then.
+            if not isinstance(exc, MayHaveRun):
+                self.control.unclaim(self.entry, pending)
             raise
         await pending.show()
+
+    def can_wait(self) -> None:
+        """Refuse to have a command wait where the prompt box cannot be read (A85).
+
+        Whatever has its place when the command's turn comes would take the letters and the Enter.
+        """
+        if not self._checkable:
+            raise RcError("unsupported", TOO_OLD_TO_WAIT)
+
+    async def at_the_prompt(self) -> None:
+        """Refuse where something else has the prompt box's place, a picker left open say (A85).
+
+        `command` looks at the box only when its letters are in it. One whose turn has come is
+        tried again and again, and nobody is there to see what the letters do in a dialog.
+        """
+        self.can_wait()
+        await self._idle()
+        if await self._box() is None:
+            raise RcError("conflict", BUSY)
 
     async def rename(self, name: str) -> str:
         """`/rename <name>`: the name the CLI took, from its own `custom-title` row (A55).
@@ -993,17 +1034,27 @@ class Typist:
         came there, are never sent with the command: its letters are taken back.
         `names` are those of a command of the session's that may take words and came without (A80).
         """
-        if not self._checkable:
-            self._ran = True
-            await self.link.keys(command + ENTER, clear=True)
-            return
+        checkable = self._checkable
         try:
-            await self._enter_checked(command)
-            if names:
+            if checkable:
+                await self._enter_checked(command)
+            else:
+                await self._run(command + ENTER)
+            if checkable and names:
                 await self._enter_completed(names)
-        except TerminalSilent:
-            self._leave(command, None)
+        except TerminalSilent as exc:
+            if checkable:
+                self._leave(command, None)
+            if self._ran:
+                raise MayHaveRun(exc.message) from exc
             raise
+
+    async def _run(self, keys: str) -> None:
+        """Send the keys that end with Enter: from here on the command may have run."""
+        self._ran = True
+        if self._claim is not None:
+            self._claim.entered_ms = self.control.clock()
+        await self.link.keys(keys, clear=True)
 
     async def _enter_checked(self, command: str) -> None:
         began = time.monotonic()
@@ -1016,8 +1067,7 @@ class Typist:
             held = prompt_box(terminal.text)
             alone = held is not None and _letters(held) == _letters(command)
             if alone and not self._disturbed(terminal):
-                self._ran = True
-                await self.link.keys(ENTER, clear=True)
+                await self._run(ENTER)
                 return
             await asyncio.sleep(POLL_INTERVAL)
         if self._disturbed(terminal):
@@ -1052,7 +1102,7 @@ class Typist:
                 self._leave(name, held)
                 raise RcError("conflict", UNSENT)
             if once_more and name and completed(held, name) and not self._asking:
-                await self.link.keys(ENTER, clear=True)
+                await self._run(ENTER)
                 continue
             # The name in the box may go on where ours ends; a Backspace too many finds it empty.
             stays = max(name or "", held.split()[0], key=len)

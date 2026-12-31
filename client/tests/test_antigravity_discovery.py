@@ -113,6 +113,7 @@ async def test_an_agy_that_is_not_there_is_reported_unavailable(
         "effort",
         "history",
         "commands",
+        "queue_commands",
         "past_sessions",
     ]
     assert info.attach is None

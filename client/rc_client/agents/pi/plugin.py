@@ -29,6 +29,7 @@ CAPABILITIES = [
     "effort",
     "history",
     "commands",
+    "queue_commands",
     # A81: the session files, however old.
     "past_sessions",
     # A55: the RPC child's `set_session_name`, the extension's `set_name`, or the

@@ -150,6 +150,8 @@ class CodexDaemonSession:
         self._start_requests = 0
         self._turn_done = asyncio.Event()
         self._turn_done.set()
+        self.turn_began = asyncio.Event()
+        self.turn_began.set()
         self._dialogs = DialogDesk(
             channel,
             cwd=cwd,
@@ -530,6 +532,7 @@ class CodexDaemonSession:
         self._translator.turn_id = turn_id
         already_started = self._turn_id is not None and self._turn_id.startswith("unknown:")
         self._turn_id = turn_id
+        self.turn_began.set()
         if already_started:
             return
         if self._held is not None:
@@ -706,6 +709,7 @@ class CodexDaemonSession:
         """Catch a turn that was already running when we resumed the thread."""
         if active and self._turn_id is None:
             self._turn_id = f"unknown:{uuid.uuid4()}"
+            self.turn_began.set()
             if self._held is not None:
                 # The subagents have kept this turn open; the thread going
                 # active again is that same turn carrying on.

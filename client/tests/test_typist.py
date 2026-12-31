@@ -18,6 +18,7 @@ from rc_client.models import AgentInfo, Choice
 from rc_client.registry import Registry
 from rc_client.sessions import typist
 from rc_client.sessions.attach import TurnHook
+from rc_client.sessions.command_lines import UNLISTED
 from rc_client.sessions.hub import SessionEntry, SessionHub
 from rc_client.sessions.ptys import PtyLink, TerminalState
 from rc_client.sessions.queue import hold
@@ -546,22 +547,22 @@ async def test_a_command_the_person_typed_is_never_claimed(harness: Harness) -> 
     assert await harness.hub.shared.typed_command(entry, "/clear") is False
 
 
-async def test_an_unknown_command_is_not_typed(harness: Harness) -> None:
+async def test_no_other_command_is_typed_before_the_cli_has_named_its_own(harness: Harness) -> None:
+    """The CLI of these tests cannot be started, so nobody knows what it offers (A85)."""
     await harness.attach()
     with pytest.raises(RcError) as caught:
         await harness.hub.command({"session_id": "sess-1", "name": "review", "id": REQUEST})
-    assert caught.value.code == "not_found"
+    assert (caught.value.code, caught.value.message) == ("conflict", UNLISTED)
     assert harness.terminal.typed == []
 
 
 async def test_nothing_is_typed_while_a_turn_is_running(harness: Harness) -> None:
     entry = await harness.attach()
-    state = entry.shared
-    assert state is not None
-    state.running = True
+    await harness.hub.shared.tick(entry, running=True)
     with pytest.raises(RcError) as caught:
         await harness.hub.command({"session_id": "sess-1", "name": "compact", "id": REQUEST})
-    assert (caught.value.code, caught.value.message) == ("conflict", typist.BUSY)
+    said = (caught.value.code, caught.value.message)
+    assert said == ("conflict", "wait for the turn to finish")
     assert harness.terminal.typed == []
 
 

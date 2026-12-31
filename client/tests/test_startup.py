@@ -309,9 +309,14 @@ async def test_a_command_that_only_looks_cancels_no_resume_as_it_arrives(
     ):
         await server.wait_for("hello", timeout=5)
         session = daemon.hub.entry("s-codex").session
-        for name, stands in (("status", True), ("/diff", True), ("compact", False)):
-            await daemon._arrived("session.command", {"session_id": "s-codex", "name": name})
-            assert (session.resume is not None) is stands, name
+        for kind, said, stands in (
+            ("session.command", {"name": "status"}, True),
+            ("session.command", {"name": "/diff"}, True),
+            ("session.send", {"text": "/status"}, True),
+            ("session.command", {"name": "compact"}, False),
+        ):
+            await daemon._arrived(kind, {"session_id": "s-codex", **said})
+            assert (session.resume is not None) is stands, said
 
 
 async def test_a_request_that_comes_while_the_device_stops_is_refused(

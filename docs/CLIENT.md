@@ -372,7 +372,7 @@ What each agent advertises:
 | Permission modes | `default` (Ask before edits), `acceptEdits` (Auto-accept edits), `plan` (Plan mode), `bypassPermissions` (Bypass permissions) | `untrusted` (Ask for everything), `on-request` (Ask when needed), `never` (Never ask) | `default` (Ask when needed), `acceptEdits` (Auto-accept edits), `auto` (Auto mode), `dontAsk` (Deny unless allowed), `plan` (Plan mode), `bypassPermissions` (Bypass permissions) | `untrusted` (Ask for everything), `on-request` (Ask when needed, the default), `never` (Never ask). pi has none of its own; these are the device's, enforced by the extension it loads into every pi session (A26) |
 | Efforts | `low`, `medium`, `high`, `xhigh`, `max` | Whatever the catalogue reports, clamped per model, from `minimal` to `ultra` | The union of the models' `reasoning_efforts`, weakest first, clamped per model when a session runs | pi's thinking levels: `off`, `low`, `medium`, `high`. `minimal`, `xhigh` and `max` exist too, but pi only says which of them a model exposes once a session is running, so they are advertised only when one of them is the person's own saved default |
 | Speeds | none | The `serviceTiers` the catalogue lists, in catalogue order and with their own labels: `priority` ("Fast") today. `AgentInfo.speeds` is the union over every model; a model that lists none can run at no tier | none | none |
-| Capabilities | `takeover`, `interrupt`, `queue`, `steer` from Claude Code 2.1.291 on (A84), `attachments`, `effort`, `history`, `worktree`, `commands`, `past_sessions`, `rename`, `close_terminal` | `interrupt`, `queue`, `steer`, `history`, `worktree`, `attachments`, `effort`, `commands`, `past_sessions`, `rename`, `close_terminal` | `worktree`, `interrupt`, `queue`, `attachments`, `effort`, `history`, `commands`, `past_sessions`, and `rename` and `close_terminal` only while leader mode is ready, because both go through the leader (A55, A61). `attachments` although Grok takes no image in a prompt: the files are written to disk and the prompt names them (A49) | `worktree`, `interrupt`, `queue`, `steer`, `attachments`, `effort`, `history`, `commands`, `past_sessions`, `rename`, `close_terminal`. `attachments` is images alone: pi takes them as base64 content on the prompt and refuses everything else |
+| Capabilities | `takeover`, `interrupt`, `queue`, `steer` from Claude Code 2.1.291 on (A84), `attachments`, `effort`, `history`, `worktree`, `commands`, `queue_commands`, `past_sessions`, `rename`, `close_terminal` | `interrupt`, `queue`, `steer`, `history`, `worktree`, `attachments`, `effort`, `commands`, `queue_commands`, `past_sessions`, `rename`, `close_terminal` | `worktree`, `interrupt`, `queue`, `attachments`, `effort`, `history`, `commands`, `queue_commands`, `past_sessions`, and `rename` and `close_terminal` only while leader mode is ready, because both go through the leader (A55, A61). `attachments` although Grok takes no image in a prompt: the files are written to disk and the prompt names them (A49) | `worktree`, `interrupt`, `queue`, `steer`, `attachments`, `effort`, `history`, `commands`, `queue_commands`, `past_sessions`, `rename`, `close_terminal`. `attachments` is images alone: pi takes them as base64 content on the prompt and refuses everything else |
 | Attachment | `attach: "channel"`, `attach_ready` when the shim is installed and first on `PATH`; `shared_interrupt` and `shared_settings` follow `attach_ready`, because the device stops a turn and changes `model` and `effort` (`shared_settings_keys`) by typing into the terminal through the shim (A40, A42); `shared_attachments` follows it too, because the channel the shim loads carries the paths of a message's files (A49); `shared_steer` follows it for Claude Code 2.1.291 and later, which runs the `PostToolBatch` hook (A51) | `attach: "daemon"`, `attach_ready` from a real handshake on the daemon socket, `shared_interrupt`, `shared_settings` and `shared_attachments` all true | `attach: "leader"`, `attach_ready` when Grok's own configuration has `[cli] use_leader` on and no sandbox (`rc-client grok setup` turns it on), so the next `grok` joins the machine's leader (A28); `shared_interrupt`, `shared_settings` and `shared_attachments` all true: a prompt names its files on the leader as anywhere else (A49) | `attach: "extension"`, `attach_ready` when the device's extension is installed in pi's global extension directory at this build, `shared_interrupt`, `shared_settings` and `shared_attachments` all true: the extension runs inside the pi process and can do all three |
 
 Defaults follow the person's own configuration where there is one: pi's `default_model` and
@@ -601,6 +601,8 @@ every other one the turn is the answer. `mode: "interrupt"` stops the open turn 
 included. Claude Code can be at work again when that is done, with messages it had not read; the new
 one is then steered behind them, or waits in front of the queue where it cannot be. The resume prompt
 (A35) steers no running turn of Claude Code's.
+
+An entry of the queue can be a slash command (A85), see "A command that waits its turn".
 
 The queue is kept in `ts` order, which is the order it drains in (amendment A43). An app edits a
 queued message by taking it out with `session.queue_remove` and sending the new words back with
@@ -1359,17 +1361,67 @@ the row it leaves.
 
 ## Slash commands
 
-`session.commands` and `session.command` (amendment A27) are answered by the hub and carried out by
-the agent's runner. The hub gates on the agent's `commands` capability, refuses a command on a
-`terminal` session with `conflict` as `session.send` would, resumes a `control: "none"` session
-first, refuses one while a turn is running with `conflict` ("wait for the turn to finish"), and
-remembers the request id so a retry is not run twice. The runner echoes the command as a
-`user_message` under the request's id and reports what happened as ordinary events. A session with
-no live process answers `session.commands` from the plugin's `commands(spec)` — what the agent's
-files say, or what Claude Code says of the session's directory — or with an empty list when the plugin
-has none. The commands each agent offers, and how its runner carries them out, are in that agent's
-section below. A command that only sets something — `/model`, `/permissions`, `/fast`, `/thinking`,
-and `/rename` or `/name` (A55) — is `session.set` and is never listed.
+`session.commands` and `session.command` (amendment A27) are answered by the hub and carried out by the
+agent's runner. The hub gates on the agent's `commands` capability, refuses a command on a `terminal`
+session with `conflict` as `session.send` would, resumes a `control: "none"` session first, refuses one
+while a turn is shown with `conflict` ("wait for the turn to finish"), holds one that something else
+goes before (see the next section), and remembers the request id so a retry is not run twice. The runner
+echoes the command as a `user_message` under the request's id and reports what happened as ordinary
+events. A session with no live process answers `session.commands` from the plugin's `commands(spec)` —
+what the agent's files say, or what Claude Code says of the session's directory — or with an empty list
+when the plugin has none. The commands each agent offers, and how its runner carries them out, are in
+that agent's section below. A command that only sets something — `/model`, `/permissions`, `/fast`,
+`/thinking`, and `/rename` or `/name` (A55) — is `session.set` and is never listed.
+
+### A command that waits its turn (A85)
+
+`session.command` runs a command now. One that may have to wait comes as a `session.send` whose text is
+its line, `/compact keep the plan`. The device tells it from words by the rule an app reads a draft by
+(`sessions/command_lines.py`, `web/src/features/chat/commands.ts`; both are tested with the cases of
+`fixtures/interface/app-commands.json`): no files, a slash with a name right behind it, alone or
+followed by a space or a tab, and a command of that name in the list `session.commands` gives for this
+session, or failing that one with such an alias. Only a text that looks like a line costs a look at the
+list, which can start an agent's CLI. A command gives a session no title.
+
+Claude Code may not have said which commands it has (see "Claude Code's commands"). A session the device
+runs is then sent the line as it is, and Claude Code reads it itself. The channel of a session in a
+terminal would carry it to the model as words, so a line that is neither `/compact` nor one of the
+device's own two is refused there with `conflict`, "Claude Code did not say which commands it has; try
+again in a moment".
+
+An idle agent gets it at once, as with `session.command`, and what goes wrong is the reply. One sent
+with `queue` goes by the queue then too, so that the reply does not wait for the command while the app
+keeps the words of an edited entry in its field. While the agent works, `auto` and `queue` hold it.
+`interrupt` stops the turn and puts it at the head of the queue, which runs it next; the reply is
+`queued` for the same reason. A command is never steered, and never handed to the agent as words. One
+with `anytime` is answered at once and leaves a scheduled resume alone. What is known already not to
+run is refused with nothing held: a line no terminal takes, `/code-review ultra`, and words behind a
+command that takes none. Only the lists of Claude Code and Codex tell that last one. Those of pi, Grok
+and Antigravity leave the hint out of commands that do take words, so words behind theirs are passed
+on, as `session.command` does.
+
+`session.command` itself may meet something that goes before it, though it is sent while no turn is
+shown: an entry of the queue, as between a turn's end and the message held for it, or an agent at work
+that no turn shows, as a Claude Code that compacts in a terminal. It is then held as one sent with
+`queue` is, under its request's id, and answered `{}` as ever, so that it overtakes nothing.
+
+In the queue it is an entry like any other. Its turn comes when the agent is idle, and it runs as
+`session.command` would run it, under the entry's id. The session may be another process's by then, a
+terminal's or the device's, and it runs by the name that one has for it: the person's own `/tidy` of a
+terminal is `/user:tidy` in a session the device runs (A80). One that cannot run then is drawn once,
+with an `error` below it that says why. A command may start no turn, and then no turn's end asks for the
+next entry. So the queue goes on behind a command at once unless the agent is at work, while one message
+goes out at a time. For that a runner's `command()` comes back only when it can be told whether a turn
+follows:
+
+| Agent | What `command()` waits for |
+| --- | --- |
+| Claude Code, Grok, Antigravity | Nothing: the line is a prompt, and its turn is open |
+| Codex | `/init` is a prompt. `thread/compact/start` and `review/start` are answered before Codex begins the turn, so `turn/started` is waited for, five seconds at most. The reports start no turn |
+| pi | `compact` is over when it returns. A prompt template and a skill are the text of a turn, whose `agent_start` is waited for, five seconds at most. A command of an extension rarely starts one, and gets a second |
+
+In a session attached to a terminal the device types it, see "The device types into the terminal
+(A40)".
 
 ### `/status` and `/skills` (A82)
 
@@ -1927,6 +1979,9 @@ turn. What happens instead depends on how the phone sent the message (amendment 
   and nothing else until it is injected, the oldest held message alone at each turn's end — now
   while that turn's `Stop` hook runs, so no prompt of the person's can start a turn in between.
   The resume prompt of A35 is the device's own and waits the same way, whatever its mode.
+- **A slash command waits to be typed (A85)**, in `auto` as in `queue`. No hook hands it over, nor what
+  stands behind it in the queue; messages steered into the turn go in as they do. It is typed once the
+  transcript shows the CLI idle, see "The device types into the terminal (A40)".
 - **Idle**, any mode goes in at once, even while subagents are still at work: the CLI takes a
   message between its own turns as readily as the person's. The session still shows `running` for
   them. Its bubble is drawn as it goes in, unless the CLI still holds an earlier message — one
@@ -1994,13 +2049,14 @@ session busy the moment a prompt goes in, before its row is written; `PostToolBa
 under way; `Stop` ends it for injecting (the subagent hooks are about the apps'
 view only, and decide nothing here). A prompt that no `Stop` follows and no turn row shows — a
 turn the person interrupted — stops counting after three seconds. A slash command holds injecting
-back for the same three seconds without showing a turn, since it may only open a dialog. The
-transcript, which the daemon already tails, lags reality by up to two seconds, and alone shows a
-turn a hidden row starts: a message from a teammate or from another Claude session (`isMeta`,
-`origin.kind: "peer"`, words in an `<agent-message from="…">` or a `<cross-session-message
-from-name="…">` envelope, published as A30 says), a turn the CLI continues by itself
-(`auto-continuation`), and what a slash command expands to — a skill, a command of the person's —
-in the hidden row right after the command's own all start one; `Stop hook feedback:` sends the
+back for the same three seconds without showing a turn, since it may only open a dialog; one the
+device typed does so until the CLI is through with it (A85). The transcript, which the daemon
+already tails, lags reality by up to two seconds, and alone shows a turn a hidden row starts: a
+message from a teammate or from another Claude session (`isMeta`, `origin.kind: "peer"`, words in an
+`<agent-message from="…">` or a `<cross-session-message from-name="…">` envelope, published as A30
+says), a turn the CLI continues by itself (`auto-continuation`), and what a slash command expands to
+— a skill, a command of the person's — in the hidden row right after the command's own all start
+one; `Stop hook feedback:` sends the
 ending turn on; and an assistant row with tool calls proves a turn under way however it began. The
 transcript also logs the CLI's own command queue (`queue-operation` rows); an injection the CLI
 queued and has not started is in flight for as long as the CLI holds it. And **a turn ends when the
@@ -2202,7 +2258,7 @@ does not have: see "Sessions Claude Code keeps in the background (A72)".
 | Answer the usage-limit menu | Yes since A63: a card with the menu's free options, Close and room for words; a row is pressed by its number only when the person picks it, Close and words are Escape; see "The usage-limit menu (A63)" |
 | Change model or effort | Yes since A40, typed into the terminal through its pickers, this session only; `conflict` while the terminal is busy, and the reply waits for the transcript to confirm; a model whose effort is capped takes the nearest level it has, which the reply reports |
 | Change permission mode | No, `unsupported`: change it in the terminal. The value is shown, read from the transcript (A17) |
-| Slash commands | Yes, `/compact` since A40 and the others since A80, typed into the terminal with what follows them; a CLI older than 2.1.339 offers and takes `/compact` only |
+| Slash commands | Yes, `/compact` since A40 and the others since A80, typed into the terminal with what follows them; one sent as a message during a turn is typed when its turn comes (A85); a CLI older than 2.1.339 offers and takes `/compact` only, and has none wait |
 | Rename | Yes since A55, typed into the terminal as `/rename <name>` and confirmed by the CLI's `custom-title` row; `conflict` while the terminal is busy or may still hold the text of an earlier rename nobody confirmed, `timeout` when no row comes or the proxy goes quiet; a name with an `@` or a trailing backslash is written as that row instead and never typed; `unsupported` when the session is not attached through the shim's terminal proxy or the terminal is gone |
 | Take over | No, `conflict`: the session is already attached |
 | Attachments | Yes since A49: the device writes the files and the words it injects end with their paths, which the CLI opens with `Read`; the bubble names the files and shows no path |
@@ -2667,14 +2723,48 @@ command's row where that is read first. Seen on Claude Code 2.1.358.
 A skill whose head has a `name` other than its folder's is listed by that name, with the folder's among
 its `aliases`, and the CLI turns the one into the other: the hint stands behind `/folder-name` in the
 box, and the row says `/folder-name`, with words or without. So the script and the claim on the row take
-any name of the command (`commands.other_names`). A box that holds a command of another name after Enter,
+any name of the command (`CommandLine.aliases`). A box that holds a command of another name after Enter,
 though nobody has touched the keyboard, is taken back and refused as well, so an app is never told that
 a command ran which still stands there.
 
 A CLI older than 2.1.339, or of a version that cannot be read, has no box to look at. Its session offers
 `/compact` alone (`SharedControl.takes`). Another command, sent from a list an app has kept, is
 `unsupported`, "this Claude Code is too old to be sent this command; update it on the computer", and a
-name it never had `not_found`.
+name it never had `not_found`. Nor does `/compact` wait its turn there (A85), since a picker somebody
+left open would take its letters and the Enter: one that cannot be typed at once is `unsupported`, "this
+Claude Code is too old to have a command wait its turn; update it on the computer". One that was held
+before such a CLI had the session is given up with the same words.
+
+**One sent during a turn is typed when its turn comes (A85).** `sessions/held_commands.py` types the
+command at the queue's head under the rules above, whenever the transcript is read and shows the CLI
+idle: every two seconds while rows come, and every ten otherwise. Subagents and tasks in the background
+hold it back as little as a message. Where somebody is using the terminal, or the CLI has not told its
+commands, it stays at the head and is tried again. After a minute of that with an idle CLI it is given
+up, with the reason as an `error`, and the queue goes on; a turn meanwhile begins that minute anew.
+Nobody watches such a try, so it looks for the prompt box before a letter is typed: a picker that
+somebody left open would take the letters. The list is asked for before that look, since the answer can
+take seconds. All this while the command stays in the queue, where it can be removed or edited, and it
+leaves it as its letters go. The queue goes out without it right before its row is drawn, so no app
+shows the command in both, nor sees one leave that goes back to its place. Words left standing in the
+box are typed behind once, to find them, and then not before the keyboard has been used again. What was
+seen of a terminal is forgotten with its CLI.
+
+A terminal that fell silent after Enter may have run the command, which is then not typed again. An
+`error` says so below it, and its row is still taken for its own when it comes, so it is drawn once. A
+`session.command` has that `error` for its reply, and is drawn only if the row comes.
+
+Whatever an app sends after a command was typed waits in the queue until the CLI is through with it,
+which no turn shows. Its row says so, or a turn that has begun since. Without either the wait ends after
+thirty seconds, and for `/compact` after ten minutes more. Escape in the terminal ends a `/compact`
+without a row and without a hook (2.1.358). So while something waits for the command alone, each look at
+the session also reads Claude Code's own record of the process (`live.idle_since`): idle since after the
+command's Enter, and for two seconds by now, means that it is over. A record that says anything else, or
+nothing, changes nothing.
+
+`interrupt` with a command presses Escape, as Stop does, and is refused where Stop is. The command is
+held in front of the queue and typed when the transcript shows the turn over. No hook tells of an
+Escape, and the last one's word that a turn runs stands for three seconds, so the session is looked at
+once more when it has lapsed. With an idle CLI the command is typed at once.
 
 **During a turn the CLI writes no row (A79).** It takes `/model` and `/effort` at once and says so on
 its screen only: `Set effort level to max (this session only): …`, `Set model to Opus 5.6 for this
@@ -2785,10 +2875,11 @@ drives it).
   dialog closed, the CLI taking a prompt and a turn starting. A terminal that goes away expires the
   card, as does the bridge going.
 - **While it is up**, and for the five seconds it is looked for after a stop, nothing is injected and
-  nothing is typed. A message is held and shows in Up next as during a turn, what was steered into
-  the stopped turn joins it there, `/model`, `/effort`, `/compact` and a rename answer `conflict`
-  ("Claude Code is waiting at its usage-limit menu; answer that first"), Stop never presses Escape,
-  and Close ends the CLI with SIGTERM rather than typing `/exit` into the menu.
+  nothing is typed. A message is held and shows in Up next as during a turn, and so is a command sent
+  as one (A85), which never closes the menu. What was steered into the stopped turn joins them
+  there. `/model`, `/effort`, `/compact` and a rename answer `conflict` ("Claude Code is waiting at
+  its usage-limit menu; answer that first"), Stop never presses Escape, and Close ends the CLI with
+  SIGTERM rather than typing `/exit` into the menu.
 - **Until a minute after the reset**, whether or not a menu came, no held message is injected: it
   would only stop at the limit again and bring the menu back. The session is looked at again a
   second after that, and the held messages go as an idle CLI takes them. The CLI going on by itself,
@@ -3845,7 +3936,8 @@ expands it: a prompt template becomes its body with the arguments substituted, a
 the skill, an extension command runs outright without any turn at all. That last case is why the
 device draws the bubble itself and opens no turn: pi raises no `input` event for an extension
 command and starts no run, so a turn opened here would never end. The turn, when there is one, opens
-on `agent_start` like a turn somebody typed in the terminal.
+on `agent_start` like a turn somebody typed in the terminal, and the command waits a moment for it (see
+"A command that waits its turn (A85)").
 
 pi's list carries no argument hint — only a name, a description and where the entry was loaded from
 — while the terminal's own `/` menu shows one. The device closes that gap by reading `argument-hint`

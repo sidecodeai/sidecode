@@ -36,6 +36,7 @@ CAPABILITIES = [
     "attachments",
     "effort",
     "commands",
+    "queue_commands",
     # A81: `thread/list` on the daemon, or the rollouts on disk.
     "past_sessions",
     # A55: `thread/name/set` on the daemon, or on the runner's own connection.

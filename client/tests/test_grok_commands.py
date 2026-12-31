@@ -260,7 +260,7 @@ async def test_a_session_that_has_not_advertised_yet_falls_back_to_the_device_s_
 
 
 async def test_the_plugin_answers_for_a_session_with_no_process() -> None:
-    assert "commands" in grok_plugin.CAPABILITIES
+    assert {"commands", "queue_commands"} <= set(grok_plugin.CAPABILITIES)
     listed = advertised(advertisement())
     remember(listed)
     session = Session(session_id="sess-1", device_id="d1", agent="grok", cwd="/tmp")
