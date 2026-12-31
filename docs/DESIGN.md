@@ -1376,8 +1376,8 @@ confirmed the change, not before. The model and the effort can be changed while 
 effort is used from the next message on, and the pickers say the new one at once (A79). Two rules keep
 the device a polite typist: it never types over a draft — while a dialog is open, someone has been
 typing in the terminal, or words stand unsent in its prompt, the change is refused in words that say
-so, and nothing is queued; `/compact` and a new name wait for the turn to end as well — and it never
-writes the person's settings: a change from the phone is for this session only, exactly like
+so, and nothing is queued; a new name waits for the turn to end as well, and so does `/compact`, which
+the device keeps in Up next until then (A85) — and it never writes the person's settings: a change from the phone is for this session only, exactly like
 pressing `s` in the terminal's own picker. Stop is the same keystroke the person would use, Escape,
 typed only while a turn is running and nothing is asked on screen (A42): an approval or a question
 is answered from its card, never escaped, and Stop says so when tapped then.
@@ -1490,20 +1490,22 @@ the phone.
 
 Steering follows the ordinary rule, and a shared session adds one way in (A51). Codex advertises
 `steer`, so a message typed into a running Codex turn joins that turn wherever the session was
-started, and the composer says so. Claude does not advertise `steer`, but a shared Claude session
-steers the same way when its device reports `shared_steer`: the message reaches the running turn at
-its next step, and the composer reads exactly as it does for Codex. A Claude session the device
-started, or a shared one on a device that does not report `shared_steer`, queues it, and the
-composer says that instead. Antigravity advertises `steer` as Codex does, but while one of its
+started, and the composer says so. Claude does the same: whoever opened the session, a message sent
+while Claude works reaches it as if it had been typed in the terminal (A84). For a session the device
+started the device lists `steer`, for a shared one it reports `shared_steer`, both with Claude Code
+2.1.291 and later. With an older one the message is queued, and the composer says that instead.
+Antigravity advertises `steer` as Codex does, but while one of its
 approvals or questions is open the device queues the message instead and sends it when the turn ends
 (A64), and the app draws what the reply says. The delivery words under a bubble therefore belong in
 practice to the sessions that queue: a steered message rarely waits.
 
 A steered message is drawn where the agent reads it, not where it was sent. Codex takes a steer at
 its next step, after the sentence it was already writing, and the terminal shows the prompt there;
-the app shows the same order. A shared Claude session takes it at the turn's next batch of tool
-calls, or as the next turn when none is left, and under that batch the terminal prints
-`SideCode · remote message: <message>` — a line only the terminal shows, always in English (A51).
+the app shows the same order. Claude takes it at the turn's next batch of tool calls, or as the next
+turn when none is left; what is sent while the last words of an answer are being written therefore
+stands under that answer. In a shared session the terminal prints
+`SideCode · remote message: <message>` under the batch — a line only the terminal shows, always in
+English (A51).
 Until the device reports the message taken, the bubble stays at the bottom of the transcript as the
 optimistic row from sending, below whatever the turn is still producing. A bubble that jumped up
 into the middle of an answer would put the reply before the question.
@@ -1520,7 +1522,7 @@ an answer that was still arriving, put the message before what it was replying t
 reports `shared_steer`, an `auto` message is steered instead, as above. A session that reads
 `running` only because subagents are at work, while the CLI's own turn is idle, takes an `auto`
 message at once: the device replies `sent` although the composer said that the message would join
-the turn, and the bubble is drawn as that reply says (A51). The one note that remains under a bubble
+the turn, and the bubble is drawn as that reply says (A51, and A84 for a session the device started). The one note that remains under a bubble
 is "will be re-sent", for a message the CLI read as mid-turn data; it disappears when the message
 lands, and the bubble is replaced in place, never duplicated. The device tries such a message again
 at most three times, as each following turn ends; when the CLI absorbs the last try too, the device
@@ -1562,9 +1564,12 @@ argument, so the placeholder shows where the argument goes and the panel closes;
 second Enter or a tap on Send runs it. Once a typed first word matches a command, Send sends
 `session.command` and the row appears in the transcript at once, under the request's id, exactly as
 a message does; anything that matches no command is sent as text, the way a terminal treats an
-unknown slash. A running turn dims the rows and adds one footer line, "Available when the turn
-finishes"; a refusal from the device reads as an inline error where a failed send reports, over the
-field. The panel is fetched when a conversation opens and refreshed when `/` is typed after a minute
+unknown slash. During a turn a command waits as a message does (A85): Send puts it into Up next in the
+words it was typed in, it can be edited and removed there, it runs when the turn ends, and the panel
+says so in one footer line, "Runs when the turn ends". Interrupt and send now works for it too. On a
+device that cannot hold one the rows are dimmed, the footer reads "Available when the turn finishes",
+and Send says the same and keeps the words. A refusal from the device reads as an inline error where
+a failed send reports, over the field. The panel is fetched when a conversation opens and refreshed when `/` is typed after a minute
 or after an empty answer, so it is on screen the moment it is asked for.
 
 **What a terminal's settings commands do here (A82, 2026-12-30).** `/model`, `/effort`, `/fast`,
@@ -1572,8 +1577,8 @@ or after an empty answer, so it is on screen the moment it is asked for.
 under the product's name, for every agent, and open what the app already has: the model card at its
 model, effort or speed, the permission picker, the rename field, and a new session on the same computer,
 in the same folder and with the same agent. One stands there only while the conversation has that control
-and it can be used, and then during a turn too: the footer line and the dimming are for the agent's
-commands that wait for the turn, not for these nor for one with `anytime`. An agent's command of the
+and it can be used, and then during a turn too: the footer line is about the agent's commands that
+wait for the turn, not about these nor one with `anytime`. An agent's command of the
 same name does not stand beside it. The agent's commands follow under their groups, and those without one
 under the agent's name when the app's stand before them, so that none looks like the app's. Enter or Send runs it, the field is empty again, and nothing goes to
 the agent or into the transcript. `/rename` with a name behind it renames at once.
@@ -1619,8 +1624,8 @@ number stands alone in a window 380 px wide or narrower, and with larger text in
 Three queued lines stacked over the field pushed the conversation up by a row each and said nothing
 the count does not. Tapping it opens the list — over the composer on the web, in the desktop apps
 and in an iPad's wide window, a sheet on a phone — in the order the messages will go, each one line
-of its text (two on the phone) and, for a message carrying files, a paperclip and their number. Each
-row does two things:
+of its text (two on the phone) and, for a message carrying files, a paperclip and their number. A
+command that waits (A85) is a row like the others, `/compact keep the plan`. Each row does two things:
 
 - **Remove** takes the message out of the line for good: an × at the row's end. There is no
   confirmation; the words are the person's own and were seconds old.
@@ -2448,7 +2453,9 @@ A session is **working** while any work it started is still under way :
 its own turn, a subagent it spawned that has not finished, or, in a Claude Code terminal the device
 is attached to, a background workflow its turn left running. The ring turns, and the apps say that
 it is working for as long as that holds, and the turn does not end — no `turn_completed`, no "Turn
-finished" push, held messages stay held — until the last of it has. A session is **waiting**
+finished" push — until the last of it has. A message does not wait that long where the agent itself
+is idle: Claude Code takes one while its subagents work, as it does in a terminal, and so do Up next
+and a command (A51, A84, A85). A session is **waiting**
 (`needs_approval`, `needs_input`) only when the agent has put a permission or a question to the
 person, whoever asked it — the agent itself or a subagent working for it. It is **idle** only when
 everything has finished. A parent that hands its work to background subagents and ends its own turn

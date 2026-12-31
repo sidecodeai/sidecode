@@ -1438,7 +1438,7 @@ The agent and option arrays are shortened here; the fixture holds the full objec
 | `efforts` | `LabeledId[]` | yes | Empty array when the agent has no effort levels |
 | `default_effort` | string \| null | yes | |
 | `speeds` | `LabeledId[]` | no | Speed tiers the agent can run a session at beyond its standard speed, for example Codex's `priority` ("Fast"); empty or absent when it has none (amendment A21) |
-| `capabilities` | string[] | yes | Subset of `worktree`, `takeover`, `interrupt`, `queue`, `steer`, `attachments`, `effort`, `history`, `commands`, `rename`, `close_terminal`, `past_sessions`. `past_sessions` means the device can look through the agent's older sessions on the computer and bring one into the list, `device.sessions` and `session.open` (6.3, A81). `commands` means the agent's sessions can list and run slash commands from an app through `session.commands` and `session.command` (A27); Codex, Grok Build, pi, Antigravity (A64) and Claude Code (A40, A80) carry it. `rename` means the device can rename the agent's sessions in the agent itself through `session.set` with `title` (A55); Claude Code, Codex and pi carry it, Grok Build only while its leader mode is ready (`attach_ready`, A28), and Antigravity never, since nothing `agy` offers a client renames a conversation (A64). `close_terminal` means the device can end the agent's CLI in the terminal that holds one of its sessions (`control` `terminal` or `shared`), which is what Close on such a row asks for (6.3, A61); Claude Code, Codex and pi carry it, Grok Build only while its leader mode is ready, as `rename`, and Antigravity never (A64) |
+| `capabilities` | string[] | yes | Subset of `worktree`, `takeover`, `interrupt`, `queue`, `steer`, `attachments`, `effort`, `history`, `commands`, `queue_commands`, `rename`, `close_terminal`, `past_sessions`. `past_sessions` means the device can look through the agent's older sessions on the computer and bring one into the list, `device.sessions` and `session.open` (6.3, A81). `commands` means the agent's sessions can list and run slash commands from an app through `session.commands` and `session.command` (A27); Codex, Grok Build, pi, Antigravity (A64) and Claude Code (A40, A80) carry it. `queue_commands` means that such a command waits its turn in the queue when it is sent while a turn runs (6.3, A85); every agent with `commands` carries it. `rename` means the device can rename the agent's sessions in the agent itself through `session.set` with `title` (A55); Claude Code, Codex and pi carry it, Grok Build only while its leader mode is ready (`attach_ready`, A28), and Antigravity never, since nothing `agy` offers a client renames a conversation (A64). `close_terminal` means the device can end the agent's CLI in the terminal that holds one of its sessions (`control` `terminal` or `shared`), which is what Close on such a row asks for (6.3, A61); Claude Code, Codex and pi carry it, Grok Build only while its leader mode is ready, as `rename`, and Antigravity never (A64) |
 | `attach` | `channel` \| `daemon` \| `extension` \| `leader` \| null | no | How this agent's terminal sessions can be attached. `channel` is the Claude channel shim, `daemon` the Codex shared app-server, `extension` an extension of the device's own that the agent loads into every one of its processes (pi, A26), `leader` Grok Build's leader process — one shared backend per machine that its TUI joins when `[cli] use_leader` is on and that the device joins as another ACP client (A28). Null or absent means terminal sessions can only be taken over or resumed. Antigravity reports null: a conversation is continued from an app only while no `agy` the device did not start may have it open, and never joined (4.4, A64). |
 | `attach_ready` | boolean | no | Whether the device is prepared to attach: for Claude the `claude` shim is installed and on `PATH`, for Codex a handshake on the shared daemon socket succeeds, for pi the device's extension is installed in pi's global extension directory at the current build, for Grok Build the person's own `~/.grok/config.toml` turns `[cli] use_leader` on and requests no sandbox profile, so the next `grok` started on that machine joins the leader (A28). Apps use it only to word the hint on a `terminal` session. |
 | `shared_interrupt` | boolean | no | Whether the attachment can interrupt a running turn. `session.stop` on a `shared` session needs this **and** capability `interrupt`. False when absent. |
@@ -1563,7 +1563,8 @@ open — an approval or a question on screen is answered, not escaped, and the r
 `conflict` until it is. Since A51 it reports `shared_steer` true whenever `attach_ready` is and its
 Claude Code runs the `PostToolBatch` hook (2.1.291 and later): the settings file the shim passes
 carries the turn hooks that hand a steered message to the model at the turn's next batch of tool
-calls. Claude lists no `steer` capability, because a session the SDK drives cannot steer. Codex reports `attach: "daemon"`, `attach_ready` true once a
+calls. By the same version it lists the capability `steer` (A84): in a session the device runs, a message
+sent during a turn is written to Claude Code at once, as Enter does in its terminal (6.3). Codex reports `attach: "daemon"`, `attach_ready` true once a
 WebSocket handshake on the shared daemon socket succeeds rather than merely because the socket file
 is there, and `shared_interrupt`, `shared_settings` and `shared_attachments` all true, because the
 shared app-server accepts interrupts, settings updates and image inputs from every attached client.
@@ -2398,7 +2399,7 @@ shows the prompt there. The device therefore emits the `user_message` only when 
 having taken the message (for Codex, the daemon's `userMessage` item for it), so `first_seq` places
 it after the output that preceded it. The app keeps its optimistic row at the bottom until then —
 that is where the message will land. If the turn ends without the agent ever taking the message,
-the device emits the block at the turn's end, with a `notice` of level `warning` when the turn was
+the device emits the block at the turn's end, with a `notice` of level `warn` when the turn was
 interrupted, so the message is shown exactly once either way. On a `shared` Claude session (A51)
 the agent takes a steered message at the turn's next batch of tool calls, and the block is emitted
 once the transcript shows it there, beside what the CLI folded into the turn at the same boundary —
@@ -2406,7 +2407,10 @@ the person's prompt queued in the terminal, a teammate's message, a task's notif
 published there too, as it would be had it started a turn (A30); the blocks come in the order the
 model reads them, which is the CLI's: the folded messages first from Claude Code 2.1.294 on, the
 steered one first in 2.1.291. A turn with no batch left takes it as it ends, as the next turn, and
-the block is emitted when that turn starts, after the turn it follows has ended.
+the block is emitted when that turn starts, after the turn it follows has ended. In a Claude session
+the device runs (A84) Claude Code has the message from the moment it was sent, and names it when it
+takes it: at the turn's next batch of tool calls, or as the next turn where the turn has none left. The
+block is emitted there, in the second case behind the `turn_started` of that next turn.
 
 `delivery` reports what happened to a message injected into an attached CLI and is absent for an
 ordinary prompt. `delivered` means it was injected into the CLI. `absorbed` means the CLI treated
@@ -3030,7 +3034,7 @@ answered.
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `turn_id` | uuid | yes | Matches `Session.turn.turn_id` |
-| `trigger` | `remote` \| `terminal` \| `queue` \| `agent` \| `resume` | yes | `turn_started` only. `agent` is a turn started by a message another agent put into the conversation (A30), or one Antigravity starts by itself when a background command or a scheduled wake finishes after its prompt has returned (A64; with `agy` 1.5.15 and later, a daemon's alone); `resume` is a turn the device started once a usage limit reset (A35) |
+| `trigger` | `remote` \| `terminal` \| `queue` \| `agent` \| `resume` | yes | `turn_started` only. `agent` is a turn started by a message another agent put into the conversation (A30), or one Antigravity starts by itself when a background command or a scheduled wake finishes after its prompt has returned (A64; with `agy` 1.5.15 and later, a daemon's alone), or one Claude Code starts by itself in a session the device runs, for the end of something it had left in the background (A84); `resume` is a turn the device started once a usage limit reset (A35) |
 | `stop_reason` | `completed` \| `interrupted` \| `error` | yes | `turn_completed` only |
 | `duration_ms` | integer | yes | `turn_completed` only |
 | `usage` | `Usage` | no | `turn_completed` only |
@@ -3197,7 +3201,8 @@ the edited words back with `mode: "queue"` and that entry's `ts` as `queue_ts` (
 holds them in the place the entry left (A43). The files of a held message stay on the device and
 no snapshot carries them, so an entry with `attachments` can be removed but not edited. The queue
 of a session the device holds stays, and stays editable, while a terminal holds the session, and
-goes out once the device has the session again (4.4, A64).
+goes out once the device has the session again (4.4, A64). An entry can be a slash command, whose
+`text` is its line (6.3, A85).
 
 `fixtures/events/queue.json`
 
@@ -3235,6 +3240,29 @@ A queue holding two messages, the second with two files, which can be removed bu
       "text": "These two screenshots show the drawer before and after.",
       "ts": 1788945031200,
       "attachments": 2
+    }
+  ]
+}
+```
+
+A message and, behind it, a command that runs when its turn comes (A85):
+`fixtures/events/queue.command.json`
+
+```json
+{
+  "seq": 25,
+  "ts": 1788945034700,
+  "kind": "queue",
+  "pending": [
+    {
+      "id": "573d2674-debc-4db0-973c-16e8a7c2e9b1",
+      "text": "Then run the full test suite.",
+      "ts": 1788945028800
+    },
+    {
+      "id": "6f0d3b8e-2c47-4a1b-9e5d-7b8a4c1f2d63",
+      "text": "/compact keep the plan",
+      "ts": 1788945034700
     }
   ]
 }
@@ -4191,6 +4219,29 @@ owner alone, and keeps and logs nothing of `device.sessions`.
 
 The result's `accepted` field reports what actually happened: `sent`, `queued` or `steered`.
 `queued_id` is present when the message was queued and is the handle for `session.queue_remove`.
+A text that is a command's line runs the command, in every mode (A85, "Slash commands" below).
+
+#### A message while Claude Code works (A84)
+
+In a session the device runs, a message sent with `mode: "auto"` while a turn runs is written to Claude
+Code at once, its files included (4.8), as Enter does in its terminal, and the reply is
+`accepted: "steered"`. Claude Code takes it as soon as the tool calls it is running have finished. What
+it has not taken when its answer is complete starts the next turn, which follows the `turn_completed` of
+the one before at once, with `trigger: "remote"`; several such messages are answered in one turn. The
+`user_message` of each is emitted where Claude Code says that it took it (5.2).
+
+- `session.stop` ends the turn and not what waits: Claude Code goes on with the messages it has not
+  taken, as the next turn, as it does in a terminal. The message of a `mode: "interrupt"` follows them.
+- A turn stays open while the subagents and the tasks it left in the background are at work, though
+  Claude Code itself is idle. A message goes in at once then and is answered within that turn,
+  `accepted: "sent"`, as in an attached terminal (A51). So does the next message of the queue, and a
+  command.
+- A turn Claude Code begins by itself, for the end of something it had left in the background, is a
+  turn as any other is, with `trigger: "agent"`.
+- While Claude Code starts, is being stopped or cannot be reached, the message is queued, and
+  `accepted` says so.
+- A message Claude Code never took, because it ended first, is drawn with a `notice` of level `warn`
+  behind it, and is not sent again.
 
 #### Editing a queued message (A43)
 
@@ -4291,7 +4342,8 @@ kept, and a device from before A55 still treats it so.
 - A new `effort` on a Claude session the device drives is used from the next message on. The device
   hands it to the running CLI, and starts one that does not take it again before that message; either
   way it replies to `session.set` with the updated `Session` without waiting for a restart. The same
-  applies to `permission_mode` when the agent cannot change it live.
+  applies to `permission_mode` when the agent cannot change it live. A message that goes into an open
+  turn (A84) starts nothing again: a level the running CLI does not take waits for the next turn.
 - On a `shared` Claude session, `session.set` for a key in `shared_settings_keys` and
   `session.command` are typed into the CLI's terminal (A40). The device types only into an idle
   terminal — no turn running, no dialog open, nobody typing there, no unsent text in its prompt —
@@ -4375,7 +4427,50 @@ and nothing else. A line it cannot type and check so is `bad_request` with the r
 is typed: one that has a line break or a control character, is over 900 characters, ends in `\`, or
 whose last word is `@…` or `:` with letters behind it, which Claude Code's own menus would take for
 theirs. A line that fills more rows than the prompt has in that window cannot be checked either: the
-device takes it back, without Enter, and answers `bad_request` too. A CLI too old to be checked is `unsupported` for everything but `/compact`.
+device takes it back, without Enter, and answers `bad_request` too. A CLI too old to be checked is `unsupported` for everything but `/compact`,
+and for a `/compact` that would have to wait its turn (A85).
+
+**A command can wait its turn (A85).** `session.command` runs a command now, and a running turn is in its
+way. Where the agent lists `queue_commands` (4.2), an app sends the command while a turn runs as the line
+it is: `session.send` with `mode: "queue"` and the words as they were typed, `/compact keep the plan`. The
+device holds it in the queue among the messages, an entry as theirs with the line as its `text`: it can
+be removed, and edited (A43), and an edit may make it a message or a message a command. When its turn
+comes the device runs it as `session.command` does, with the same `user_message`, `/name argument`, under
+the request's `id`, and with the same outcome. It waits for the agent alone and not for the subagents of
+Claude Code (A84).
+
+The device takes a `session.send` for a command's line when it brings no files, its text is a slash with a
+name right behind it, alone or followed by a space or a tab and anything else, and the session offers a
+command of that name or, failing that, one with that name among its `aliases`; capitals are read as small
+letters. It does so in every `mode`. With the agent idle the command runs at once. While a turn runs, `auto`
+holds it as `queue` does, for a command is never steered, and `interrupt` stops the turn and makes it the next
+thing that runs. One sent with `queue`, or with `interrupt` into a turn, is answered `queued` before it runs,
+for it can take minutes. One with `anytime` is answered at once. Every other text is a message, as it was.
+
+A `session.command` can meet something that goes before it though no turn is shown: an entry of the queue,
+or an agent at work that no turn shows, as a Claude Code that compacts in a terminal. It is held then as one
+sent with `queue` is, under its request's `id`, and answered `{}`, so that it overtakes nothing.
+
+What can be told at once is refused at once, `bad_request` with nothing held: words behind a command that
+takes none, a line that cannot be typed into a terminal. While Claude Code has not said which commands it
+has, any line but `/compact` and the two of A82 is `conflict` in a `shared` session, for nobody can tell it
+from words then. A command that turns out only at its turn not to run is drawn all the same, with an `error`
+below it that says why, and the queue goes on. Into the terminal
+of a `shared` Claude session the device types it once the CLI is idle and nobody is using the terminal, and
+what stands behind it in the queue waits for it; when the terminal has been in use for a minute the device
+gives the command up, with that `error`.
+
+`fixtures/app/session.send.command.json`
+
+```json
+{
+  "type": "session.send",
+  "id": "6f0d3b8e-2c47-4a1b-9e5d-7b8a4c1f2d63",
+  "session_id": "ad2c9abb-4a1e-470a-835c-228778fc17f0",
+  "text": "/compact keep the plan",
+  "mode": "queue"
+}
+```
 
 Commands are not settings and not lifecycle. `/model`, `/permissions`, `/fast`, `/thinking`,
 `/rename` and `/name` are `session.set` (A55); `/new`, `/archive`, `/delete` and `/resume` are
@@ -5749,6 +5844,17 @@ one app connection that asked. The gateway relays bytes and never reads them.
     loading, when there is nothing, and when it could not be read, with a way to try again. None of this
     sends anything to an agent.
 
+32. **A command waits its turn as a message does (A85).** While a turn runs, a command of the agent's that
+    is not `anytime` is sent by `session.send` (6.3) where the agent lists `queue_commands`: what sends a
+    message puts the command's line into the queue, and what stops the turn and sends a message does the
+    same with the command. The rows of the list are then as they are between turns, and below them the
+    list says "Runs when the turn ends" / "这一轮做完就运行". The command stands in Up next in the words
+    it was typed in, and is removed and edited there; an edited entry goes back by `session.send`, a
+    command or not. A device without the capability refuses a command while a turn runs, so the app does
+    not send it: the rows are dimmed, the words stay in the field, and the app says "Available when the
+    turn finishes" / "当前回合结束后可用". Between turns, and for a command with `anytime`, it is
+    `session.command` as before. The cases are in `fixtures/interface/app-commands.json`, under `turns`.
+
 ### 8.1 The words of the AI permissions, the dictation notices and the connection page (A65, A66, A71, A83)
 
 Every app draws these words as they are, in both languages, on the screens the second table gives
@@ -6166,6 +6272,14 @@ with A65: the words carry `%@` for the gateway's name.
       commands remotely, answers `session.commands` with what the agent offers now, echoes every
       `session.command` as a `user_message` under the request's `id`, and refuses one while a
       turn is running with `conflict` (A27).
+- [ ] Lists `queue_commands` beside `commands`; takes a `session.send` without files whose text is the line
+      of a command the session offers for that command in every `mode`; holds it in the queue while the
+      agent works, never steers it, runs it once the agent itself is idle, and goes on with the queue
+      after one that starts no turn or cannot run (A85).
+- [ ] Writes a `mode: "auto"` message to a running Claude Code of its own at once, emits its
+      `user_message` when Claude Code says it took it, opens the next turn at once for what the turn has
+      left, stops the turn alone on `session.stop`, sends into a turn that only subagents hold open, and
+      never leaves a session `running` for a message nobody will take (A84).
 - [ ] Offers `/status` and `/skills` for every session with `anytime: true`, answers them without a model,
       a start, a resume or a turn, whoever controls the session and while a turn runs, and puts no email
       into the answer (A82).
@@ -6542,6 +6656,8 @@ with A65: the words carry `%@` for the gateway's name.
       description and argument hint, sends a matched first word as `session.command` and
       anything else as `session.send`, and draws nothing for an agent without the capability
       (A27).
+- [ ] Sends a command while a turn runs as rule 32 says: into the queue where the agent lists
+      `queue_commands`, and not at all where it does not (A85).
 - [ ] Opens its own control for the commands of rule 30, sends none of them, and lets a command with
       `anytime` be sent while a turn runs (A82). The device takes one under a terminal's control as
       well; an app that closes the field there need not open it for that.
@@ -8011,3 +8127,24 @@ A deployment's policy admits it as it does the task board's updates. The gateway
 session, keeps its answer in memory alone and logs no text; devices change nothing. A gateway or an app from before
 the amendment offers none. `fixtures/app/suggestion.get.json`, `reply.suggestion.get.json` and
 `reply.suggestion.get.none.json` are the worked examples. See 3.2, 6.1, 6.2, 8 (rules 23 and 29), 8.1 and 9.
+
+**2026-12-31 A84 — Claude Code reads a message during a turn in every session.** In a terminal that is
+attached a message sent during a turn reaches the turn (A51), as it does when it is typed there; in a
+session the device runs it waited in the queue until the turn and every subagent behind it were done,
+which can be hours. The device now writes it to Claude Code at once. Claude Code reads it after the tool
+calls it is running, or as the next turn, and says which, so its `user_message` stands where it was read
+(A14). A turn that only subagents hold open takes messages, the queue and commands at once. Stop ends the
+turn, and what waits goes on as it does in a terminal. Claude lists the capability `steer` for it, by the
+version A51 asks for. No frame changes: an app from before the amendment words and draws it as it does for
+any agent that steers. See 4.2, 5.2, 5.9, 6.3 and 9.
+
+**2026-12-31 A85 — A command can wait its turn.** A terminal takes `/compact` or a command of the person's
+own while a turn runs and runs it when the turn is over; an app was refused with `conflict` and kept the
+words. `session.send` with `mode: "queue"` now takes a command's line, which waits in the queue as a message
+does, can be removed and edited there, and runs when the agent is idle. The capability `queue_commands` says
+that a device does it, for every agent with `commands`. `session.command` still refuses while a turn is
+shown, and waits in the queue as well behind what goes before it and no turn shows. A device from before
+the amendment would hand such a line to the agent as words, so an app sends it none and words the wait as it
+did; an app from before it shows a waiting command as any entry of the queue.
+`fixtures/app/session.send.command.json` and `fixtures/events/queue.command.json` are the worked examples. See
+4.2, 5.12, 6.3, 8 (rule 32) and 9.

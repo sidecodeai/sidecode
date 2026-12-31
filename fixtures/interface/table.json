@@ -295,6 +295,7 @@
     "composer.alreadySent": { "en": "That message has already been sent.", "zh-Hans": "这条消息已经发出。" },
     "commands.menu": { "en": "Commands", "zh-Hans": "命令" },
     "commands.whileRunning": { "en": "Available when the turn finishes", "zh-Hans": "当前回合结束后可用" },
+    "commands.atTurnEnd": { "en": "Runs when the turn ends", "zh-Hans": "这一轮做完就运行" },
     "commands.failed": { "en": "Could not run the command.", "zh-Hans": "无法执行该命令。" },
     "voice.transcribing": { "en": "Transcribing live · edit before sending", "zh-Hans": "实时转写 · 发送前可编辑" },
     "voice.recording": { "en": "Recording · transcribed when you tap Done", "zh-Hans": "录音中 · 点完成后转写" },

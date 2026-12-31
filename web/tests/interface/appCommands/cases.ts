@@ -1,6 +1,6 @@
 /** What a draft that begins with a slash offers, and where it goes. */
 import type { AppControl } from '../../../src/features/chat/appCommands';
-import { commandRows, destinationOf, type Offer } from '../../../src/features/chat/commands';
+import { commandRows, commandSend, destinationOf, type Offer } from '../../../src/features/chat/commands';
 
 interface Question {
   readonly name: string;
@@ -101,6 +101,41 @@ export const sends: readonly Question[] = [
   },
   { name: "a panel of the terminal's", can: ALL, device: DEVICE, draft: '/context' },
 ];
+
+/** A command of the device's that is sent at some moment of a turn. */
+interface Sent {
+  readonly name: string;
+  /** The device answers it itself, at any time. */
+  readonly anytime?: boolean;
+  readonly running: boolean;
+  /** The agent lists `queue_commands`. */
+  readonly queues: boolean;
+  /** The field holds an entry taken out of the queue. */
+  readonly editing?: boolean;
+  /** Sent with what stops the turn. */
+  readonly interrupts?: boolean;
+}
+
+export const turns: readonly Sent[] = [
+  { name: 'between turns', running: false, queues: true },
+  { name: 'waits its turn', running: true, queues: true },
+  { name: 'stops the turn first', running: true, queues: true, interrupts: true },
+  { name: 'needs no turn', anytime: true, running: true, queues: true },
+  { name: 'an edit goes back to its place', running: true, queues: true, editing: true },
+  { name: 'an edit that stops the turn', running: true, queues: true, editing: true, interrupts: true },
+  { name: 'an edit that outlived the turn', running: false, queues: true, editing: true },
+  { name: 'an edit into one that needs no turn', anytime: true, running: true, queues: true, editing: true },
+  { name: 'a device that cannot hold it', running: true, queues: false },
+  { name: 'a device that cannot hold it, stopping the turn', running: true, queues: false, interrupts: true },
+  { name: 'a device that cannot hold it, at any time', anytime: true, running: true, queues: false },
+  { name: 'a device that cannot hold it, between turns', running: false, queues: false },
+  { name: 'an edit for a device that cannot hold it', running: true, queues: false, editing: true },
+  { name: 'an edit for it between turns', running: false, queues: false, editing: true },
+];
+
+export const goesWhen = ({ anytime = false, running, queues, editing = false, interrupts = false }: Sent): object => ({
+  goes: commandSend({ waitsForTurn: !anytime }, { running, queues, editing, interrupts }),
+});
 
 const offerOf = ({ can, device, aliases = {} }: Question): Offer => ({
   can,

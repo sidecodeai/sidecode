@@ -139,7 +139,8 @@ for letter: a test that has only the text of its own can fill in the parts and c
 
 `terminalOnly` is a list of String: names that mean something only in a terminal.
 
-`lists` says which rows a draft offers, `sends` where it goes when it is sent.
+`lists` says which rows a draft offers, `sends` where it goes when it is sent, and `turns` what then
+happens to a command of the device's while a turn runs (`protocol/PROTOCOL.md` § 8, rule 32).
 
 | Field | Type | |
 | --- | --- | --- |
@@ -152,6 +153,17 @@ for letter: a test that has only the text of its own can fill in the parts and c
 | `does?` | String | With `app`: which control. |
 | `runs?` | String | With `device`: the `name` that is sent. |
 | `argument?` | String | With `app` and `device`: the words behind it, trimmed. |
+
+`turns`:
+
+| Field | Type | |
+| --- | --- | --- |
+| `anytime?` | Bool | The device answers the command itself (`Command.anytime`). Missing: it does not. |
+| `running` | Bool | A turn is under way. |
+| `queues` | Bool | The agent lists `queue_commands`. |
+| `editing?` | Bool | The field holds an entry taken out of the queue. Missing: it does not. |
+| `interrupts?` | Bool | It is sent with what stops the turn. Missing: with Send. |
+| `goes` | String | `now` (`session.command`), `queue` (`session.send` with `mode: "queue"`, and `queue_ts` for an edit), `interrupt` (`session.send` with `mode: "interrupt"`) or `refused` (nothing is sent, the words stay, and the app says `commands.whileRunning`). |
 
 ## `words.json`
 

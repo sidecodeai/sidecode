@@ -1,0 +1,17 @@
+{
+  "seq": 25,
+  "ts": 1788945034700,
+  "kind": "queue",
+  "pending": [
+    {
+      "id": "573d2674-debc-4db0-973c-16e8a7c2e9b1",
+      "text": "Then run the full test suite.",
+      "ts": 1788945028800
+    },
+    {
+      "id": "6f0d3b8e-2c47-4a1b-9e5d-7b8a4c1f2d63",
+      "text": "/compact keep the plan",
+      "ts": 1788945034700
+    }
+  ]
+}

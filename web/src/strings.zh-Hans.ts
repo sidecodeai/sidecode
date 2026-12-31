@@ -648,6 +648,7 @@ export const zhHans: StringTable = {
     menu: '命令',
     rowLabel: (name: string, description: string) => `命令，/${name}，${description}`,
     whileRunning: '当前回合结束后可用',
+    atTurnEnd: '这一轮做完就运行',
     failed: '无法执行该命令。',
   },
 

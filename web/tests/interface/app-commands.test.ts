@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { appCommands, TERMINAL_ONLY } from '../../src/features/chat/appCommands';
-import { goesWhere, lists, rowsFor, sends } from './appCommands/cases';
+import { goesWhen, goesWhere, lists, rowsFor, sends, turns } from './appCommands/cases';
 import { inBoth } from './bothLanguages';
 import { ask, type Case } from './cases';
 import { fileKept, HOW } from './kept';
@@ -20,9 +20,10 @@ function commandsInBoth(): object[] {
   }));
 }
 
-const cases: Readonly<Record<'lists' | 'sends', readonly Case[]>> = {
+const cases: Readonly<Record<'lists' | 'sends' | 'turns', readonly Case[]>> = {
   lists: ask(lists, rowsFor),
   sends: ask(sends, goesWhere),
+  turns: ask(turns, goesWhen),
 };
 const answers = (one: readonly Case[]) => one.map(({ answered }) => answered());
 
@@ -33,6 +34,7 @@ const print = (): string =>
     terminalOnly: TERMINAL_ONLY,
     lists: answers(cases.lists),
     sends: answers(cases.sends),
+    turns: answers(cases.turns),
   });
 
 const text = fileKept('app-commands', print);
@@ -47,7 +49,7 @@ describe('fixtures/interface/app-commands.json', () => {
     expect(kept.terminalOnly, HOW).toEqual(TERMINAL_ONLY);
   });
 
-  describe.each(['lists', 'sends'] as const)('%s', (list) => {
+  describe.each(['lists', 'sends', 'turns'] as const)('%s', (list) => {
     it.each(cases[list].map(({ title, answered }) => [title, answered] as const))('%s', (title, answered) => {
       expect(kept[list]?.find(({ name }) => name === title), HOW).toEqual(answered());
     });

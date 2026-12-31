@@ -350,5 +350,21 @@
       "draft": "/context",
       "goes": "terminal"
     }
+  ],
+  "turns": [
+    { "name": "between turns", "running": false, "queues": true, "goes": "now" },
+    { "name": "waits its turn", "running": true, "queues": true, "goes": "queue" },
+    { "name": "stops the turn first", "running": true, "queues": true, "interrupts": true, "goes": "interrupt" },
+    { "name": "needs no turn", "anytime": true, "running": true, "queues": true, "goes": "now" },
+    { "name": "an edit goes back to its place", "running": true, "queues": true, "editing": true, "goes": "queue" },
+    { "name": "an edit that stops the turn", "running": true, "queues": true, "editing": true, "interrupts": true, "goes": "interrupt" },
+    { "name": "an edit that outlived the turn", "running": false, "queues": true, "editing": true, "goes": "queue" },
+    { "name": "an edit into one that needs no turn", "anytime": true, "running": true, "queues": true, "editing": true, "goes": "queue" },
+    { "name": "a device that cannot hold it", "running": true, "queues": false, "goes": "refused" },
+    { "name": "a device that cannot hold it, stopping the turn", "running": true, "queues": false, "interrupts": true, "goes": "refused" },
+    { "name": "a device that cannot hold it, at any time", "anytime": true, "running": true, "queues": false, "goes": "now" },
+    { "name": "a device that cannot hold it, between turns", "running": false, "queues": false, "goes": "now" },
+    { "name": "an edit for a device that cannot hold it", "running": true, "queues": false, "editing": true, "goes": "refused" },
+    { "name": "an edit for it between turns", "running": false, "queues": false, "editing": true, "goes": "now" }
   ]
 }

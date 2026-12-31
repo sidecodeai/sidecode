@@ -559,9 +559,10 @@ from a phone changes the thread for everyone attached to it. `shared_attachments
 daemon accepts image inputs; a Claude channel and Grok's leader take no image, so the device writes
 each file to disk and the words the agent receives name it, and the agent opens it itself (A49).
 And because Codex advertises `steer`, a message sent into a running shared turn joins that turn
-through `turn/steer` instead of waiting for it — the one thing an attached Claude session cannot
-do. A deliberately queued message on a Codex session waits in the
-queue as it does anywhere else (A19). `attach_ready` is set from a real handshake on the socket, not from the
+through `turn/steer` instead of waiting for it. Claude Code takes one as well: through the turn hooks
+in an attached terminal (A51), and on its standard input in a session the device runs (A84). A
+deliberately queued message waits in the queue wherever the session is (A19), and so does a slash
+command sent while a turn runs (A85). `attach_ready` is set from a real handshake on the socket, not from the
 socket file existing, because a stale socket is exactly the case the hint text exists for.
 
 **pi attaches through an extension of the device's own (A26).** pi has no daemon and no socket, but
@@ -1309,7 +1310,7 @@ deliberately absent: a device is one person's machine.
 
 ## The contract
 
-`protocol/PROTOCOL.md` is normative. Its amendments (A1…A83, dated at the end of it) are all part of
+`protocol/PROTOCOL.md` is normative. Its amendments (A1…A85, dated at the end of it) are all part of
 the frozen contract; the first eleven, which shaped the architecture above, are:
 
 | Amendment | Ruling |

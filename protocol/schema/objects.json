@@ -91,6 +91,7 @@
         "effort",
         "history",
         "commands",
+        "queue_commands",
         "rename",
         "close_terminal",
         "past_sessions"

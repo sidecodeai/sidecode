@@ -144,6 +144,41 @@ export function destinationOf(draft: string, offer: Offer | null): Destination {
   return argument === undefined && isTerminalOnly(name) ? { goes: 'terminal', name } : MESSAGE;
 }
 
+/* ------------------------------------------------------ while a turn runs */
+
+/** What sending a command of the agent's does (A27, A85). */
+export type CommandSend =
+  /** `session.command`: it runs now. */
+  | 'now'
+  /** Its line waits in the queue, or goes back to its place there. */
+  | 'queue'
+  /** The turn is stopped, and it runs. */
+  | 'interrupt'
+  /** A turn is in its way and the device cannot hold it, so the words stay in the field. */
+  | 'refused';
+
+interface Moment {
+  /** A turn is under way. */
+  readonly running: boolean;
+  /** The agent lists `queue_commands`. */
+  readonly queues: boolean;
+  /** The field holds an entry taken out of the queue (A43). */
+  readonly editing: boolean;
+  /** Sent with what stops the turn. */
+  readonly interrupts: boolean;
+}
+
+/** An edited entry goes back to the queue whatever it has become; any other command waits for a turn alone. */
+export function commandSend(
+  { waitsForTurn }: Pick<CommandRow, 'waitsForTurn'>,
+  { running, queues, editing, interrupts }: Moment,
+): CommandSend {
+  const goesBack = editing && queues;
+  if (!goesBack && !(running && waitsForTurn)) return 'now';
+  if (!queues) return 'refused';
+  return interrupts ? 'interrupt' : 'queue';
+}
+
 /* ------------------------------------------------------- how it is drawn */
 
 export interface CommandSection {
