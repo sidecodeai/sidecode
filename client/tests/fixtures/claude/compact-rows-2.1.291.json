@@ -1,0 +1,344 @@
+{
+  "about": "What Claude Code 2.1.291 writes for a /compact typed in its terminal, recorded against a stand-in for the API; long texts are cut at […].",
+  "rows": {
+    "cancelled": [
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "/compact"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-0",
+        "uuid": "row-1"
+      },
+      {
+        "type": "user",
+        "isMeta": true,
+        "message": {
+          "role": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-0",
+        "uuid": "row-2"
+      }
+    ],
+    "cancelled with words": [
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "/compact keep the names"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-0",
+        "uuid": "row-1"
+      },
+      {
+        "type": "user",
+        "isMeta": true,
+        "message": {
+          "role": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-0",
+        "uuid": "row-2"
+      }
+    ],
+    "cancelled, then done": [
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "/compact"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-0",
+        "uuid": "row-1"
+      },
+      {
+        "type": "user",
+        "isMeta": true,
+        "message": {
+          "role": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-0",
+        "uuid": "row-2"
+      },
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "/compact"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-2",
+        "uuid": "row-3"
+      },
+      {
+        "type": "system",
+        "subtype": "compact_boundary",
+        "content": "Conversation compacted",
+        "level": "info",
+        "version": "2.1.291",
+        "parentUuid": null,
+        "uuid": "row-4"
+      },
+      {
+        "type": "user",
+        "isCompactSummary": true,
+        "isVisibleInTranscriptOnly": true,
+        "message": {
+          "role": "user",
+          "content": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nanswer to a1\n\nIf you need specific details from before compaction (like exact code snip[…]"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-4",
+        "uuid": "row-5"
+      },
+      {
+        "type": "user",
+        "isMeta": true,
+        "message": {
+          "role": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-5",
+        "uuid": "row-6"
+      },
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-6",
+        "uuid": "row-7"
+      },
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<local-command-stdout>\u001b[2mCompacted (ctrl+o to see full summary)\u001b[22m\n\u001b[2mPreCompact [./hook.sh] completed successfully\u001b[22m\n\u001b[2mPostCompact [./hook.sh] completed successfully\u001b[22m</local-command-stdout>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-7",
+        "uuid": "row-8"
+      }
+    ],
+    "failed": [
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "/compact"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-0",
+        "uuid": "row-1"
+      },
+      {
+        "type": "user",
+        "isMeta": true,
+        "message": {
+          "role": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-0",
+        "uuid": "row-2"
+      },
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-2",
+        "uuid": "row-3"
+      },
+      {
+        "type": "system",
+        "subtype": "local_command",
+        "content": "<local-command-stderr>Error during compaction: API Error: 400 the stand-in refuses</local-command-stderr>",
+        "level": "info",
+        "commandRun": {
+          "command": "compact",
+          "args": ""
+        },
+        "commandOutcome": {
+          "kind": "failed"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-3",
+        "uuid": "row-4"
+      }
+    ],
+    "blocked": [
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "/compact"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-0",
+        "uuid": "row-1"
+      },
+      {
+        "type": "user",
+        "isMeta": true,
+        "message": {
+          "role": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-0",
+        "uuid": "row-2"
+      },
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-2",
+        "uuid": "row-3"
+      },
+      {
+        "type": "system",
+        "subtype": "local_command",
+        "content": "<local-command-stderr>Compaction blocked by PreCompact hook: [./hook.sh]: not while I look</local-command-stderr>",
+        "level": "info",
+        "commandRun": {
+          "command": "compact",
+          "args": ""
+        },
+        "commandOutcome": {
+          "kind": "failed"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-3",
+        "uuid": "row-4"
+      }
+    ],
+    "nothing to compact": [
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "/compact"
+        },
+        "version": "2.1.291",
+        "parentUuid": null,
+        "uuid": "row-1"
+      },
+      {
+        "type": "user",
+        "isMeta": true,
+        "message": {
+          "role": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>"
+        },
+        "version": "2.1.291",
+        "parentUuid": null,
+        "uuid": "row-2"
+      },
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-2",
+        "uuid": "row-3"
+      },
+      {
+        "type": "system",
+        "subtype": "local_command",
+        "content": "<local-command-stdout>Not enough messages to compact.</local-command-stdout>",
+        "level": "info",
+        "commandRun": {
+          "command": "compact",
+          "args": ""
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-3",
+        "uuid": "row-4"
+      }
+    ],
+    "done": [
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "/compact"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-0",
+        "uuid": "row-1"
+      },
+      {
+        "type": "system",
+        "subtype": "compact_boundary",
+        "content": "Conversation compacted",
+        "level": "info",
+        "version": "2.1.291",
+        "parentUuid": null,
+        "uuid": "row-2"
+      },
+      {
+        "type": "user",
+        "isCompactSummary": true,
+        "isVisibleInTranscriptOnly": true,
+        "message": {
+          "role": "user",
+          "content": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nanswer to a1\n\nIf you need specific details from before compaction (like exact code snip[…]"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-2",
+        "uuid": "row-3"
+      },
+      {
+        "type": "user",
+        "isMeta": true,
+        "message": {
+          "role": "user",
+          "content": "<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-3",
+        "uuid": "row-4"
+      },
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-4",
+        "uuid": "row-5"
+      },
+      {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<local-command-stdout>\u001b[2mCompacted (ctrl+o to see full summary)\u001b[22m\n\u001b[2mPreCompact [./hook.sh] completed successfully\u001b[22m\n\u001b[2mPostCompact [./hook.sh] completed successfully\u001b[22m</local-command-stdout>"
+        },
+        "version": "2.1.291",
+        "parentUuid": "row-5",
+        "uuid": "row-6"
+      }
+    ]
+  }
+}

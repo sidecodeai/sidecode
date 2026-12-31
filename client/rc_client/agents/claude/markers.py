@@ -53,6 +53,7 @@ _RENAMES = frozenset({"rename", "name"})
 # like the other tags a command leaves behind.
 _OUTPUT = "<local-command-"
 _CAVEAT = "<local-command-caveat>"
+_COMPACT = re.compile(r"\s*/compact(?:\s|$)")
 _ANSWER = re.compile(r"<local-command-(stdout|stderr)>(.*?)</local-command-\1>", re.DOTALL)
 _STYLES = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -132,6 +133,23 @@ def uncompacted(row: Mapping[str, Any]) -> tuple[str, str] | None:
         return None
     reason = _STYLES.sub("", found.group(2)).strip()
     return ("error" if found.group(1) == "stderr" else "info", reason) if reason else None
+
+
+def is_compact(text: str) -> bool:
+    """Whether the words are a `/compact`, which Claude Code 2.1.291 writes as it begins with one.
+
+    They look like a prompt's there. Its record of the command, as of any other, comes at the end.
+    """
+    return _COMPACT.match(text) is not None
+
+
+def compacted_nothing(words: Mapping[str, Any], row: Mapping[str, Any], text: str) -> bool:
+    """Whether the `/compact` that was written with these words is over, and compacted nothing.
+
+    That is so where the first row of its record has the parent the words have. It stands behind
+    the summary otherwise.
+    """
+    return text.startswith(_CAVEAT) and row.get("parentUuid") == words.get("parentUuid")
 
 
 def informational(row: Mapping[str, Any]) -> str | None:

@@ -1888,7 +1888,12 @@ them: whose words a row holds is a different question from whether it holds any.
   what the person did to the CLI rather than what the conversation is about, and the CLI never
   titles from one either. A title the person types themselves keeps its slash. `/compact` is
   recorded twice — once as a plain `/compact` row, once as the tag — so a tag that repeats the last
-  message the tailer published is dropped.
+  message the tailer published is dropped. Claude Code 2.1.291 writes the plain row as it begins with
+  the command, like a prompt, so that one does start a turn; 2.1.358 writes none. Where nothing was
+  compacted, the `<local-command-caveat>` that opens the command's record has the same `parentUuid` as
+  the plain row, and ends the turn; otherwise it stands behind the summary. The rest of the record
+  follows with the CLI's reason, and the turn is `completed`. Nothing follows where the person pressed
+  Escape, and it is `interrupted`.
 - **The CLI's reply to a command.** `<local-command-stdout>` carries terminal escapes and is no
   block, but it is the end of what the command did, so it ends a turn that was running as `completed`
   and clears the memory above, which is what lets the same command typed twice be published twice.

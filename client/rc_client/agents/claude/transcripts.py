@@ -482,6 +482,8 @@ class TranscriptTailer:
     # A slash command was just typed: the hidden row that follows it, if any,
     # is what the command expands to, and the turn it starts (A51).
     expanding: bool = field(default=False, init=False)
+    # The words of the `/compact` that began the turn, as Claude Code 2.1.291 writes them.
+    compacting: dict[str, Any] | None = field(default=None, init=False)
     # The calls of the turn whose results have not been read.
     open_calls: set[str] = field(default_factory=set, init=False)
     # Which of the rows read were only a rename's own (A55).
@@ -746,9 +748,14 @@ class TranscriptTailer:
         So does what a slash command expands to — a skill, a command of the
         person's — right after the command's row, which is then done with: the
         same command typed next is a message of its own. The feedback of
-        somebody's `Stop` hook sends the turn that was ending on.
+        somebody's `Stop` hook sends the turn that was ending on. And the turn
+        of a `/compact` that compacted nothing ends with such a row.
         """
         if not row.get("isMeta"):
+            return []
+        if self.compacting is not None and markers.compacted_nothing(self.compacting, row, text):
+            # The person cancelled it, unless the rest of its record follows (`_command`).
+            self.awaiting_reply, self.stop_reason = False, "interrupted"
             return []
         said = strip_reminders(text)
         if expanding and said and not said.startswith(_SKIP_PREFIXES):
@@ -773,6 +780,8 @@ class TranscriptTailer:
         rather than drawn as a second bubble.
         """
         if command == self.last_message:
+            if self.compacting is not None:
+                self.stop_reason = "completed"
             return []
         return self._publish(row, command, "terminal")
 
@@ -783,11 +792,14 @@ class TranscriptTailer:
             return []
         source = "agent" if message.by_agent else "terminal"
         self._begin_turn(source)
+        if markers.is_compact(said):
+            self.compacting = row
         return self._publish(row, message.text, source)
 
     def _begin_turn(self, trigger: str) -> None:
         """A turn starts here, and a row says who began it."""
         self.turn_trigger, self.typed = trigger, trigger == "terminal"
+        self.compacting = None
         self._under_way()
 
     def _under_way(self) -> None:
