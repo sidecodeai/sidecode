@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -16,6 +17,7 @@ from typing import Any
 from claude_agent_sdk import (
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    CLIConnectionError,
     PermissionResultAllow,
     PermissionResultDeny,
     PermissionUpdate,
@@ -32,9 +34,10 @@ from ...logging_setup import logger
 from ...models import UNSET, Command, SpeedSetting, now_ms
 from ...sessions.channel import SessionChannel
 from ...sessions.limits import LimitStop, claude_transcript_limit
-from ..base import Emit
+from ..base import UNDELIVERED, Emit
 from ..questions import answers_by_prompt, normalise_questions
 from . import commands as slash
+from . import effort as efforts
 from . import personal, subagents, transcripts
 from .plans import KEEP, PLAN_TOOL, fit_plan, plan_fields, plan_from_file, plan_text, verdict
 from .questions import QUESTION_TOOL
@@ -46,6 +49,11 @@ log = logger("rc_client.claude")
 APPROVAL_TIMEOUT = 30 * 60.0
 DRAIN_TIMEOUT = 15.0
 DEFAULT_MODEL_ID = "default"
+# How long the CLI may take to start. The SDK allows it a minute, which a busy computer can need
+# for what takes a second otherwise, and reads another limit from its environment alone.
+START_TIMEOUT = 120.0
+START_TIMEOUT_ENV = "CLAUDE_CODE_STREAM_CLOSE_TIMEOUT"
+TOO_SLOW = "Claude Code did not start in time; this computer may be busy"
 # What follows a bubble whose message the CLI never got (A49).
 UNREAD = "the agent was stopped before it read your message"
 # How often a turn held open for its subagents asks whether they are done.
@@ -119,6 +127,9 @@ class ClaudeRunner:
         self._reported_session_id: str | None = None
         self._resolved_locally = False
         self._closed = False
+        # Whether the CLI is gone, or did not come up when it was last restarted: the next
+        # message starts it again.
+        self._down = False
 
     # ------------------------------------------------------------- lifecycle
 
@@ -159,22 +170,30 @@ class ClaudeRunner:
         log.debug("claude stderr", chars=len(line))
 
     async def start(self) -> None:
+        # One chosen while the CLI starts is not what it starts with.
+        effort = self._effort
         plugin = await personal.plugin_for(self._setting_sources)
         try:
             await self._connect(plugin)
         except Exception as exc:
-            if plugin is None or isinstance(exc.__cause__, TimeoutError):
+            if plugin is None or isinstance(exc, RcError):
                 raise
             # An organisation can forbid plugins from a folder (`disableSideloadFlags`), and Claude
             # Code then ends as it starts. The session matters more than they do.
             log.warning("claude ended with the person's skills; starting it without them")
             await self._connect(None)
-        self._applied_effort = self._effort
+        self._applied_effort = effort
         self._pump = asyncio.create_task(self._pump_loop())
 
     async def _connect(self, plugin: str | None) -> None:
+        os.environ.setdefault(START_TIMEOUT_ENV, str(int(START_TIMEOUT * 1000)))
         self._client = ClaudeSDKClient(options=self._options(plugin))
-        await self._client.connect()
+        try:
+            await self._client.connect()
+        except Exception as exc:
+            if isinstance(exc.__cause__, TimeoutError):
+                raise RcError("agent_unavailable", TOO_SLOW) from exc
+            raise
 
     async def close(self) -> None:
         self._closed = True
@@ -206,7 +225,14 @@ class ClaudeRunner:
         self._resume = resume
         self._translator = ClaudeTranslator(cwd=self._cwd)
         self._translator.session_id = resume
-        await self.start()
+        self._down = True
+        try:
+            await self.start()
+        except RcError:
+            raise
+        except Exception as exc:
+            raise RcError("agent_unavailable", f"could not restart Claude Code: {exc}") from exc
+        self._down = False
 
     # ------------------------------------------------------------------ pump
 
@@ -222,6 +248,7 @@ class ClaudeRunner:
         except Exception as exc:
             log.warning("claude message pump stopped", error=type(exc).__name__)
             if not self._closed:
+                self._down = True
                 await self.channel.error("the Claude session ended unexpectedly", code="internal")
                 await self.channel.set_state("error", "agent connection lost")
                 self._turn_done.set()
@@ -396,9 +423,10 @@ class ClaudeRunner:
         """Publish the message, then start the turn that answers it.
 
         A message whose prompt never reaches the CLI takes its files with it
-        (A49): nothing will ever read the paths. That includes a send stopped
-        on the way, as a close stops a drain (A39), whose bubble then says the
-        message went unread; the cancellation itself goes on.
+        (A49): nothing will ever read the paths. Its bubble stays, and a notice
+        says so below it, because the answer to the request reaches the app that
+        sent it alone. That includes a send stopped on the way, as a close stops
+        a drain (A39); the cancellation itself goes on.
         """
         if self._client is None:
             raise RcError("agent_unavailable", "the Claude session is not connected")
@@ -406,9 +434,9 @@ class ClaudeRunner:
         prompt = describe(text, written)
         shown = False
         try:
-            # The message goes out before the SDK is touched. Applying a new
-            # effort level restarts Claude, which takes seconds, and the apps
-            # have drawn this bubble already.
+            # The message goes out before the SDK is touched. Claude may have to
+            # start again first, which takes seconds, and the apps have drawn
+            # this bubble already.
             await self.channel.emit(
                 "user_message",
                 block_id=block_id or f"user:{uuid.uuid4()}",
@@ -425,13 +453,13 @@ class ClaudeRunner:
             raise
         except Exception:
             await drop(written)
+            if shown:
+                await self.channel.notice("warn", UNDELIVERED)
             raise
 
     async def _query(self, prompt: str, source: str) -> None:
-        """Hand the CLI the prompt, restarting it first for a new effort level."""
-        if self._effort != self._applied_effort:
-            await self.channel.notice("info", "restarting Claude to apply the new effort level")
-            await self._reconnect()
+        """Hand the prompt to a CLI that runs at the effort level the person chose."""
+        await self._make_ready()
         client = self._client
         if client is None:
             raise RcError("agent_unavailable", "the Claude session is not connected")
@@ -445,8 +473,32 @@ class ClaudeRunner:
             await self._abandon_turn("interrupted")
             raise
         except Exception as exc:
+            self._down = True
             await self._abandon_turn("error")
             raise RcError("internal", f"claude query failed: {type(exc).__name__}") from exc
+
+    async def _make_ready(self) -> None:
+        """Start the CLI again where nothing less will do.
+
+        That takes a second, and minutes on a busy computer, so it is for a CLI that is gone or
+        takes no new effort level while it runs.
+        """
+        if self._down:
+            await self.channel.notice("info", "starting Claude again")
+            await self._reconnect()
+        elif not await self._apply_effort():
+            await self.channel.notice("info", "restarting Claude to apply the new effort level")
+            await self._reconnect()
+
+    async def _apply_effort(self) -> bool:
+        """Have the running CLI work at the effort level the person chose; whether it does."""
+        level = self._effort
+        if level == self._applied_effort:
+            return True
+        if level is None or not await efforts.change(self._client, level):
+            return False
+        self._applied_effort = level
+        return True
 
     async def _abandon_turn(self, stop_reason: str) -> None:
         """End a turn whose prompt never got to the CLI: no result is coming to end it."""
@@ -487,20 +539,28 @@ class ClaudeRunner:
         except TimeoutError:
             log.warning("claude drain timed out; reconnecting the session")
             await self.channel.notice("warn", "the agent did not stop in time; reconnecting")
-            await self._reconnect()
-            self._turn_done.set()
-            await self.channel.end_turn("interrupted", max(0, now_ms() - self._turn_started_at))
-            await self._notify_turn_end()
+            try:
+                await self._reconnect()
+            finally:
+                self._turn_done.set()
+                await self.channel.end_turn("interrupted", max(0, now_ms() - self._turn_started_at))
+                await self._notify_turn_end()
         return True
 
     async def commands(self) -> list[Command]:
         """A80: what this session's own CLI reported as it started."""
-        info = await self._client.get_server_info() if self._client is not None else None
+        info = None
+        if self._client is not None:
+            # A CLI that did not come up has reported nothing.
+            with contextlib.suppress(CLIConnectionError):
+                info = await self._client.get_server_info()
         rows = (info or {}).get("commands")
         return slash.offered(rows if isinstance(rows, list) else [], in_terminal=False)
 
     async def command(self, name: str, argument: str | None, block_id: str) -> None:
         """A27: the CLI interprets its own commands, so the text is the turn."""
+        if self._down:
+            await self._make_ready()
         await self.send(slash.line(await self.commands(), name, argument), block_id=block_id)
 
     async def rename_session(self, name: str) -> bool:
@@ -556,6 +616,8 @@ class ClaudeRunner:
                     await client.set_permission_mode(permission_mode)  # type: ignore[arg-type]
         if effort is not None and effort != self._effort:
             self._effort = effort
+            # Where the CLI does not take it now, the next message sees to it (`_make_ready`).
+            await self._apply_effort()
 
     # ------------------------------------------------------- prompts to user
 

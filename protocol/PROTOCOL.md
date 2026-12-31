@@ -4288,8 +4288,9 @@ kept, and a device from before A55 still treats it so.
 - A `session.send` or `session.command` a person sends to a session with a pending resume (7.2)
   cancels the resume: the person got there first (A35). A command with `anytime` (A82) only looks, and
   cancels nothing.
-- `session.set` with `effort` on Claude may need the SDK connection restarted before the next turn.
-  The device replies immediately with the updated `Session` and applies the change lazily. The same
+- A new `effort` on a Claude session the device drives is used from the next message on. The device
+  hands it to the running CLI, and starts one that does not take it again before that message; either
+  way it replies to `session.set` with the updated `Session` without waiting for a restart. The same
   applies to `permission_mode` when the agent cannot change it live.
 - On a `shared` Claude session, `session.set` for a key in `shared_settings_keys` and
   `session.command` are typed into the CLI's terminal (A40). The device types only into an idle

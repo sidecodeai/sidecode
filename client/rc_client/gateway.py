@@ -474,7 +474,7 @@ class GatewayLink:
             raise
         except Exception as exc:
             log.exception("request handler failed", request=frame.get("type"))
-            await self._reply(frame, RcError("internal", type(exc).__name__))
+            await self._reply(frame, _unexpected(exc))
             return
         await self._reply(frame, result)
 
@@ -494,7 +494,13 @@ class GatewayLink:
             if isinstance(outcome, RcError):
                 raise
             log.exception("a reply could not be written", request=frame.get("type"))
-            await self._reply(frame, RcError("internal", type(exc).__name__))
+            await self._reply(frame, _unexpected(exc))
+
+
+def _unexpected(exc: Exception) -> RcError:
+    """What an app is told of a failure nobody foresaw: its kind alone, for its words may name a
+    file."""
+    return RcError("internal", f"unexpected error on the device ({type(exc).__name__})")
 
 
 def _encode(frame: dict[str, Any]) -> str:

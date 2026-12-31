@@ -16,7 +16,7 @@ from ...logging_setup import logger
 from ...models import UNSET, Command, SpeedSetting, now_ms
 from ...sessions.channel import SessionChannel
 from ...sessions.limits import LimitStop
-from ..base import Emit
+from ..base import UNDELIVERED, Emit
 from . import commands as slash
 from .echoes import Echo, EchoLog
 from .models import ModelCatalog, tier_id
@@ -311,7 +311,13 @@ class CodexRunner:
             params["effort"] = effort
         epoch = self._turn_epoch
         self._turn_done.clear()
-        result = await server.request("turn/start", params)
+        try:
+            result = await server.request("turn/start", params)
+        except RcError as exc:
+            # One that was not answered in time may have reached Codex.
+            if exc.code != "timeout":
+                await self.channel.notice("warn", UNDELIVERED)
+            raise
         turn = result.get("turn") or {}
         if epoch != self._turn_epoch:
             # `turn/completed` was dispatched while `turn/start` was still in

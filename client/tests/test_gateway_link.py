@@ -216,7 +216,11 @@ async def test_an_unexpected_handler_failure_still_replies(gateway: FakeGateway)
     await gateway.send({"type": "session.stop", "id": "req-3", "from": "app-1"})
     reply = await gateway.wait_for("reply")
     assert reply["ok"] is False
-    assert reply["error"]["code"] == "internal"
+    # A sentence, because apps show it as it is; without the words of the failure.
+    assert reply["error"] == {
+        "code": "internal",
+        "message": "unexpected error on the device (ValueError)",
+    }
     await link.stop()
 
 

@@ -16,6 +16,7 @@ from rc_client.agents.claude.commands import offered
 from rc_client.agents.claude.home import config_dir
 from rc_client.agents.registry import CommandsSpec
 from rc_client.config import state_dir
+from rc_client.errors import RcError
 from rc_client.helper_process import Finished
 from rc_client.models import Session
 from rc_client.sessions import own_commands
@@ -261,9 +262,9 @@ async def test_a_start_that_fails_for_another_reason_still_fails(
     slow = RuntimeError("Control request timeout: initialize")
     slow.__cause__ = TimeoutError()
     sdk = Sdk(slow)
-    with pytest.raises(RuntimeError, match="timeout"):
+    with pytest.raises(RcError, match="did not start in time"):
         await started(tmp_path, monkeypatch, sdk)
-    assert len(sdk.plugins) == 1, "a minute has gone by, and another would do no better"
+    assert len(sdk.plugins) == 1, "two minutes have gone by, and two more would do no better"
 
 
 # ------------------------------------------------------------------- the list

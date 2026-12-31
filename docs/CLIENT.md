@@ -281,8 +281,9 @@ is reading, the approvals and questions it relays and the Up next queue in memor
 runs ends with it. So an attached terminal session counts while its CLI has a turn open (its
 subagents and background tasks included), while an approval or a question is pending, while its
 Up next queue is not empty and while a message steered into the turn is waiting to be handed over,
-and a session the device drives counts for a non-empty queue as well. Only a session something
-holds counts, a process the device runs for it or a bridge attached to it: messages queued for a
+and a session the device drives counts for a non-empty queue as well. A session whose lock is taken
+counts too, because a message on its way may be starting its agent. Otherwise only a session something
+holds does, a process the device runs for it or a bridge attached to it: messages queued for a
 session nothing holds wait for the next send, which resumes it, and an update does not change
 that. A terminal CLI that is sitting at its prompt does not count either, and nothing the person
 types in the terminal is the daemon's to wait for. The gateway asks only once the device has been
@@ -541,9 +542,15 @@ answers `bad_request` otherwise. `model` stays open, because model ids are the a
 cached catalogue can lag a release. `speed` is validated against the catalogue entry for the model
 the session will run on: an agent with no tiers at all and a model that lists none both answer
 `unsupported`, and a tier the model does not offer answers `bad_request`. A `speed` of null is the
-standard speed, and a request that never mentions the key leaves the tier alone. A change that the running agent cannot apply live — an effort
-change on Claude, sometimes a permission mode — is acknowledged immediately and applied on the next
-turn.
+standard speed, and a request that never mentions the key leaves the tier alone. A change that the
+running agent cannot apply live, sometimes a permission mode, is acknowledged immediately and applied
+on the next turn.
+
+A new effort level goes to the running Claude Code at once (`agents/claude/effort.py`). The CLI's
+`apply_flag_settings` request takes it for that process alone, in milliseconds and in the middle of a
+turn too, which goes on at its old level, and `get_settings` says whether the CLI works at it. One
+that does not, an older CLI or one whose level the person's environment or an organisation sets, is
+started again with the new level before the next message.
 
 ## Sessions
 
@@ -645,9 +652,19 @@ private app-server.
 
 Sending is arranged so that nothing the user waits for sits behind a round trip. The message is
 published first and the agent is asked afterwards: a Codex send that has to resume its thread, and a
-Claude send that has to restart the CLI to apply a new effort level, both show the bubble before
-they start. A Codex thread whose first turn has not run refuses every `thread/resume`, so a refusal
+Claude send that has to start the CLI again, both show the bubble before they start. A Codex thread whose first turn has not run refuses every `thread/resume`, so a refusal
 is remembered and not repeated until a turn boundary on that thread says something has changed.
+
+A message whose bubble is out and which the agent did not get says so: a `notice` of level `warn`
+follows the bubble, "your message did not reach the agent; send it again" (Claude, and both Codex
+paths, except for a `turn/start` that was not answered in time and may have arrived). The reply has
+the reason, but it reaches the app that sent the message alone, and only while that still waits; for a
+message the queue sent, an `error` row has it. Claude Code has two minutes to start (`START_TIMEOUT` in
+`agents/claude/adapter.py`): the SDK allows it one and reads another limit from
+`CLAUDE_CODE_STREAM_CLOSE_TIMEOUT` alone, and one the person's environment sets stays. The apps stop
+waiting before that and call the delivery unconfirmed; their Retry carries the same id, so it joins the
+send under way, or repeats one that failed. The next message starts a CLI that is gone, or did not come
+up when it was restarted.
 
 A Claude answer streams under the index its block has in the API message, and the CLI then hands
 each finished block over alone, as a message of its own. The SDK translator

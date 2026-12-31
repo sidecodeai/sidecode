@@ -17,6 +17,9 @@ from ..models import UNSET, Command, SpeedSetting
 # translator: a reader should not have to learn two wordings for one event.
 COMPACTION_NOTICE = "Context was compacted; earlier turns are summarised."
 
+# What follows the bubble of a message its agent did not get, for the same reason.
+UNDELIVERED = "your message did not reach the agent; send it again"
+
 TOOL_KINDS = (
     "shell",
     "read",

@@ -30,6 +30,7 @@ from ....logging_setup import logger
 from ....models import UNSET, Command, SpeedSetting, now_ms
 from ....sessions.channel import SessionChannel
 from ....sessions.limits import LimitStop, codex_limit_windows
+from ...base import UNDELIVERED
 from .. import commands as slash
 from .. import item_mark
 from ..account import LIMITS_TIMEOUT, RATE_LIMITS
@@ -922,10 +923,13 @@ class CodexDaemonSession:
         self._turn_done.clear()
         try:
             result = await self._client.request("turn/start", params)
-        except RcError:
+        except RcError as exc:
             self._local_turn = False
             if self._turn_id is None and self._held is None:
                 self._turn_done.set()
+            # One that was not answered in time may have reached Codex.
+            if exc.code != "timeout":
+                await self.channel.notice("warn", UNDELIVERED)
             raise
         finally:
             self._start_requests -= 1

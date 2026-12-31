@@ -33,7 +33,12 @@ def is_busy(entry: SessionEntry) -> bool:
     works or waits on a person, while messages are queued for it, and, for a terminal session,
     while its CLI has a turn open or the device holds a prompt or a steered message for it, or
     follows the usage-limit menu its CLI may be at (A63).
+
+    Neither is a session whose lock is taken quiet, held or not: a message on its way starts the
+    agent's process under it, and the message ends with the daemon.
     """
+    if entry.lock.locked():
+        return True
     shared = entry.shared
     if entry.runner is None and shared is None:
         return False

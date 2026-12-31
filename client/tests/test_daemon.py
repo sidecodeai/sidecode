@@ -598,6 +598,21 @@ async def test_an_update_counts_every_session_in_use(
     assert reply["error"]["message"] == "2 sessions are running"
 
 
+async def test_an_update_waits_for_a_message_that_starts_its_agent(
+    recorded_build: str, running_daemon: tuple[Daemon, FakeGateway]
+) -> None:
+    """Its session has no process yet, and the message is lost with the daemon."""
+    daemon, server = running_daemon
+    entry = attached_session(daemon)
+    entry.shared = None
+    entry.session.control = "none"
+
+    async with entry.lock:
+        reply = await update_request(server, SERVED_BUILD, "u-starting")
+
+    assert reply["error"]["message"] == "1 session is running"
+
+
 async def test_an_update_waits_for_a_held_message_on_a_session_the_device_drives(
     recorded_build: str, running_daemon: tuple[Daemon, FakeGateway]
 ) -> None:
