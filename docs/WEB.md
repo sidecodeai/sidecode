@@ -3022,7 +3022,6 @@ around it is padding (`tests/large-text.test.tsx`).
 - The permissions of A65 and the notice of A66 are covered by the vitest suites and have not been
   driven in a browser or against a gateway that names a provider: how the dialog lays out at
   390 px and 320 px, in English and in 中文, is untried.
-- A session list of more than 60 rows is covered by the vitest suites, which lay it out themselves,
-  and has not been driven in a browser: a fast scroll and a drag of the scroll bar, the way back to a
-  list that was left in its middle, an update above the rows in sight in Safari, whose handling of it
-  is known from its source alone, and how a screen reader goes through the list are untried.
+- In a session list of more than 60 rows, an update above the rows in sight is untried in Safari,
+  whose handling of it is known from its source alone, and so is how a screen reader goes through
+  the list.
