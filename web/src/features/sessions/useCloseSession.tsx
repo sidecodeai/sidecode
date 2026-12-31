@@ -11,6 +11,8 @@ export interface CloseSession {
   close?: () => void;
   /** The question, while it is asked. */
   dialog: ReactNode;
+  /** Whether it is asked, or a Close is on its way, whose refusal would be read in it. */
+  pending: boolean;
 }
 
 /**
@@ -27,7 +29,7 @@ export function useCloseSession(session: Session, device: Device | null): CloseS
   if (device === null || !offersClose(session, device)) {
     // The question goes with what it was about, and does not come back by itself when that does.
     if (asking) setAsking(false);
-    return { dialog: null };
+    return { dialog: null, pending: false };
   }
 
   const working = dotTone(session.state, session.control, device.online) === 'working';
@@ -73,5 +75,6 @@ export function useCloseSession(session: Session, device: Device | null): CloseS
         onConfirm={() => void run()}
       />
     ),
+    pending: asking || busy,
   };
 }

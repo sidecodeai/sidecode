@@ -30,7 +30,7 @@ cd web && npm ci
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Vite on 5173, proxying `/api` and `/ws` to `http://127.0.0.1:8787` |
-| `npm run dev:mock` | The same server plus the bundled mock gateway. Sign in as `admin` / `dev`, or as the member `alice` / `devdevdev`. `RC_MOCK_STT=batch` answers as a gateway whose speech backend transcribes the recording afterwards (`stt.streaming: false`, A57), so batch dictation can be watched. `RC_MOCK_MCP=off` answers as a gateway whose MCP connector is off (A71): its routes are 404 and Settings has no Connected apps |
+| `npm run dev:mock` | The same server plus the bundled mock gateway. Sign in as `admin` / `dev`, or as the member `alice` / `devdevdev`. `RC_MOCK_STT=batch` answers as a gateway whose speech backend transcribes the recording afterwards (`stt.streaming: false`, A57), so batch dictation can be watched. `RC_MOCK_MCP=off` answers as a gateway whose MCP connector is off (A71): its routes are 404 and Settings has no Connected apps. `RC_MOCK_ARCHIVE=500` puts that many more conversations into the Archive of the mock's Mac, each title beginning with the row's number |
 | `npm run mock` | Only the mock gateway, on 8787 |
 | `npm run build` | Typecheck, then build to `web/dist` |
 | `npm test` | Vitest |
@@ -2557,10 +2557,10 @@ conversation to describe one. A step is a verb of ours and what it acts on, "Edi
 the first of several files and how many more there are, "Reading a.py and 2 more"
 (`lib/filesNamed.ts`), and a command the agent described (`described`) is its own sentence, "Run the
 auth tests"; against a gateway older than A73 a running session says "Working · 4m". The row is a
-memo, and `SessionItem.tsx` around it reads its own session and nobody else's, so a turn at work
-redraws one row; its height is a floor, `--row-h`, with the lines in em. Its accessible name is
-written out, title, state, project, agent and time, so what changes every two seconds is never read
-aloud.
+memo, and so is `SessionItem.tsx` around it, which reads its own session and nobody else's: a turn
+at work redraws one row, and an update that moves none goes through no other. The row's height is a
+floor, `--row-h`, with the lines in em. Its accessible name is written out, title, state, project,
+agent and time, so what changes every two seconds is never read aloud.
 
 The chat sidebar and the Sessions page are the same list, `SessionGroups.tsx`: each device's header,
 its rows and its Archive. The page asks for it `full`, which gives a row two things the sidebar has
@@ -2569,6 +2569,27 @@ no room for. The working directory (`tildePath`) stands at the end of the second
 start, and a `<bdi>` around the text keeps the characters in order. It is also the row's tooltip,
 which is all that is left of it at 760 px and narrower. And `SessionCloseButton.tsx`, a cross,
 stands beside the row's own button, before More, on a session that can be closed (`offersClose`).
+
+A list of more than 60 rows, active ones or an Archive, does not have them all in the page
+(`SessionRows.tsx`). It has those near what is in sight, ten or more on either side, the first and
+the last, and gaps as tall as the others, so it is as long as with all of them and an Archive of
+hundreds opens as quickly as one of thirty. `rowsInSight.ts` counts them from where the drawn rows
+stand and not by a height of its own, so larger text needs nothing more. `useRowsInSight.ts` looks
+at the page when what scrolls the list has scrolled, the window or the list has another size, the
+sessions have changed or the keyboard comes to a row; rows come and go by tens, so most looks change
+nothing. It looks after a scroll in an animation frame that the scroll event asks for, which is still
+the frame that shows the new place: once a page was laid out inside a scroll event, Safari 27.0 holds
+nothing of it in place any more. A row stays wherever the list is scrolled while the focus is in it,
+or was last, and while its menu or the question of its Close is open or a Close is on its way
+(`data-held`), and so do the two beside it, where Tab goes next. Every row says which of how many it
+is (`aria-posinset`, `aria-setsize`). The browser's own search in the page finds only the rows that
+are drawn, and the list's search finds all of them.
+
+While the rows of such a list are at the upper edge, `HoldPlace.tsx` keeps what is in sight where it
+is when sessions come, go or change places: the page goes as far as most of the heads and rows in
+sight have moved. Browsers hold on to the one line at the upper edge, or to nothing. Where a session
+was closed, what stands over it stays and the next one comes up into its place; at a fold the head
+that was pressed stays.
 
 A row has one menu in either list (`useSessionMenu.tsx`), from its More, a right-click or the menu
 key: Rename (§ "Renaming a session (A55)") and, under a rule, Close session, which does what the
@@ -2585,7 +2606,10 @@ and in the sidebar on the selected row alone. The menu of the others is what a b
 `tests/session-row-menu.test.tsx` the menu in both lists and what of it a touch screen draws,
 `tests/SessionsPage.test.tsx` the page with its path and its Close, `tests/Sidebar.test.tsx` the
 sidebar without them, and `tests/unseen-dot.test.tsx` the dot of a result nobody has opened, in
-both.
+both. `tests/rowsInSight.test.ts` holds the rule of the long lists, `tests/session-rows.test.tsx`
+what such a list draws in both places, `tests/session-rows-place.test.tsx` that what is in sight
+stays where it is, and `tests/session-rows-held.test.tsx` the keyboard in it and the rows that stay
+drawn; jsdom lays nothing out, so `tests/listLayout.ts` does.
 
 The conversation says the same of its session in the capsule at the middle of its header
 (`chat/header/ChatTitle.tsx`): the mark in its ring, the title, and under it `project · branch`, the
@@ -2998,3 +3022,7 @@ around it is padding (`tests/large-text.test.tsx`).
 - The permissions of A65 and the notice of A66 are covered by the vitest suites and have not been
   driven in a browser or against a gateway that names a provider: how the dialog lays out at
   390 px and 320 px, in English and in 中文, is untried.
+- A session list of more than 60 rows is covered by the vitest suites, which lay it out themselves,
+  and has not been driven in a browser: a fast scroll and a drag of the scroll bar, the way back to a
+  list that was left in its middle, an update above the rows in sight in Safari, whose handling of it
+  is known from its source alone, and how a screen reader goes through the list are untried.

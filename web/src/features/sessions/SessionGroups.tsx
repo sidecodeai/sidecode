@@ -2,11 +2,10 @@ import { useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { ArchiveGroupHeader, DeviceGroupHeader } from '../../components/GroupHeader';
 import { useNow } from '../../lib/useNow';
-import type { Device, Session } from '../../protocol/types';
+import type { Session } from '../../protocol/types';
 import { keyOf, type DeviceGroup, type SessionKey } from '../../stores/sessions';
 import { useSettings } from '../../stores/settings';
-import { deviceCanRename } from './rename';
-import { SessionItem } from './SessionItem';
+import { SessionRows } from './SessionRows';
 
 interface Props {
   groups: DeviceGroup[];
@@ -28,23 +27,7 @@ export function SessionGroups({ groups, activeKey = null, full = false, onRename
   const now = useNow(60_000);
   const navigate = useNavigate();
   const open = useCallback((session: Session) => navigate(`/sessions/${keyOf(session)}`), [navigate]);
-
-  const rows = (sessions: Session[], device: Device) => (
-    <ul className="session-rows">
-      {sessions.map((session) => (
-        <SessionItem
-          key={keyOf(session)}
-          sessionKey={keyOf(session)}
-          device={device}
-          now={now}
-          selected={keyOf(session) === activeKey}
-          full={full}
-          onOpen={open}
-          onRename={deviceCanRename(device, session) ? onRename : undefined}
-        />
-      ))}
-    </ul>
-  );
+  const rows = { now, activeKey, full, onOpen: open, onRename };
 
   return groups.map(({ device, collapsed, active, archive, archiveExpanded, revealing }) => (
     <section className="session-group" key={device.device_id}>
@@ -55,7 +38,9 @@ export function SessionGroups({ groups, activeKey = null, full = false, onRename
         onToggle={() => toggleDeviceCollapsed(device.device_id)}
         locked={revealing}
       />
-      {!collapsed && active.length > 0 ? rows(active, device) : null}
+      {!collapsed && active.length > 0 ? (
+        <SessionRows sessions={active} device={device} {...rows} />
+      ) : null}
       {!collapsed && archive.length > 0 ? (
         <>
           <ArchiveGroupHeader
@@ -64,7 +49,7 @@ export function SessionGroups({ groups, activeKey = null, full = false, onRename
             onToggle={() => toggleArchiveExpanded(device.device_id)}
             locked={revealing}
           />
-          {archiveExpanded ? rows(archive, device) : null}
+          {archiveExpanded ? <SessionRows sessions={archive} device={device} {...rows} /> : null}
         </>
       ) : null}
     </section>

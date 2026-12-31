@@ -1,8 +1,16 @@
-/* The rows of a group (`SessionGroups.tsx`). */
+/* The rows of a group (`SessionRows.tsx`). */
 .session-rows {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+/*
+ * The room of rows that are not drawn. A browser that keeps what is in sight where it is holds on to a
+ * row, and never to this: rows come and go inside it.
+ */
+.session-rows-gap {
+  overflow-anchor: none;
 }
 
 /*

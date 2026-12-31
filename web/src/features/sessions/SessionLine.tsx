@@ -28,6 +28,9 @@ interface Props {
   unseen: boolean;
   /** Whether the list has room for more on a row: where the session runs, and a Close of its own. */
   full?: boolean;
+  /** Which row of how many it is, where the list does not have them all (`SessionRows`). */
+  place?: number;
+  count?: number;
   onOpen: (session: Session) => void;
   /** A55: present only where the device can rename this session. */
   onRename?: (session: Session) => void;
@@ -53,6 +56,8 @@ export const SessionLine = memo(function SessionLine({
   selected = false,
   unseen,
   full = false,
+  place,
+  count,
   onOpen,
   onRename,
 }: Props) {
@@ -82,6 +87,10 @@ export const SessionLine = memo(function SessionLine({
         close && 'has-close',
         open && 'menu-open',
       )}
+      aria-posinset={place}
+      aria-setsize={count}
+      // What is open is the row's own, and would go with it (`useRowsInSight`).
+      data-held={open || closing.pending || undefined}
     >
       <button
         type="button"

@@ -5,6 +5,7 @@
  * its sessions read them from here.
  */
 import * as fixtures from './fixtures';
+import { longArchive } from './longArchive';
 import { askingHistory, askingSessions } from './requests';
 
 export {
@@ -26,7 +27,13 @@ export const GATEWAY_VERSION = '0.1.0-mock';
 /** The two devices the unit tests know and, beside them, a laptop that is asleep. */
 export const devices = [...fixtures.devices, fixtures.offlineDevice];
 
-export const sessions = [...fixtures.sessions, ...askingSessions, ...fixtures.offlineSessions];
+/** Theirs, the two that wait, and as many archived ones as `RC_MOCK_ARCHIVE` says. */
+export const sessions = [
+  ...fixtures.sessions,
+  ...askingSessions,
+  ...fixtures.offlineSessions,
+  ...longArchive(Number(process.env.RC_MOCK_ARCHIVE ?? 0)),
+];
 
 export const historyFor: typeof fixtures.historyFor = (sessionId) =>
   askingHistory(sessionId) ?? fixtures.historyFor(sessionId);
