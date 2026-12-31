@@ -198,8 +198,9 @@ class ClaudeRunner:
         try:
             await self._opening
         except asyncio.CancelledError:
+            # A close stops the start, and not whoever waits for it.
             waiting = asyncio.current_task()
-            if waiting is None or waiting.cancelling():
+            if waiting is None or waiting.cancelling() or not self._closed:
                 raise
         except Exception as exc:
             if isinstance(exc.__cause__, TimeoutError):
@@ -226,8 +227,7 @@ class ClaudeRunner:
         self._pending.clear()
         if self._pump is not None:
             self._pump.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._pump
+            await asyncio.wait({self._pump})
             self._pump = None
         if self._client is not None:
             with contextlib.suppress(Exception):
@@ -280,9 +280,11 @@ class ClaudeRunner:
         log.warning("claude ended by itself", error=failure, busy=self.busy)
         # One told to quit while nothing went on leaves nothing to say.
         if failure is not None or self.busy:
-            await self.channel.error("the Claude session ended unexpectedly", code="internal")
-            await self.channel.set_state("error", "agent connection lost")
-            self._turn_done.set()
+            try:
+                await self.channel.error("the Claude session ended unexpectedly", code="internal")
+                await self.channel.set_state("error", "agent connection lost")
+            finally:
+                self._turn_done.set()
 
     async def _consume(self, message: Any) -> None:
         completion: dict[str, Any] | None = None
@@ -356,8 +358,7 @@ class ClaudeRunner:
         if hold is None or hold is asyncio.current_task():
             return
         hold.cancel()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
-            await hold
+        await asyncio.wait({hold})
 
     async def _close_turn(self, duration_ms: int) -> None:
         """Publish the completion that has been waiting, and let the queue drain.
@@ -459,6 +460,8 @@ class ClaudeRunner:
         sent it alone. That includes a send stopped on the way, as a close stops
         a drain (A39); the cancellation itself goes on.
         """
+        if self._closed:
+            raise RcError("conflict", CLOSED)
         if self._client is None and not self._down:
             raise RcError("agent_unavailable", "the Claude session is not connected")
         written: list[Attachment] = await store(self.channel.session.session_id, attachments)
@@ -591,8 +594,8 @@ class ClaudeRunner:
             return
         self._down = True
         log.warning("claude drain timed out; reconnecting the session")
-        await self.channel.notice("warn", "the agent did not stop in time; reconnecting")
         try:
+            await self.channel.notice("warn", "the agent did not stop in time; reconnecting")
             await self._reconnect()
         finally:
             self._interrupting = False

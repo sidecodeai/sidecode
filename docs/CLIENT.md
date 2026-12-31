@@ -753,11 +753,15 @@ the turn and the detail, publishes the summary once and answers. The whole close
 an agent that will not die is let go of anyway, because the person asked for the session to end and
 a request that never answers helps nobody. Its `shutdown()` is called all the same, also when the turn
 has used up the time without stopping, and goes on by itself after the answer (`ending.let_go`): an
-agent left alone would work on in a closed session. Messages held for the session are discarded, never
+agent left alone would work on in a closed session. A message that reopens the session waits up to 8 s
+for the rest of it and is then refused with `conflict` (`ending.has_left`), for the old runner's end
+would cut the new one off from what the two share: Codex's subscription to the thread, the route from
+Grok's leader. Messages held for the session are discarded, never
 sent: while the channel is `closing` the end of the interrupted turn drains nothing, a drain
 already under way is stopped before the agent is asked anything, and the close empties
 the queue, deletes the folders of their attachments and publishes the empty `queue` before the
-summary. A stopped drain deletes the files it was still writing, and those of a message whose
+summary. A message in `interrupt` mode that was waiting for the turn to stop is refused with
+`conflict`. A stopped drain deletes the files it was still writing, and those of a message whose
 bubble it had already shown but whose prompt the agent never got: the turn that message opened
 ends as `interrupted`, and a `notice` of level `warn` follows the bubble ("the agent was stopped
 before it read your message"). Files already named to the agent are left to the age limit.

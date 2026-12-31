@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sqlite3
+from typing import Any
 
 import pytest
 
@@ -236,6 +238,26 @@ async def test_a_turn_that_ends_at_the_last_moment_does_not_end_the_next_one(
     ]
 
 
+async def test_a_turn_ends_even_when_that_cannot_be_written_down(
+    deaf: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full disk. Every later Stop would wait for this turn, and the session with it."""
+
+    async def full(*args: Any, **kwargs: Any) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(deaf.entry.channel, "notice", full)
+        with pytest.raises(sqlite3.OperationalError):
+            await deaf.runner.interrupt()
+    assert not deaf.runner.busy
+
+    await deaf.hub.send({**MESSAGE, "id": "r2"})
+    monkeypatch.setattr(deaf.entry.channel, "error", full)
+    deaf.claudes.started[-1].ends(RuntimeError("exit code 137"))
+    await until(lambda: not deaf.runner.busy)
+
+
 # ------------------------------------------------------------- a close meanwhile
 
 
@@ -275,6 +297,32 @@ async def test_a_close_ends_a_restart_and_the_message_that_waits_for_it(
     assert not bench.entry.lock.locked()
 
 
+async def test_a_close_refuses_the_message_that_waits_for_the_turn_to_stop(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It would go to the Claude that is being ended, as sent, and nobody would answer it."""
+    monkeypatch.setattr(hub_module, "CLOSE_TIMEOUT", 0.05)
+    await bench.hub.send(MESSAGE)
+    gone = asyncio.Event()
+    bench.claudes.while_ending = gone.wait
+    instead = {**MESSAGE, "id": "r2", "text": "instead", "mode": "interrupt"}
+    sending = asyncio.create_task(bench.hub.send(instead))
+    await until(lambda: bench.runner._interrupting)
+
+    closing = asyncio.create_task(bench.hub.archive({"session_id": "s1", "archived": True}))
+    async with asyncio.timeout(1):
+        with pytest.raises(RcError, match="the session was closed") as refused:
+            await sending
+    assert refused.value.code == "conflict"
+    with pytest.raises(RcError, match=adapter.CLOSED):
+        await bench.runner.send("go", block_id="r3")
+
+    gone.set()
+    await closing
+    assert bench.claudes.prompts == [["go"]]
+    assert bench.said("user_message") == [("user_message", "go")]
+
+
 async def test_a_close_ends_a_stop_that_waits_for_the_turn(bench: Bench) -> None:
     await bench.hub.send(MESSAGE)
     stopping = asyncio.create_task(bench.runner.interrupt())
@@ -306,6 +354,49 @@ async def test_a_close_ends_a_stop_that_starts_claude_again(
     assert (session.archived, session.state, session.turn) == (True, "stopped", None)
     assert deaf.said("turn_completed") == []
     assert not any(cli.runs for cli in deaf.claudes.started)
+
+
+# ------------------------------------------------------------- a request cut off meanwhile
+
+
+@pytest.mark.parametrize("steps", range(4))
+async def test_a_message_cut_off_during_a_restart_is_not_sent(
+    outdated: Bench, monkeypatch: pytest.MonkeyPatch, steps: int
+) -> None:
+    """Its own end is not taken for that of the tasks the restart ends."""
+    reached = asyncio.Event()
+    let_go = outdated.runner._let_go
+
+    async def noticed() -> None:
+        reached.set()
+        await let_go()
+
+    monkeypatch.setattr(outdated.runner, "_let_go", noticed)
+    sending = asyncio.create_task(outdated.runner.send("go", block_id="r1"))
+    await reached.wait()
+    for _ in range(steps):
+        await asyncio.sleep(0)
+    sending.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await sending
+    assert not any(cli.prompts for cli in outdated.claudes.started)
+
+    await outdated.runner.send("go", block_id="r2")
+    assert outdated.claudes.started[-1].prompts == ["go"]
+
+
+async def test_a_start_that_is_cut_off_is_not_taken_for_a_claude_that_runs(bench: Bench) -> None:
+    bench.claudes.while_starting = asyncio.Event().wait
+    restarting = asyncio.create_task(bench.restart())
+    await until(lambda: bench.runner._opening is not None and len(bench.claudes.started) == 2)
+    await asyncio.sleep(0)
+    assert bench.runner._opening is not None
+    bench.runner._opening.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await restarting
+    assert bench.runner._down
 
 
 # ------------------------------------------------------------- how long it may take

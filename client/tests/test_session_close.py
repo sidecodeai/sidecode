@@ -12,7 +12,9 @@ import pytest
 
 from rc_client import attachments
 from rc_client.agents.claude.adapter import ClaudeRunner
+from rc_client.errors import RcError
 from rc_client.models import AgentInfo, Session
+from rc_client.sessions import ending
 from rc_client.sessions import hub as hub_module
 from tests.helpers import drained
 from tests.test_app_defects import StubSDK, claude_runner
@@ -244,6 +246,72 @@ async def test_an_agent_that_will_not_die_is_let_go_of_anyway(
     runner.dies.set()
     await asyncio.sleep(0.01)
     assert runner.order == ["shutdown", "close"]
+    registry.close()
+
+
+async def test_a_message_after_a_late_close_waits_until_the_agent_has_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The end of the old runner would cut the new one off from the agent they share."""
+    monkeypatch.setattr(hub_module, "CLOSE_TIMEOUT", 0.05)
+    monkeypatch.setattr(ending, "LEAVING_WAIT", 0.05)
+    hub, _, registry = build_hub(tmp_path)
+    entry = add_session(hub)
+    old = entry.runner = StuckRunner(entry.channel)
+    new = FakeRunner(entry.channel)
+
+    async def build(*args: Any, **kwargs: Any) -> FakeRunner:
+        assert old.order == ["shutdown", "close"]
+        return new
+
+    monkeypatch.setattr(hub, "_build_runner", build)
+    await hub.archive({"session_id": "sess-1", "archived": True})
+
+    with pytest.raises(RcError, match=ending.STILL_CLOSING) as refused:
+        await hub.send({"id": "req-1", "session_id": "sess-1", "text": "go"})
+    assert refused.value.code == "conflict"
+    assert (hub.entry("sess-1").runner, entry.session.archived) == (None, True)
+
+    monkeypatch.setattr(ending, "LEAVING_WAIT", 5.0)
+    sending = asyncio.create_task(hub.send({"id": "req-2", "session_id": "sess-1", "text": "go"}))
+    await asyncio.sleep(0.01)
+    assert not sending.done()
+    old.dies.set()
+    assert await sending == {"accepted": "sent"}
+    assert (entry.runner, entry.leaving) == (new, None)
+    registry.close()
+
+
+async def test_a_session_deleted_while_its_agent_starts_leaves_no_agent_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hub, frames, registry = build_hub(tmp_path)
+    entry = add_session(hub)
+    entry.runner = None
+    entry.session.control = "none"
+    runner = FakeRunner(entry.channel)
+    starts, up = asyncio.Event(), asyncio.Event()
+
+    async def start() -> None:
+        starts.set()
+        await up.wait()
+
+    async def build(*args: Any, **kwargs: Any) -> FakeRunner:
+        return runner
+
+    monkeypatch.setattr(runner, "start", start)
+    monkeypatch.setattr(hub, "_build_runner", build)
+    sending = asyncio.create_task(hub.send({"id": "req-1", "session_id": "sess-1", "text": "go"}))
+    await starts.wait()
+    await hub.delete({"session_id": "sess-1"})
+    told = len(frames)
+    up.set()
+
+    with pytest.raises(RcError, match="the session was deleted") as refused:
+        await sending
+    assert refused.value.code == "not_found"
+    assert runner.order == ["close"]
+    assert len(frames) == told, "nothing more is said of a session that is gone"
     registry.close()
 
 

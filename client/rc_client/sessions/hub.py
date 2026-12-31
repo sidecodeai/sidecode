@@ -59,7 +59,7 @@ from . import offsets, own_commands, rename, titles
 from .attach import Attachment, HookQuestion, SessionStart, TurnHook
 from .bindings import Binding, TerminalBindings
 from .channel import SessionChannel
-from .ending import close_terminal, holds_terminal, let_go
+from .ending import close_terminal, has_left, holds_terminal, let_go
 from .idle import IdleRelease, unused
 from .limits import TurnEnd
 from .ptys import PtyLinks
@@ -176,6 +176,8 @@ class SessionEntry:
     closed_at: float = 0.0
     # What `updated_at` was when a terminal last let go of the session, which moves it too.
     let_go_at: int = 0
+    # What lets go of the runner of a close, which can take longer than the close (A39).
+    leaving: asyncio.Task[None] | None = None
 
 
 class SessionHub:
@@ -886,6 +888,9 @@ class SessionHub:
         runner = entry.runner
         if runner is None:
             raise RcError("agent_unavailable", "the session is not running")
+        if entry.channel.closing:
+            # It waited for the turn before it to stop, and the close stopped that one.
+            raise RcError("conflict", "the session was closed")
         if source != "resume":
             # A session is named after something somebody said, and the resume
             # prompt is the device's own sentence (A35, 7.2).
@@ -1129,6 +1134,7 @@ class SessionHub:
         info = self.agent_info(entry.session.agent)
         if not info.available:
             raise RcError("agent_unavailable", f"{entry.session.agent} is not installed")
+        await has_left(entry)
         runner = await self._build_runner(entry, info, resume=entry.session.session_id)
         if not (isinstance(runner, GrokRunner) and runner.attached):
             await self._refuse_held(entry)
@@ -1152,6 +1158,10 @@ class SessionHub:
                 entry.runner = None
             entry.session.held = held
             raise RcError("agent_unavailable", f"could not resume the session: {exc}") from exc
+        if self.entries.get(entry.session.session_id) is not entry:
+            # Deleted while the agent started: nobody could end it any more.
+            await runner.close()
+            raise RcError("not_found", "the session was deleted")
         entry.runner = runner
         entry.active_at = time.monotonic()
         await self._settle_control(entry)
@@ -1617,7 +1627,7 @@ class SessionHub:
             # and the files it was writing are taken back (`attachments.store`).
             await self._cancel_drain(entry)
             if runner is not None:
-                await self._shutdown(runner)
+                await self._shutdown(entry, runner)
         except Exception as exc:
             log.warning("closing a session failed", error=str(exc)[:200])
         finally:
@@ -1648,14 +1658,14 @@ class SessionHub:
             offsets.mark_end(entry.channel.registry, entry.session.session_id, entry.transcript)
 
     @staticmethod
-    async def _shutdown(runner: SessionRunner) -> None:
+    async def _shutdown(entry: SessionEntry, runner: SessionRunner) -> None:
         """Stop the work, then end the session for good, whether or not the work stopped."""
         deadline = asyncio.get_running_loop().time() + CLOSE_TIMEOUT
         if runner.busy:
             with contextlib.suppress(Exception):
                 async with asyncio.timeout_at(deadline):
                     await runner.interrupt()
-        await let_go(runner, deadline)
+        await let_go(entry, runner, deadline)
 
     async def delete(self, params: dict[str, Any]) -> dict[str, Any]:
         await self._remove(self.entry(str(params.get("session_id") or "")))

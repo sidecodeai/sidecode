@@ -68,6 +68,9 @@ DEFUNCT = "<defunct>"
 CANNOT = "this session can't be closed from here; close it in its terminal"
 TOO_SLOW = "the terminal did not quit in time; try again in a moment"
 UNREADABLE = "could not tell what this session's terminal is running; try again in a moment"
+# How much longer the next message of a session waits for a close that was late.
+LEAVING_WAIT = 8.0
+STILL_CLOSING = "the agent is still closing this session; try again in a moment"
 
 Expect = Callable[[Proc], bool]
 
@@ -149,7 +152,7 @@ async def _file(hub: SessionHub, entry: SessionEntry, deadline: float) -> None:
     runner, entry.runner = entry.runner, None
     session.control = "none"
     if runner is not None:
-        await let_go(runner, deadline)
+        await let_go(entry, runner, deadline)
     entry.holder_pid = None
     entry.holder_identity = None
     entry.closed_at = hub.monotonic()
@@ -165,14 +168,14 @@ async def _file(hub: SessionHub, entry: SessionEntry, deadline: float) -> None:
         await entry.channel.publish_queue(hub.queue_snapshot(entry))
 
 
-async def let_go(runner: SessionRunner, deadline: float) -> None:
+async def let_go(entry: SessionEntry, runner: SessionRunner, deadline: float) -> None:
     """End what the device holds of a closed session: its agent's process, or its part in one.
 
     An agent that does not answer is not waited for past the deadline. It is not cut off then
     either, which would leave the device attached to a session that is closed, or the agent at
-    work in it: the rest of it goes on by itself.
+    work in it: the rest of it goes on by itself (`has_left`).
     """
-    going = asyncio.create_task(runner.shutdown())
+    going = entry.leaving = asyncio.create_task(runner.shutdown())
     _letting_go.add(going)
     going.add_done_callback(_has_let_go)
     left = deadline - asyncio.get_running_loop().time()
@@ -185,6 +188,20 @@ def _has_let_go(going: asyncio.Task[None]) -> None:
     _letting_go.discard(going)
     if not going.cancelled() and (exc := going.exception()) is not None:
         log.warning("letting go of a closed session failed", error=str(exc)[:200])
+
+
+async def has_left(entry: SessionEntry) -> None:
+    """Wait for the rest of a close that was late, before the session gets another runner.
+
+    The two would share what the first one still lets go of: the thread's subscription in Codex's
+    daemon, the route from Grok's leader, the transcript two processes of Claude would write.
+    """
+    if entry.leaving is None:
+        return
+    _, late = await asyncio.wait({entry.leaving}, timeout=LEAVING_WAIT)
+    if late:
+        raise RcError("conflict", STILL_CLOSING)
+    entry.leaving = None
 
 
 def on_a_terminal(runs: Expect) -> Expect:

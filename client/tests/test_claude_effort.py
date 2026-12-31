@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from rc_client.agents.claude import adapter, effort
+from rc_client.agents.claude import effort, personal
 from tests.claude_helpers import (
     RESTARTING,
     Answers,
@@ -160,7 +160,7 @@ async def test_a_level_chosen_right_before_claude_starts_is_the_one_it_has(
     async def meanwhile(sources: Any) -> None:
         await bench.set_effort("low")
 
-    monkeypatch.setattr(adapter.personal, "plugin_for", meanwhile)
+    monkeypatch.setattr(personal, "plugin_for", meanwhile)
     await bench.restart()
     [_, cli] = bench.claudes.started
     assert cli.level == "low"
