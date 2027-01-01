@@ -66,6 +66,8 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Machine:
     [
         pytest.param(control.start, "app-server daemon start", id="start"),
         pytest.param(control.restart, "app-server daemon restart", id="restart"),
+        # `rc-client codex setup`, which a person may type into a device terminal.
+        pytest.param(control.bootstrap, "app-server daemon bootstrap", id="bootstrap"),
     ],
 )
 async def test_the_app_server_gets_a_scope_of_its_own(
@@ -123,8 +125,4 @@ async def test_what_is_told_of_a_failure_is_what_codex_said(machine: Machine) ->
 async def test_what_starts_no_app_server_needs_no_scope(machine: Machine) -> None:
     machine.runs_us_in(SERVICE)
     await control.version(machine.codex)
-    await control.bootstrap(machine.codex)
-    assert machine.called == [
-        "codex app-server daemon version",
-        "codex app-server daemon bootstrap",
-    ]
+    assert machine.called == ["codex app-server daemon version"]

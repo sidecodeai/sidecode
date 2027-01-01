@@ -164,6 +164,10 @@ async def test_the_status_tells_where_no_turns_are_listed(status: str, found: li
     assert await news(history, told(), status) == found
 
 
+async def test_a_thread_at_work_that_lists_no_turn_has_ended_none() -> None:
+    assert await news(History([], []), told(), "active") == []
+
+
 @pytest.mark.parametrize("method", ["thread/turns/list", "thread/items/list"])
 @pytest.mark.parametrize(
     "failure",

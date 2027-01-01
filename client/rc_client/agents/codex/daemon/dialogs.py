@@ -287,11 +287,11 @@ class DialogDesk:
                     raised=False,
                 )
                 request_id = card.request_id
+                if packed.get("answer"):
+                    card.reply.set_result(dict(packed["answer"]))
             except (KeyError, TypeError, ValueError):
                 log.warning("a card the last client left could not be read")
                 continue
-            if packed.get("answer"):
-                card.reply.set_result(dict(packed["answer"]))
             self._cards[request_id] = card
 
     def shows(self, daemon_id: Any, method: str, params: dict[str, Any]) -> bool:

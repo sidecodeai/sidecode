@@ -15,6 +15,7 @@ import pytest
 from rc_client.agents.base import outlives
 from rc_client.agents.codex import plugin
 from rc_client.agents.codex.daemon import left
+from rc_client.agents.codex.daemon.approvals import COMMAND_METHOD
 from rc_client.agents.codex.daemon.children import HeldTurn
 from rc_client.agents.codex.daemon.left import Left
 from rc_client.agents.codex.daemon.server_process import goes_on_without_us, outside_our_group
@@ -160,6 +161,23 @@ async def test_a_thread_is_joined_with_whatever_was_left_of_it(
     await second.hub.stop({"session_id": THREAD})
     assert codex.daemon.sent("turn/interrupt") == [{"threadId": THREAD, "turnId": "turn-1"}]
     await settle(lambda: second.endings() == [(turn["turn_id"], "interrupted")])
+
+
+@pytest.mark.parametrize("spoilt", [{"subject": "call-1"}, {"answer": "yes"}], ids=str)
+async def test_a_card_that_cannot_be_read_costs_itself_alone(
+    codex: CodexMachine, spoilt: dict[str, Any]
+) -> None:
+    first = await codex.at_work()
+    turn = first.shown()["turn"]
+    await first.stop()
+    second = codex.next_client()
+    card = {"method": COMMAND_METHOD, "subject": ["call-1", ""], "block": {"request_id": "r-1"}}
+    cards = {"cards": [card | spoilt]}
+    rewrite(second, lambda packed: packed | {"runner": packed["runner"] | cards})
+    await second.start()
+    await second.caught_up()
+    assert second.shown()["turn"] == turn
+    assert second.told("turn_started", "approval") == []
 
 
 async def test_a_message_waits_for_a_thread_whose_turn_was_not_left(codex: CodexMachine) -> None:

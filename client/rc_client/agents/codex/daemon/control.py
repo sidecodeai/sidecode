@@ -112,12 +112,12 @@ def read_version(text: str) -> DaemonVersion | None:
 
 
 async def bootstrap(binary: str) -> tuple[bool, str]:
-    """`daemon bootstrap`, never with `--remote-control`.
+    """`daemon bootstrap`, which starts the daemon anew, never with `--remote-control`.
 
     Remote control enrols the machine with OpenAI's relay, which this project
     does not use.
     """
-    ok, text = await run(binary, "bootstrap")
+    ok, text = await _launch(binary, "bootstrap")
     if not ok:
         return False, text
     return True, str(parse(text).get("status") or "bootstrapped")

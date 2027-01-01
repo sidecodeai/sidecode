@@ -382,14 +382,19 @@ async def test_a_turn_whose_id_nobody_had_heard_can_be_stopped(codex: CodexMachi
 # --------------------------------------------------------------- the subagents
 
 
-async def held_open(codex: CodexMachine) -> Client:
-    """A turn that is over but for the subagent it started."""
-    thread = codex.thread
+async def with_a_subagent(codex: CodexMachine) -> Client:
+    """A turn that has started a subagent."""
     first = await codex.at_work()
-    thread.others[CHILD] = child_row()
+    codex.thread.others[CHILD] = child_row()
     await codex.daemon.notify("thread/started", {"thread": child_row()})
     await settle(lambda: (first.shown()["subagents"] or {}).get("working") == 1)
-    await thread.ends()
+    return first
+
+
+async def held_open(codex: CodexMachine) -> Client:
+    """A turn that is over but for the subagent it started."""
+    first = await with_a_subagent(codex)
+    await codex.thread.ends()
     await settle(lambda: first.runner._held is not None)
     return first
 
@@ -418,6 +423,34 @@ async def test_it_ends_when_the_subagent_ended_meanwhile(codex: CodexMachine) ->
     second = await codex.client()
     await second.caught_up()
     assert second.endings() == [(turn["turn_id"], "completed")]
+
+
+async def test_the_time_without_a_client_is_no_silence_of_a_subagent(codex: CodexMachine) -> None:
+    """The thread does its own part of the turn meanwhile, and only the subagent is left at work."""
+    first = await with_a_subagent(codex)
+    turn = first.shown()["turn"]
+    await first.stop()
+    await codex.thread.ends()
+    second = await codex.client()
+    await second.caught_up()
+    await asyncio.sleep(0.05)
+    assert second.endings() == []
+    assert second.shown()["turn"] == turn
+
+
+async def test_a_subagent_codex_says_nothing_of_is_still_at_work(codex: CodexMachine) -> None:
+    first = await held_open(codex)
+    await first.stop()
+    codex.daemon.errors["thread/read"] = "unknown method"
+    codex.daemon.error_codes["thread/read"] = METHOD_NOT_FOUND
+    second = codex.next_client()
+    await second.reach()
+    await second.caught_up()
+    await asyncio.sleep(0.05)
+    assert second.endings() == []
+    idle = {"threadId": CHILD, "status": {"type": "idle"}}
+    await codex.daemon.notify("thread/status/changed", idle)
+    await settle(lambda: [status for _, status in second.endings()] == ["completed"])
 
 
 async def test_a_subagent_is_known_before_the_index_has_been_read(codex: CodexMachine) -> None:
