@@ -14,6 +14,7 @@ import { cx } from '../lib/cx';
 import { strings } from '../strings';
 import { pressedInDialogOver } from './dialogPress';
 import { useEscapeLayer } from './escapeLayer';
+import { useCountedOpen } from './openPopovers';
 import { isOutOfWindow, placementFor, visibleWindow, type Align, type Side } from './popoverPlacement';
 import { usePagePress } from './usePagePress';
 import './popover.css';
@@ -72,6 +73,7 @@ export function Popover({
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const panelId = useId();
+  useCountedOpen(drawn);
   useImperativeHandle(
     ref,
     () => ({

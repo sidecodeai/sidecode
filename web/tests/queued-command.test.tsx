@@ -124,15 +124,16 @@ async function edit(text: string): Promise<void> {
   await waitFor(() => expect(strip()).toBeInTheDocument());
 }
 const TAKEN = { accepted: 'queued', queued_id: 'q-new' };
-/** The device answers a request of this kind with this. */
-const answers = (how: () => Promise<unknown>, kind = 'session.send') =>
-  rpcMock.mockImplementation((type: string) => (type === kind ? how() : Promise.resolve({})));
-const refuses = (code: string, message = '', kind = 'session.send') =>
-  answers(() => Promise.reject(new RequestError({ code, message })), kind);
+type Answer = () => Promise<unknown>;
+const no = (code: string, message = ''): Answer => () => Promise.reject(new RequestError({ code, message }));
+/** The device answers a request of this kind with this, and others as `rest` says. */
+const answers = (how: Answer, kind = 'session.send', rest: Record<string, Answer> = {}) =>
+  rpcMock.mockImplementation((type: string) => (type === kind ? how : rest[type])?.() ?? Promise.resolve({}));
+const refuses = (code: string, message = '', kind = 'session.send') => answers(no(code, message), kind);
 /** It answers one only when it is told to. */
-function answersLater(kind = 'session.send') {
+function answersLater(kind = 'session.send', rest: Record<string, Answer> = {}) {
   let settle: { give: (answer: unknown) => void; refuse: (why: RequestError) => void } | undefined;
-  answers(() => new Promise((give, refuse) => (settle = { give, refuse })), kind);
+  answers(() => new Promise((give, refuse) => (settle = { give, refuse })), kind, rest);
   return {
     give: (answer: unknown = TAKEN) => act(async () => settle?.give(answer)),
     refuse: (code: string, message = '') => act(async () => settle?.refuse(new RequestError({ code, message }))),
@@ -336,6 +337,63 @@ describe('a command that stands in the conversation before it is answered', () =
     expect(screen.getByRole('alert')).toHaveTextContent('pi has no session to compact');
     expect(field()).toHaveValue('/compact');
     ranOnce('/compact');
+  });
+});
+
+/** The page takes the session for idle, and the device has begun a turn. */
+describe('a command that meets a turn that has just begun', () => {
+  const BUSY = 'wait for the turn to finish';
+  const COMMAND = { session_id: session.session_id, name: 'compact', argument: 'keep the plan' };
+
+  /** Sends one that the device refuses so. What it says of the line in the queue is told by what this returns. */
+  async function meets(refusal: Answer, opened: Opened = {}) {
+    hold([]);
+    const device = answersLater('session.send', { 'session.command': refusal });
+    open({ ...opened, state: 'idle' });
+    write('/compact keep the plan');
+    await press(strings.compose.send);
+    expect(asked('session.command')).toEqual([COMMAND]);
+    return device;
+  }
+
+  it.each(['remote', 'shared'] as const)('waits for it in the queue as the line it is, in a %s session', async (control) => {
+    const device = await meets(no('conflict', BUSY), { control });
+    expect(asked('session.send')).toEqual([line('/compact keep the plan')]);
+    expect(places()).toBe('1 in the conversation, 0 in Up next');
+    expect(field()).toHaveValue('');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await device.give();
+    expect(places()).toBe('0 in the conversation, 1 in Up next');
+    expect(field()).toHaveValue('');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each(['conflict', 'bad_request'])('comes back once where that is refused with %s too, and says why', async (code) => {
+    const device = await meets(no('conflict', BUSY));
+    await device.refuse(code, 'the terminal is busy');
+    expect(screen.getByRole('alert')).toHaveTextContent('the terminal is busy');
+    expect(screen.queryByText(BUSY)).toBeNull();
+    expect(field()).toHaveValue('/compact keep the plan');
+    expect(places()).toBe('0 in the conversation, 0 in Up next');
+    expect(asked('session.command')).toHaveLength(1);
+    expect(asked('session.send')).toHaveLength(1);
+  });
+
+  it.each([
+    { where: 'the device cannot hold it', refusal: no('conflict', BUSY), opened: { agent: older }, says: BUSY },
+    { where: 'it is refused for itself', refusal: no('bad_request', 'no such plan'), says: 'no such plan' },
+    { where: 'nobody can say whether it ran', refusal: no('timeout'), says: strings.errors.timeout },
+    {
+      where: 'the terminal it was typed into may have run it',
+      refusal: no('conflict', 'the terminal did not answer in time'),
+      opened: { agent: claudeAgent, control: 'shared' } as const,
+      says: 'the terminal did not answer in time',
+    },
+  ])('is not sent again where $where', async ({ refusal, opened, says }) => {
+    await meets(refusal, opened);
+    expect(asked('session.send')).toEqual([]);
+    expect(screen.getByRole('alert')).toHaveTextContent(says);
+    expect(field()).toHaveValue('/compact keep the plan');
   });
 });
 

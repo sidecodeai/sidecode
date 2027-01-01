@@ -6,6 +6,7 @@
  */
 import { useCallback, useRef } from 'react';
 import { ComposerBox } from '../../components/ComposerBox';
+import { OpenPopoversContext, useOpenPopovers } from '../../components/openPopovers';
 import { cx } from '../../lib/cx';
 import { agentLabel, strings } from '../../strings';
 import type {
@@ -28,7 +29,6 @@ import { VoiceMeter } from '../voice/VoiceMeter';
 import { composeAnswer } from './answering';
 import { attachHint } from './attach';
 import { isRead } from './attachments';
-import { CommandHint, CommandMenu } from './CommandMenu';
 import { commandQuery } from './commands';
 import { ComposerActions } from './ComposerActions';
 import { ComposerField } from './ComposerField';
@@ -43,16 +43,17 @@ import {
   fieldName,
   inTurn,
   queuesCommands,
+  queuesRefused,
   roundFace,
   takesFiles,
   waitsForReply,
 } from './composerState';
 import { DictationDialogs } from './DictationDialogs';
-import { PastSessionList } from './PastSessionList';
 import { useFieldFit } from './fieldFit';
 import { fillField } from './fillField';
 import type { SessionOptions } from './sessionOptions';
 import { SessionWords } from './SessionWords';
+import { SlashPanel } from './SlashPanel';
 import { EditingStrip } from './UpNext';
 import { useAppCommands } from './useAppCommands';
 import { useAttach } from './useAttach';
@@ -210,6 +211,8 @@ export function Composer({
     field.current?.focus();
   };
   const panel = useCommandPanel({ offer, text, onTake: complete, shut: showsPast });
+  /** A menu of the row is open, over the place of what a slash opens (`SlashPanel`). */
+  const [isCovered, countMenus] = useOpenPopovers();
 
   const voice = useComposerVoice({
     draftKey: key,
@@ -268,6 +271,7 @@ export function Composer({
     disabled,
     running,
     queues,
+    queuesRefused: queuesRefused(session, agent),
     commands,
     offer,
     runOwn: own.run,
@@ -385,113 +389,106 @@ export function Composer({
   return (
     <div className="composer-wrap">
       <div className="composer-bar">
-        {past.isOpen ? (
-          <PastSessionList past={past} />
-        ) : panel.rows.length > 0 ? (
-          <CommandMenu
-            rows={panel.rows}
-            agent={agentLabel(session.agent)}
-            highlight={panel.highlight}
-            listId={panel.listId}
-            optionId={panel.optionId}
-            running={running}
-            queues={queues}
-            onHighlight={panel.onHighlight}
-            onTake={panel.take}
-          />
-        ) : panel.named && past.words === null ? (
-          <CommandHint command={panel.named} />
-        ) : null}
-        <ComposerBox
-          boxRef={box}
-          className={cx('composer', voice.busy && 'dictating', soundAlone && 'sound-alone')}
-          expanded={expanded && !soundAlone}
-          above={
-            <>
-              <ComposerNotices
-                errors={wrong.errors}
-                onDismissErrors={() => wrong.say([])}
-                voice={voice}
-                hint={inTerminal && deviceOnline ? attachHint(agent, device) : null}
-              />
-              {editing ? <EditingStrip sending={returning} onCancel={cancelQueuedEdit} /> : null}
-              <ComposerFiles
-                files={attachments}
-                onRemove={(index) => useDrafts.getState().removeAttachment(key, index)}
-              />
-            </>
-          }
-          leading={
-            <ComposerPlus
-              sessionKey={key}
-              fieldRef={field}
-              disabled={disabled || voice.busy || returning}
-              onFiles={files ? attach : null}
-              history={history}
-              taken={disabled || editing !== null}
-              writing={voice.writing}
-            />
-          }
-          field={
-            <ComposerField
-              ref={field}
-              label={fieldName(session)}
-              text={text}
-              placeholder={placeholder}
-              disabled={disabled}
-              readOnly={returning}
-              ime={ime}
-              list={past.isOpen ? past : panel}
-              onHistoryKey={history.onKeyDown}
-              suggestion={
-                suggestion === null
-                  ? null
-                  : { text: suggestion, onTake: () => fillField(field, () => onEdit(suggestion)) }
-              }
-              onReach={voice.reachForField}
-              onEdit={onEdit}
-              onFiles={files && !returning ? attach : null}
-              onSubmit={submit}
-            />
-          }
-          options={
-            voice.busy ? (
-              <VoiceMeter voice={voice.controller} />
-            ) : (
-              <SessionWords
-                pickersRef={own.pickersRef}
-                session={session}
-                agent={agent}
-                queue={queue}
-                canEditQueued={onTakeQueued !== undefined && !disabled && editing === null}
-                onRemoveQueued={onRemoveQueued}
-                onEditQueued={(item) => void editQueued(item)}
-                onSetOption={onSetOption}
-              />
-            )
-          }
-          trailing={
-            canTakeOver(session, agent, deviceOnline) ? (
-              <button type="button" className="composer-takeover glass-flat" onClick={onTakeover}>
-                {strings.compose.takeOver}
-              </button>
-            ) : (
-              <ComposerActions
-                voice={voice}
-                canDictate={sttEnabled}
-                disabled={disabled}
-                face={face}
-                waitingFor={waitingFor}
-                onSubmit={submit}
-                turn={
-                  stoppable
-                    ? { onInterrupt: interrupts ? interrupt : null, stopping, onStop }
-                    : null
-                }
-              />
-            )
-          }
+        <SlashPanel
+          panel={panel}
+          past={past}
+          isCovered={isCovered}
+          agent={agentLabel(session.agent)}
+          running={running}
+          queues={queues}
         />
+        <OpenPopoversContext value={countMenus}>
+          <ComposerBox
+            boxRef={box}
+            className={cx('composer', voice.busy && 'dictating', soundAlone && 'sound-alone')}
+            expanded={expanded && !soundAlone}
+            above={
+              <>
+                <ComposerNotices
+                  errors={wrong.errors}
+                  onDismissErrors={() => wrong.say([])}
+                  voice={voice}
+                  hint={inTerminal && deviceOnline ? attachHint(agent, device) : null}
+                />
+                {editing ? <EditingStrip sending={returning} onCancel={cancelQueuedEdit} /> : null}
+                <ComposerFiles
+                  files={attachments}
+                  onRemove={(index) => useDrafts.getState().removeAttachment(key, index)}
+                />
+              </>
+            }
+            leading={
+              <ComposerPlus
+                sessionKey={key}
+                fieldRef={field}
+                disabled={disabled || voice.busy || returning}
+                onFiles={files ? attach : null}
+                history={history}
+                taken={disabled || editing !== null}
+                writing={voice.writing}
+              />
+            }
+            field={
+              <ComposerField
+                ref={field}
+                label={fieldName(session)}
+                text={text}
+                placeholder={placeholder}
+                disabled={disabled}
+                readOnly={returning}
+                ime={ime}
+                list={isCovered ? undefined : past.isOpen ? past : panel}
+                onHistoryKey={history.onKeyDown}
+                suggestion={
+                  suggestion === null
+                    ? null
+                    : { text: suggestion, onTake: () => fillField(field, () => onEdit(suggestion)) }
+                }
+                onReach={voice.reachForField}
+                onEdit={onEdit}
+                onFiles={files && !returning ? attach : null}
+                onSubmit={submit}
+              />
+            }
+            options={
+              voice.busy ? (
+                <VoiceMeter voice={voice.controller} />
+              ) : (
+                <SessionWords
+                  pickersRef={own.pickersRef}
+                  session={session}
+                  agent={agent}
+                  queue={queue}
+                  canEditQueued={onTakeQueued !== undefined && !disabled && editing === null}
+                  onRemoveQueued={onRemoveQueued}
+                  onEditQueued={(item) => void editQueued(item)}
+                  onSetOption={onSetOption}
+                />
+              )
+            }
+            trailing={
+              canTakeOver(session, agent, deviceOnline) ? (
+                <button type="button" className="composer-takeover glass-flat" onClick={onTakeover}>
+                  {strings.compose.takeOver}
+                </button>
+              ) : (
+                <ComposerActions
+                  voice={voice}
+                  canDictate={sttEnabled}
+                  disabled={disabled}
+                  face={face}
+                  waitingFor={waitingFor}
+                  onSubmit={submit}
+                  turn={
+                    stoppable
+                      ? { onInterrupt: interrupts ? interrupt : null, stopping, onStop }
+                      : null
+                  }
+                />
+              )
+            }
+          />
+        </OpenPopoversContext>
       </div>
       <DictationDialogs asks={voice.asks} />
       {own.renaming ? <SessionRenameDialog session={own.renaming} onClose={own.onRenamed} /> : null}

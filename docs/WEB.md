@@ -2318,9 +2318,10 @@ gives way to a one-line hint in the same place, naming the command and where its
 - **The device** gets `session.command {name, argument?}` through `useChat.runCommand`, by the name
   and never by an alias. `runCommand` mints the request id, puts the row in the timeline under it
   before the request leaves (A12, exactly as a message does), and marks it accepted when the gateway
-  answers; a refusal takes the row away again and is said over the field, in the device's words. When
-  no answer comes (`unanswered` in `src/stores/outbox.ts`), the command has run if the device's own row
-  is there under that id, and is told as failed if it is not.
+  answers; a refusal takes the row away again and is said over the field, in the device's words, unless
+  it is for a turn that has just begun (below). When no answer comes (`unanswered` in
+  `src/stores/outbox.ts`), the command has run if the device's own row is there under that id, and is
+  told as failed if it is not.
   One with `anytime`, such as `/status`, goes so during a turn too; what becomes of any other then is
   below, under **While a turn runs**.
 - **A terminal** alone knows it, or the conversation has no control for that command of the app's:
@@ -2338,6 +2339,11 @@ at a time: its row goes when Up next has it, and the device's comes under the sa
 told in the device's words all the same, as one of `session.command` is, behind a Retry and a Cancel
 too (`agentLine.ts`): only the device knows what was in the way in a terminal. The files in the field
 stay there, as they do for any command.
+A turn can begin before the page hears of it. The device then refuses the `session.command` with
+`conflict`, nothing of it has run, and where the agent lists the capability the line is sent once more,
+into the queue. Only a refusal of that one comes back into the field. In an attached Claude Code, where
+the device types the command into the terminal, every `conflict` does (`queuesRefused` in
+`composerState.ts`): it is for whoever sits there, and comes too where the command may have run.
 No row of the list dims, and the panel grows the footer "Runs when the turn ends" while one of them
 would wait. Where the agent does not list it nothing is sent: the rows that would wait dim, the footer
 is "Available when the turn finishes", and Send answers with that same sentence over the field rather

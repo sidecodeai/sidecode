@@ -21,6 +21,14 @@
   }
 }
 
+/*
+ * What a slash opened does not show while a menu of the row is open over its place (`SlashPanel.tsx`), nor between
+ * two of them: the press on the next one's word shuts the first as it begins, and opens the other as it ends.
+ */
+.composer-bar:has([aria-haspopup]:active) > .slash-panel {
+  visibility: hidden;
+}
+
 .command-list {
   /* A row is its line and the 7 px over and under it: 34 px at the app's own text size. */
   --row: calc(20em / 13 + 14px);

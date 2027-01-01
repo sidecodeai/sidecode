@@ -7,7 +7,7 @@
 import { agentLabel, strings } from '../../strings';
 import type { AgentInfo, QuestionEvent, QueuedMessage, Session, SharedSettingKey } from '../../protocol/types';
 import type { Draft } from '../../stores/drafts';
-import { canAttachShared, canInterruptShared, canSetShared, canSteer } from './attach';
+import { canAttachShared, canInterruptShared, canSetShared, canSteer, isTyped } from './attach';
 
 /** The turn waits for the person, on a card in the transcript. */
 export const cardWaits = ({ state }: Pick<Session, 'state'>): boolean =>
@@ -63,6 +63,13 @@ export const takesFiles = (session: Session, agent: AgentInfo | null): boolean =
 /** A85: whether a command sent while a turn runs waits for its end. Else the device refuses it then. */
 export const queuesCommands = (agent: AgentInfo | null): boolean =>
   agent?.capabilities.includes('queue_commands') ?? false;
+
+/**
+ * A85: whether a command that is refused with `conflict` goes into the queue instead, as nothing of it has run.
+ * One that is typed into a terminal can have run all the same, and the reason is for whoever sits there.
+ */
+export const queuesRefused = (session: Session, agent: AgentInfo | null): boolean =>
+  queuesCommands(agent) && !isTyped(session, agent);
 
 interface PlaceholderInput {
   session: Session;

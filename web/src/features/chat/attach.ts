@@ -21,6 +21,13 @@ import type { AgentInfo, AttachMode, Session, SharedSettingKey } from '../../pro
 export const isShared = (session: Session): boolean => session.control === 'shared';
 
 /**
+ * A40: whether the device drives the session by typing into its terminal, which is an attached Claude Code's
+ * alone. Any other attachment takes a call, and that has landed or it has not.
+ */
+export const isTyped = (session: Session, agent: AgentInfo | null): boolean =>
+  isShared(session) && agent?.attach === 'channel';
+
+/**
  * A10 §4.4: Stop needs the `interrupt` capability *and* a device that reports
  * `shared_interrupt`. The Codex daemon calls it; an attached Claude terminal
  * is typed an Escape (A42), and a device with no shim reports neither.

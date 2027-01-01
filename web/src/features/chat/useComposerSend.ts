@@ -6,6 +6,7 @@
  */
 import { useCallback } from 'react';
 import { answerRefusal, sendRefusal } from '../../lib/errors';
+import { RequestError } from '../../lib/ws';
 import { strings } from '../../strings';
 import type { SendMode } from '../../protocol/frames';
 import type { Command, QuestionAnswers, QuestionEvent } from '../../protocol/types';
@@ -27,6 +28,8 @@ interface Options {
   running: boolean;
   /** A85: the device holds a command until the turn ends (`queuesCommands`). */
   queues: boolean;
+  /** It does so with one that it has refused for a turn, too (`queuesRefused`). */
+  queuesRefused: boolean;
   /** What the session's agent offers now. */
   commands: readonly Command[];
   /** What a first word may name now; null while the field is not a command's. */
@@ -56,6 +59,7 @@ export function useComposerSend({
   disabled,
   running,
   queues,
+  queuesRefused,
   commands,
   offer,
   runOwn,
@@ -130,6 +134,22 @@ export function useComposerSend({
   );
 
   /**
+   * A85: a turn can begin before the page hears of it. The device refuses the command for it, and the line goes
+   * into the queue after all, as one that is sent while the turn is shown. It is sent for that once.
+   */
+  const runOrQueue = useCallback(
+    async (line: string, run: () => Promise<void>) => {
+      try {
+        await run();
+      } catch (err) {
+        if (!queuesRefused || !(err instanceof RequestError && err.code === 'conflict')) throw err;
+        await onSend(line, [], 'queue');
+      }
+    },
+    [queuesRefused, onSend],
+  );
+
+  /**
    * A27: a first word the session offers is a command, not a message. While a
    * turn runs it waits in the queue as the line it is (A85). A device that cannot
    * hold it refuses it then, so the composer says so itself rather than spending
@@ -150,10 +170,11 @@ export function useComposerSend({
       } else if (how !== 'now') {
         sendNow(how, line);
       } else if (onRunCommand) {
-        dispatch(line, () => onRunCommand(command.name, argument), commandRefusal);
+        const run = () => onRunCommand(command.name, argument);
+        dispatch(line, () => runOrQueue(value, run), commandRefusal);
       }
     },
-    [running, queues, editing, onRunCommand, forget, say, dispatch, sendNow],
+    [running, queues, editing, onRunCommand, forget, say, dispatch, runOrQueue, sendNow],
   );
 
   /** A82: one of the app's own opens its control. Words it cannot use stay in the field, with why. */

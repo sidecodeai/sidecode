@@ -632,7 +632,8 @@ export const useChat = create<ChatState>((set, get) => ({
    * composer, which reports it under the field. The answer can take longer than
    * anybody waits for one, as a device from before A85 has it only once the agent
    * is through; by then its own row says that the command has arrived. One that
-   * waits its turn goes by `send`, as the line it is (A85).
+   * waits its turn goes by `send`, as the line it is (A85), and so does one that
+   * was refused over a turn nobody here had heard of.
    */
   runCommand: async (key, name, argument) => {
     const id = requestId();
