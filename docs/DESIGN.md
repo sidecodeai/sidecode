@@ -221,19 +221,26 @@ the scroll position; the web leaves Back and Forward to the browser, and [WEB.md
 which client a machine runs: they update the app on their phone, and the machines follow. The
 gateway serves one client build and says which (`GET /api/config` `client.build`); a device reports
 the build it runs in every `hello`; and when the two differ the **gateway** asks the device to
-update, on its own, once the device has been quiet for two minutes (A56) — no row to notice, no
+update, on its own and without cutting any work short (A86) — no row to notice, no
 button to press. The device row therefore shows no client version and never "Update available". It
 says "Updating…" while the update runs and "Update failed · <reason>" when it did not come back, and
 only then offers **Retry update**, which asks once more exactly as the automatic attempt did. The
 reason is the device's own sentence as it came, or the gateway's, that the device did not come back,
 which is said in the reader's language  (设备没有重新连上). A device that cannot update itself (installed
-from source) is left alone and shows nothing. The gateway tries once per build it serves. It waits
-while a session the device drives or is attached to is running, waiting on the person or holding
-queued messages, and starts its two minutes over whenever that changes; it asks a machine that is
-never quiet once, after six hours; and it gives up after a failure until a person retries or a newer
-build arrives, so a machine that keeps failing is shown, not hammered. The device's own page states
-no client version and no build either , and the only thing it says about
-the client is the same "Updating…" or "Update failed · <reason>" the row says, with Retry beside it.
+from source) is left alone and shows nothing. The gateway asks a machine that has been quiet for two
+minutes (A56), and a busy one after ten, because one whose terminals work day and night is never
+quiet. It asks again until the machine has the build, and it gives up after a failure until a person
+retries or a newer build arrives, so a machine that keeps failing is shown, not hammered. The
+device's own page states no client version and no build either, and the only thing it says about the
+client is the same "Updating…" or "Update failed · <reason>" the row says, with Retry beside it.
+
+**An update does not show in a conversation** (A86). What runs in a terminal goes on while the
+device's client is replaced, and the app shows it going on: the same turn and its running time, the
+same approval or question, still to be answered, and Up next as it was. Nothing says that the
+session finished or stopped, or that the computer went offline. What the restart would cut short is
+waited for instead: an agent the device runs itself, while it works or waits on the person, and a
+terminal opened from an app. A message sent at that moment goes out once the device is back, and
+until then it stands in the conversation as any message on its way does.
 
 **An update leaves the device as a fresh install would.** The Retry confirmation names what it
 would install ("Update <name> to 1.4.6?") because a person about to retry deserves to know, and the

@@ -90,14 +90,17 @@ as an app on `WS /ws/app` with `Authorization: Bearer <token>`:
     `control: "shared"` and takes a message from the app. For Codex, `rc-client codex setup`, then a
     bare `codex` in a scratch repository appears as `control: "shared"` too. Never run
     `rc-client uninstall` or `service remove` on a machine that carries a real installation.
-12. Continuity (A56): keep a session running with its conversation open in the web app, then swap
+12. Continuity (A56, A86): keep a session running with its conversation open in the web app, then swap
     the gateway once (`docker compose build gateway`, `docker compose up -d --force-recreate
     gateway`; the first swap onto A56 has no restart grace, so use a later one). The transcript
     keeps its rows and the reader's place, holds everything the session did meanwhile once and in
     order, and the device row stays online; the gateway logs `session subscribed` and `session
-    caught up` for the session. Then serve a newer client build while a turn runs: the device keeps
-    its old build until the session has been quiet for two minutes, and the gateway then logs
-    `automatic client update`.
+    caught up` for the session. Then serve a newer client build while a turn runs in the terminal of
+    step 11, with a message in Up next, and an approval is on screen in a second terminal. Ten
+    minutes after the device is back the gateway logs `automatic client update`. The turn goes on as
+    the same turn, the approval can still be answered, and the message goes in once. With a session
+    started from the web app the update waits for the end of its turn. The client logs `wrote down
+    what the next client takes up` and `took up what the last client left`.
 13. Closed terminals (A72): with the shim as in step 11, open `claude` in a terminal and close the
     window before typing anything: no untitled row stays in the web app. Do it again after a first
     message and close the row in the web app: it goes to the Archive. In another `claude`, press

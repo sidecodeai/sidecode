@@ -98,7 +98,8 @@ directory to your `PATH` to call it by name.
 ~/.rc-client/
   config.toml               gateway_origin, device_id, device_token, name, proxy   (0600)
   venv/                     the private Python environment the installer creates
-  state/rc-client.sqlite3   sessions, events, request idempotency, tail offsets, pending resumes
+  state/rc-client.sqlite3   sessions, events, request idempotency, tail offsets, pending resumes,
+                            and what a daemon that stopped left for the next one (A86)
   state/client-build        the SHA-256 of the wheel this client was installed from   (0600)
   state/attachments/        files received with a message, one folder each, kept a week at most
   state/uploads/            files on their way here ahead of their message (A78)
@@ -185,9 +186,6 @@ log out unless lingering is enabled:
 loginctl enable-linger $USER
 ```
 
-The Linux path has not been exercised: neither `rc-client service install` nor the systemd unit has
-been run on a real machine.
-
 **One daemon runs per home.** The daemon takes an exclusive `flock` on `state/daemon.lock` before it
 opens a socket or dials the gateway, and holds it until its sockets have been removed on the way
 out. It has to: each daemon unlinks the channel and pi sockets as it starts and as it stops, so a
@@ -202,10 +200,16 @@ systemd start such a loser again each time it gives up, about every 25 seconds, 
 exits. A filesystem that cannot lock logs `single-instance lock unavailable` and the daemon runs
 without the lock.
 
-**A stop goes through every part of the daemon**: detection, the agents' services, the scans, the
-sockets, the sessions and the link. A part that fails is logged as
-`a part of the daemon did not stop as it should`, with its name under `stopping`, and the next one
-follows; the registry is written and the lock let go of at the end in any case.
+**A stop goes through every part of the daemon.** What acts on the sessions comes to rest first:
+detection, the resumes, the requests under way, the readers of the transcripts, what Codex's
+app-server says and the channel socket. Then what the next daemon goes on from is written to the
+registry (see "Replacing the client while agents work"). The agents' services, the sessions, the
+other sockets and the link follow, because ending an agent's process can take longer than the
+service manager waits. From the start of the stop a request that acts through an agent, or that
+changes a queue or a resume, is refused with `agent_unavailable`, "this device is stopping". A part
+that fails is logged as `a part of the daemon did not stop as it should`, with its name under
+`stopping`, and the next one follows; the registry is written and the lock let go of at the end in
+any case.
 
 ## A terminal on the device (A38)
 
@@ -257,8 +261,9 @@ the device answers `unsupported`. `tests/test_files.py` covers it.
 ## Updating a device
 
 Bringing a host to a newer client used to mean going to that machine and re-running the installer,
-then pressing Update on a row (A22). The gateway now does it itself (A36): the device is asked the
-moment it says `hello` with a build that is not the one the gateway serves, and a person is only
+then pressing Update on a row (A22). The gateway now does it itself (A36): it asks a device whose
+`hello` names a build that is not the one it serves, once that device has been quiet for two
+minutes, and a busy one after ten (PROTOCOL.md 7.4). A person is only
 involved when that failed.
 
 The installer writes the SHA-256 of the wheel it installed to `state/client-build`, and the daemon
@@ -266,7 +271,8 @@ reports it as `client_build` in every `hello`. The gateway reports the wheel *it
 way in `GET /api/config`. A client installed from a source checkout has no build file, reports
 `null`, and is left alone. The device does not know or care who asked: a `device.update` from the
 gateway (`from: "gateway"`) and one an app sends to retry a failure are answered and carried out the
-same way.
+same way. The gateway's own also carries `notify: true`, with which it asks for a word once an
+update that was refused can go in (below).
 
 `device.update {build}` is answered before anything is installed:
 
@@ -274,24 +280,41 @@ same way.
 | --- | --- |
 | `unsupported` | there is no build file, so this client was not installed from a wheel |
 | `conflict` "already on this build" | the requested build is the one it is running |
-| `conflict`, counting them | a session is in use: one it drives that is starting, running or waiting on you, or a terminal session it is attached to that has a turn open, a prompt on screen or a message waiting |
+| `conflict` "an update is already running" | another one is under way |
+| `conflict` "this device is stopping" | the daemon is on its way out; the next one says `hello` with the build it runs, and is asked then |
+| `conflict`, counting them | a restart would cut a session short: one whose agent the daemon runs itself that is starting, running or waiting on you, or one the daemon is in the middle of doing something to |
 | `conflict`, counting them | a terminal it runs for an app (A38) is open |
 | `{accepted: true, from}` | otherwise, with the build it is leaving |
 
-What counts as in use is what the restart would take from the person: the daemon holds the turn it
-is reading, the approvals and questions it relays and the Up next queue in memory, and a shell it
-runs ends with it. So an attached terminal session counts while its CLI has a turn open (its
-subagents and background tasks included), while an approval or a question is pending, while its
-Up next queue is not empty and while a message steered into the turn is waiting to be handed over,
-and a session the device drives counts for a non-empty queue as well. A session with a message on its
-way counts too, because that message may be starting its agent. Otherwise only a session something
-holds does, a process the device runs for it or a bridge attached to it: messages queued for a
-session nothing holds wait for the next send, which resumes it, and an update does not change
-that. A terminal CLI that is sitting at its prompt does not count either, and nothing the person
-types in the terminal is the daemon's to wait for. The gateway asks only once the device has been
-quiet for a while (A56), judging by the
-states and queue counts it indexes, so this is also the answer for what that index cannot show, a
-message steered into a turn and a shell, and for a gateway that asks anyway after waiting too long.
+What counts as in use is what the restart would cut short (`sessions/busy.py`, A86). An agent the
+daemon runs itself ends with it, and so does a shell. A turn of Grok, or of a pi in a terminal,
+would go on, but the next daemon cannot take it up, so it counts as well, and so does one of Codex
+in a thread whose history Codex does not list. Claude Code in a terminal the daemon is attached to
+goes on and is taken up, and the same holds for Codex on a shared app-server that outlives the
+service. Their sessions count only for the moments in which the daemon is doing something to them: a
+message going in, a command it has typed and the transcript does not show yet, the answer to a
+`Stop` hook, the look for the usage-limit menu and a key pressed in it. So does a card whose hook is
+from before A86, for as long as it is up, since that hook would ask no other daemon. A request that
+starts work counts from its arrival. Messages in Up next, or steered into a turn, do not count,
+because the next daemon has them.
+
+**The device looks for the moment itself** (`device_update.py`). On a computer that always has work
+the moment can be as short as the one between two queued messages. So a device that has refused a
+request with `notify: true` looks every second, and also before it starts the next queued message,
+or a resume that is due, of a session whose agent ends with the daemon. Once nothing holds the
+update back it says `update.ready` and keeps the moment for five seconds: nothing starts by itself
+then, while a request from an app is served as always. It says so again thirty seconds later at the
+earliest.
+
+**Nothing new starts while an update installs.** From the accepted request on, one that starts work
+is refused with `agent_unavailable`, "this device is updating; try again in a moment". The gateway
+keeps such requests back meanwhile, so an app hardly ever sees that. Nor is a command in Up next
+typed into a terminal then, for the restart could come between its keys. A `hello` the daemon says
+in that time, because its link was cut, carries `updating: true`, so the gateway does not take it
+for the end of the update. What waits in the queue of a session whose agent ends with the daemon
+goes out through the next one. All of it goes on where the update fails, and after five minutes in
+any case, as long as the gateway waits: an updater that hangs must not keep the computer from its
+work. Another update is refused until that updater has come to its end.
 
 Accepting spawns `rc-client self-update --build <sha>` in its own session, so the updater outlives
 the service restart it performs at the end. The updater downloads
@@ -327,6 +350,137 @@ Everything the updater prints goes to `logs/update.log`, never the gateway token
 the process it spawned: if it exits non-zero, the daemon is still alive to send `update.failed` with
 the log's last line, and the app shows it on the device row. If the daemon never comes back at all,
 the gateway gives up after five minutes and marks the device failed on its own.
+
+Where the updater is through and nothing has restarted the daemon a minute later, as for one that no
+service manager runs, the daemon sends `update.failed` with "the new version is installed, but
+nothing has restarted rc-client; restart it on the computer", and goes on. The `client_build` of its
+`hello` is the build the process runs, which it has read at its start, and not what
+`state/client-build` says by then.
+
+## Replacing the client while agents work
+
+An update, a restart or a stop of the service ends the daemon and not the work beside it (A86).
+Claude Code in a terminal is a process of that terminal, and the shared app-server Codex works in is
+a process of its own, so both go on while no daemon runs. What would be lost is what the daemon knew
+of them in memory alone. One that stops in order therefore writes that down, and the next one takes
+it up before it says anything: its first `hello` says of such a session what the last one said, a
+card keeps its ids and can still be answered, and a turn ends once, when it ends.
+
+**What is written down** is one row of the registry (`sessions/carried.py`). It has the messages in
+Up next of every session, with their files (`carried_items.py`). Of an attached Claude Code it has
+what the daemon knows of it (`carried_shared.py`): who began the turn, the subagents at work, the
+approvals, the question, the plan and the usage-limit menu with their cards, the message on its way
+to the CLI, those steered into the turn, and where the reader of its transcript stands
+(`agents/claude/tail_state.py`). Of a session at work in an agent's own service it has what the
+runner says of itself (`Outlives` in `agents/base.py`).
+
+It is written once nothing acts on a session any more, and it is on the disk before the first agent
+is ended. The requests under way have two seconds to come to their end, the pass that reads the
+transcripts three, and the frames on the channel socket one. Whatever holds that up, eight seconds
+into the stop it is written as things stand then, because launchd kills the daemon after twelve, and
+once more when they have come to rest. Nothing is published of a session that goes on, neither the
+end of its turn nor an expired card. One that cannot be written down ends with the daemon as if
+there were no next one: its cards expire and its waiting messages are gone. A daemon that is killed
+writes nothing, and the next one derives what it can from the transcripts.
+
+**The next daemon takes it up** (`sessions/carry_over.py`) once it has loaded the stored sessions
+and before it opens the channel socket. The row is deleted as it is read, so it is good for one
+start. A daemon that is asked to stop while it starts therefore comes to the end of its start first,
+and its stop writes another. A daemon from before A86 leaves the row there, so the last thing a
+daemon does is to note how far the history of each session in it goes: one whose history has gone on
+since is left as it is. What the record says of an agent's work is believed for ten minutes. The
+messages in Up next are the person's and come back however old it is. Where something may take only
+so long to show, that time stood still while no daemon ran. The reader of a transcript goes on
+behind the last row it had read, so what the CLI wrote meanwhile is published once.
+
+**What is waited for.** The other side of a session comes to the new daemon in its own time. Until
+then the session stands as it was left:
+
+| What | How it comes back | Waited for |
+| --- | --- | --- |
+| The bridge of the CLI | It dials again, at most five seconds apart | 20 s |
+| The proxy of its terminal | It dials again, at most two seconds apart | 20 s |
+| The hook behind a question or a plan | It asks the next daemon, every half second for a minute, under the `id` it gave its question (`channel/hook.py`) | 20 s |
+| An agent's own service | It reaches its agent and has the session again | 180 s |
+
+What is in Up next stays there until then. A request waits for up to five seconds: a message, a
+command, Stop, an approval, an answer and a change of settings for the bridge and the terminal, or
+for the agent's service, the answer to a card for its hook as well, and Close for the service alone.
+After that it is refused with `timeout`, "the terminal for this session has not reconnected yet; try
+again in a moment" or "this session has not been taken up again yet; try again in a moment", and
+nothing was done.
+
+**What does not come back** is let go of as it is when it goes while a daemon runs:
+
+- A CLI whose bridge does not dial is given back, to the terminal while its process is there, and
+  otherwise to the device or to nobody. One that has ended, or whose pid another process has by now,
+  is not waited for.
+- A CLI that went to another session meanwhile is attached there, and the session it left is let go
+  of.
+- In either session its transcript is read to the end first, for up to ten seconds, because what the
+  CLI wrote last says how its turn ended.
+- A permission prompt that was answered in the terminal meanwhile has no card. It comes all the
+  same, since the bridge keeps the last 64 frames for the next daemon, and is dropped where the
+  transcript shows that its call has ended.
+- The background tasks the last `Stop` counted are let go of where the transcript shows a later
+  turn: no daemon heard the hooks of that one.
+- A question whose hook does not come back expires. A plan stays, as when its hook ends while a
+  daemon runs, until the transcript shows how it was answered in the terminal.
+- Where the agent's service has not taken a session up in time, its cards expire and its turn ends
+  as `stopped`.
+- After more than ten minutes an attached session is given back at once. Up next stays.
+
+Where the agent ended with the daemon, the messages in Up next of a session the device holds go out
+by themselves once that agent can be started again, if the next one was about to go out as the
+daemon stopped. Otherwise they wait for the person, over a later restart as well: where the stop cut
+a turn off, as one by hand can, only they know what that left undone. So they do after more than ten
+minutes.
+
+**Codex goes on in the shared app-server**, and so does what it asks. The daemon that stops takes in
+nothing more of it, has two seconds to pass on what it has heard, and leaves an open request
+unanswered. What the runner says of itself (`agents/codex/daemon/left.py`) is Codex's ids of the
+turn and of the last ones that ended, the items under way and how much of each has gone out, the
+cards, the prompts whose echo is still to come and the subagents at work. Each of these sessions has
+its runner again as soon as the next daemon has reached the app-server. The runner resumes the
+thread (`joining.py`) and asks `thread/turns/list` and `thread/items/list` for what came after the
+last item the apps have (`missed.py`), and asks again after one second and after three when the
+answer is late, or is refused for a reason that may pass. That goes the way of every live
+notification, in its order, and an item or a turn that has ended is not told again (`standing.py`).
+Codex raises its open requests once more behind its answer to the resume: one about the same item is
+the card the apps have, and a card that is not raised again within three seconds was answered
+elsewhere and expires. Until the thread is joined the session counts as working: Stop and a steered
+message go to the turn whose id is known, and any other message waits in Up next. A Stop for a turn
+whose id nobody has heard waits five seconds for it and is refused with `timeout` then, "codex has
+not answered yet; try again in a moment". A thread Codex does not let the daemon into is asked for
+again for 150 seconds, an archived one is given up at once. On Linux the control group of the
+app-server tells whether it outlives the service (`server_process.py`).
+
+**What is not covered.** An agent the daemon runs itself ends with it, so its turn holds an update
+back. So do an open device terminal, a turn of Grok or of a pi in a terminal, which the next daemon
+cannot take up, and a turn of Codex in two cases. One is a thread that Codex keeps in its older
+history mode, as it does with those that a version before about 0.154 began. It refuses
+`thread/items/list` for them, so what it says and does there while no daemon runs would be in no
+app. Its answers to `thread/start` and `thread/resume` name the mode (`historyMode`, checked with
+Codex 0.180.0); one that names none counts as the older. The other, on Linux, is an app-server that
+the daemon could start in its own service only, where systemd ends it with the service (see "When
+there is no daemon"). A stop by hand asks nobody: it ends the daemon's own agents in the middle of
+their turn, and a turn that goes on though the next daemon cannot take it up begins once more in the
+apps. The first update from a client older than A86 goes by that client's rule. It waits for an
+instant in which nothing works, and nothing is written down for the next one. Where a turn of an
+attached Claude Code ended while no daemon ran and the next one began, the apps see one turn that
+goes on, with everything that was said in both, as they do when a prompt follows within the two
+seconds between two looks at the transcript.
+
+`tests/test_carry_over.py` runs two daemons in a row on one registry with a CLI between them,
+`tests/test_carry_over_terminal.py` the same with the keys of its terminal and the usage-limit menu,
+`tests/test_carry_over_moments.py` with what the stop or the start comes upon and what happened
+between them, and `tests/test_carry_over_service.py` with an agent's service and with an agent of
+the daemon's own. `tests/test_carried_record.py` is about the record, `tests/test_shutdown.py` about
+when it is written, and `tests/test_device_update.py` about the moment an update waits for. For
+Codex the same is in `tests/test_codex_over_restart.py`, `test_codex_cards_over_restart.py`,
+`test_codex_joining.py`, `test_codex_left.py`, `test_codex_missed.py` and `test_codex_reviews.py`,
+and `test_codex_replaced_anywhere.py` has one conversation in which the daemon is replaced after
+each step in turn.
 
 ## Agent discovery
 
@@ -621,11 +775,13 @@ device; its `queue` entry says how many there are as `attachments`, only when th
 apps offer such an entry Remove and not Edit. Every way into a queue — the hub's, an attached Claude
 session's, and the device's own re-holds — goes through `rc_client/sessions/queue.py`.
 
-A queue lives in the memory of the process that runs the daemon, so a restart loses it, and a
-restored session starts with a count of zero. The gateway keeps the last `queue` snapshot it was
-told for each session, and one that did not restart with the device would go on serving the old one
+A queue lives in the memory of the process that runs the daemon. One that stops in order leaves it
+to the next, every message with its files, its place and its `ts` (A86, see "Replacing the client
+while agents work"). One that is killed loses it, and its sessions come back with a count of zero.
+The gateway keeps the last `queue` snapshot it was told for each session, and one that did not
+restart with the device would go on serving the old one
 to every app that subscribes, entries that answer `not_found` when removed. So the daemon notes
-which sessions had something held when it last stopped, and once the gateway link is up, before the
+which sessions had something held that it was not left, and once the gateway link is up, before the
 first terminal scan, publishes a `queue` event with an empty `pending` for each, and the summary
 that follows a queue change, which leaves `updated_at` alone: a session that comes back empty is
 not one that was touched. It says so once per run, and nothing is said while the link is down, since
@@ -842,7 +998,8 @@ Grok runner also tells its service when a turn of the device's starts (`on_turn_
 
 `hub.load` restores a held session that is not archived as `remote` and `idle`, with no runner;
 the next message starts the process. Every other session comes back `none`, `stopped` when it is
-archived. A session launched or continued before A58 carries no flag, so it comes back `none` and
+archived. One whose agent went on without the daemon is then put back as it was left (A86). A
+session launched or continued before A58 carries no flag, so it comes back `none` and
 goes to the Archive when nothing holds it, as it always did. The store says nothing reliable about
 which sessions were `remote` when the previous daemon stopped — the last `control` it kept can be
 weeks old — so the restart that installs A58 restores none of them as `remote`, and the next message
@@ -1049,17 +1206,18 @@ own a moment later, and a turn that ended in between would be announced as finis
 the prompt takes over, and the `Stop` of the turn it starts closes the turn once. The late end of a
 subagent already let go for its silence has no such prompt to wait for, and leaves the session as it
 is. An end heard for an id never heard starting — an agent of Claude Code's own, such as a prompt
-suggestion, or one begun before the daemon — changes nothing, the turn's own end included. A bridge
-registering again for the same session keeps the queue, and, when it is the same CLI process (a
-known pid that is the same), what that CLI is doing — the turn, the subagents and the count — which
-starting over would show as a turn finished and begun again at the next read, up to ten seconds
-later, and the prompts and the question it still waits on, which must stay answerable; the
-transcript is read at once after every registration. Another process registering for the session
-takes none of it over, and what the old one waited on expires. A question or an approval still
-outranks all of it. The hooks sit in the settings file with `PostToolBatch`, so a CLI too old for
-it, or whose version cannot be read, has none of them and keeps the rules above, as does one started
-before the file gained them, until it is started again. Not counted: a subagent that has finished
-its turn and waits on a background shell of its own, since shells are not.
+suggestion, or one begun before a daemon that was left no word of it (A86) — changes nothing, the
+turn's own end included. A bridge registering again for the same session keeps the queue, and, when
+it is the same CLI process (a known pid that is the same), what that CLI is doing — the turn, the
+subagents and the count — which starting over would show as a turn finished and begun again at the
+next read, up to ten seconds later, and the prompts and the question it still waits on, which must
+stay answerable; the transcript is read at once after every registration. Another process
+registering for the session takes none of it over, and what the old one waited on expires. A
+question or an approval still outranks all of it. The hooks sit in the settings file with
+`PostToolBatch`, so a CLI too old for it, or whose version cannot be read, has none of them and
+keeps the rules above, as does one started before the file gained them, until it is started again.
+Not counted: a subagent that has finished its turn and waits on a background shell of its own, since
+shells are not.
 
 **Claude Code.** The CLI writes each subagent's transcript under the session's own directory,
 `<project>/<session id>/subagents/agent-<id>.jsonl`, beside an `agent-<id>.meta.json` that names the
@@ -1526,7 +1684,7 @@ time fires on waking.
 | The time passes, and the session waits at the usage-limit menu the device drives, and at nothing else | `fired`: one Escape closes the menu, then the prompt goes. Where the keyboard is in use, the menu was just answered in the terminal or the Escape did not close it, no prompt goes and it is `rescheduled` a minute on, as for a `conflict` below |
 | The time passes, scheduled as `shared`, and the session reads as held by nobody (`control: "none"`) | `rescheduled` a minute on, and again, up to three times; after the third, `dropped` ("The terminal that owned this session was closed.") |
 | The resumed turn hits the limit again | `rescheduled` with `attempts + 1`; after the third such turn, `dropped`. A resume Claude Code's own continue took the place of is not counted and ends no count, and after `dropped` its giving up on that turn brings none back. A message or a command from an app, or a turn that ends without the limit, starts the count again |
-| A turn the person typed in the terminal hits the limit | The count starts again: `scheduled`, or `rescheduled` with `attempts: 0` where a resume was still to come. The row of what they typed has to say so, so a turn the device begins to read in the middle, after a restart, is not taken for theirs; nor is one of the device's own resume, or one Claude Code goes on with by itself |
+| A turn the person typed in the terminal hits the limit | The count starts again: `scheduled`, or `rescheduled` with `attempts: 0` where a resume was still to come. The row of what they typed has to say so, so a turn the device begins to read in the middle, as after a crash, is not taken for theirs; nor is one of the device's own resume, or one Claude Code goes on with by itself |
 | The time passes, and the send is refused as the terminal's (`conflict`), or because a live terminal CLI holds the session and its bridge has not reconnected, or because the process table could not be read (`timeout`) | `fired`, then `rescheduled` a minute on, and again, up to three times; the next refusal is `dropped`, with that refusal's own message |
 | The person sends a message or runs a command, one that only looks aside (A82) | `cancelled` ("you sent a message") |
 | A `shared` session's Claude Code, 2.1.234 or later, says that it goes on by itself (see below) | none is scheduled for the stop, and a pending one is `cancelled` at once ("Claude Code continues by itself once the limit resets"): a prompt would be a second continue (A63). Without its word, or for a version the device cannot read, the resume stays |
@@ -1565,21 +1723,22 @@ the answer to `/rate-limit-options`, which they are not. Recorded with 2.1.358:
 
 While it goes on by itself there is no `resume` event, so no `limit_reached` push either.
 
-A resume is not asked for again by anybody, and just after a daemon restart every session reads as
-held by nobody, or as `remote` with no process when the device holds it (A58), until the scan finds
-its CLI and its bridge dials back, then as the terminal's, then as shared. So three outcomes are a
-restart's wait and not an answer, and are put off a minute at a time, up to three times, before the
-resume is dropped: a session scheduled as `shared` that reads as `control: "none"`, a send refused
-with `conflict`, which is what a session the scan shows as the terminal's, or a CLI the shim did
-not start, answers (see "A send never resumes a session a terminal holds"), and the guard's own
-`timeout`, a bridge that has not reconnected or a process table that could not be read. The tries
-are counted apart from the limit attempts above and are kept in memory, so a restart in the middle
-of them starts the count again. Everything else drops the resume at once, as before: a Claude that
-cannot start, a request the device cannot read. A terminal that really was closed therefore costs
-three minutes of rows, `rescheduled` each time, before the `dropped` that it always got. A resume the
-person took back during such a wait, by a message, in an app or with the switch, is neither put off
-nor `dropped` when its send fails; if the bridge comes in time it still goes out, since the apps have
-been told `fired`. Resumes that fall due together, as those of
+A resume is not asked for again by anybody, and just after a daemon was killed every session reads
+as held by nobody, or as `remote` with no process when the device holds it (A58), until the scan
+finds its CLI and its bridge dials back, then as the terminal's, then as shared. After one that
+stopped in order a session reads as it was left, but its bridge may still have to dial (A86). So
+three outcomes are a restart's wait and not an answer, and are put off a minute at a time, up to
+three times, before the resume is dropped: a session scheduled as `shared` that reads as
+`control: "none"`, a send refused with `conflict`, which is what a session the scan shows as the
+terminal's, or a CLI the shim did not start, answers (see "A send never resumes a session a terminal
+holds"), and the guard's own `timeout`, a bridge that has not reconnected or a process table that
+could not be read. The tries are counted apart from the limit attempts above and are kept in memory,
+so a restart in the middle of them starts the count again. Everything else drops the resume at once,
+as before: a Claude that cannot start, a request the device cannot read. A terminal that really was
+closed therefore costs three minutes of rows, `rescheduled` each time, before the `dropped` that it
+always got. A resume the person took back during such a wait, by a message, in an app or with the
+switch, is neither put off nor `dropped` when its send fails; if the bridge comes in time it still
+goes out, since the apps have been told `fired`. Resumes that fall due together, as those of
 several sessions one limit stopped do, go out one after another, and one that was taken back or moved
 before its turn came is not sent.
 
@@ -1639,16 +1798,18 @@ about it names the part it was in (see "Staying on time").
 The first scan does not wait for the interval. It starts with the daemon, before the link dials, and
 the first `hello` of a run waits for it, at most three seconds (`FIRST_SCAN_WAIT`). The hub
 restores every persisted session it does not hold as held by nothing (`control: "none"`) — one it
-holds comes back `remote` (A58, "Held until Close") — and the gateway shows no unseen mark (A47) for
+holds comes back `remote` (A58, "Held until Close"), and one whose agent went on without the last
+daemon as it was left (A86) — and the gateway shows no unseen mark (A47) for
 a session nothing holds, so a `hello` that said so after a restart, an update's included, would hide
-the mark of every terminal still running. That first pass settles who holds what, Claude's
+the mark of every other terminal still running. That first pass settles who holds what, Claude's
 terminals first, and leaves the settings, a whole transcript per session, for afterwards; the
 Codex daemon's and the Grok leader's ticks are not part of it. A scan that is not done when
 the wait ends is not waited for again: the `hello` goes as the hub restored the sessions, one
 warning line says so (`first hello sent before the first terminal scan settled`), and what the scan
 finds afterwards is published like any change. A reconnect in the same run never waits.
 
-The channel socket and the pi socket open first. The bridges and terminal proxies of the CLIs that
+What the last daemon left of the sessions that went on is put back first (A86), and then the channel
+socket and the pi socket open. The bridges and terminal proxies of the CLIs that
 outlived the previous daemon have been dialling back since it went, and what they register is in
 the hub by the time the first scan decides who holds what. The gateway link starts right after
 them and waits for none of the agents: on a loaded machine with thousands of `codex exec` runs
@@ -1666,15 +1827,15 @@ A device with nothing kept, on its first run of this client, gives detection up 
 it has no agents. Claude and pi need no service, and what they offered when the daemon last
 stopped is what they offer now, so the device acts through the last run's answer for them until
 this run's lands, and a request for one never waits. A request that acts through Codex or Grok
-(`session.create`, `send`, `stop`, `set`, `commands`, `command`, `takeover`, `archive` and
-`delete`) waits for that agent alone, so a Claude reply never waits for the Codex daemon or the
-Grok leader. It waits at most 10 seconds in all (`AGENT_START_WAIT`, an allowance set as the
-request arrives, `agents/budget.py`), since the native apps give a request 20 seconds and what it
-does then takes its own time, a Close up to 8 seconds more. It waits rather than find no agent or
-take Codex's fallback path for a thread the shared daemon may be serving; past that it is answered
-`agent_unavailable` (`AgentStarting`) and never carried out, so an app that gave up on it never
-sees it happen later, and the same answer goes to one that comes while the daemon stops. No Codex
-runner of the device's own is built while the daemon is being reached, at start-up or later: a
+(`session.create`, `send`, `stop`, `approve`, `answer`, `set`, `commands`, `command`, `takeover`,
+`archive` and `delete`) waits for that agent alone, so a Claude reply never waits for the Codex
+daemon or the Grok leader. It waits at most 10 seconds in all (`AGENT_START_WAIT`, an allowance set
+as the request arrives, `agents/budget.py`), since the native apps give a request 20 seconds and
+what it does then takes its own time, a Close up to 8 seconds more. It waits rather than find no
+agent or take Codex's fallback path for a thread the shared daemon may be serving; past that it is
+answered `agent_unavailable` (`AgentStarting`) and never carried out, so an app that gave up on it
+never sees it happen later. One that comes while the daemon stops is refused too (`Stopping`). No
+Codex runner of the device's own is built while the daemon is being reached, at start-up or later: a
 Codex request that meets an attempt waits for its answer out of the same allowance, then takes the
 shared daemon or the device's own app-server as the answer says, and is refused only if the
 attempt is still waiting when the allowance runs out. A client that lost its connection counts as
@@ -2185,9 +2346,9 @@ The terminal scan sets the two against each other the same way, and against the 
 therefore has a holder, `control: "terminal"` rather than `"none"`, even for a CLI that was not
 started through the shim, and a `claude` that was resumed into one session and then moved is named
 by where it is, not by the session on its command line. The scan looks for the process a hook last
-put in a session by pid and start time and never by working directory, so a restarted daemon shows
-such a session as held in the seconds before its CLI's bridge dials back, where it used to show it
-as held by nobody.
+put in a session by pid and start time and never by working directory, so a daemon that was left
+nothing of such a session (A86) shows it as held all the same in the seconds before its CLI's bridge
+dials back, where it used to show it as held by nobody.
 
 Its second hook is what lets a question be answered from a phone. Claude Code never relays
 `AskUserQuestion` through a channel — the CLI relays only tools that need no person — but it does
@@ -2200,7 +2361,10 @@ decision, and the CLI's dialog closes with it. An answer given in the terminal r
 through the transcript instead, and the device then tells the hook to stand down; the hook prints
 nothing, exits 0, and what the person typed in the terminal stands. Claude Code does not stop the
 hook when its dialog is answered, so that release is the device's job, and a hook whose CLI exits
-first sees its socket close and expires the block.
+first sees its socket close and expires the block. A daemon that goes before it has an answer was
+stopped, so the hook asks the next one, every half second for a minute and under the `id` it gave
+its question, and the card stays the one the apps have (A86). A hook that finds no daemon at its
+start looks for one just as long.
 
 The other six hooks say where a turn stands and which subagents are at work (A51):
 `UserPromptSubmit`, `PostToolBatch`, `Stop`, `SubagentStart`, `SubagentStop` and `StopFailure` all
@@ -2349,19 +2513,22 @@ of it was true of a CLI that was still there. From the moment shutdown begins, a
 leaves the session as the apps show it, with its turn, its state, `control: "shared"` and its held
 messages, and so does one that closed a moment earlier and was still settling when it began, since
 the settle asks again whether the daemon is stopping before it decides anything. The daemon that
-starts next derives them again from the transcript, as it does for
-every session after a restart. Prompts are the exception: an approval or a question the device was
-relaying becomes `expired`, since nothing can answer it once the daemon is gone and the next one has
-no record of it. What each hook said stays stored (see the hooks above).
+starts next goes on from there, with the approvals and the question as well (A86, see "Replacing the
+client while agents work"). Only a session that could not be written down loses its prompts, which
+become `expired`, and the messages that waited. Of such a session, and after a daemon that was
+killed, the next one derives what it can from the transcript. What each hook said stays stored (see
+the hooks above).
 
 ### A send never resumes a session a terminal holds
 
 A Claude session that no bridge is attached to and the device does not drive is resumed when a
 message is sent to it: the device starts a Claude process on its transcript. That is right for a
 session nobody holds and wrong for one a terminal CLI is writing, which would end up with two
-Claude processes in one conversation. A daemon restart opens exactly that window: from the first
-scan until the CLI's bridge dials back, which its backoff keeps within five seconds, a session the
-CLI holds is attached to nobody, and a send that was parked for the daemon is released into it.
+Claude processes in one conversation. A daemon that was killed leaves exactly that window: from the
+first scan until the CLI's bridge dials back, which its backoff keeps within five seconds, a session
+the CLI holds is attached to nobody, and a send that was parked for the daemon is released into it.
+After one that stopped in order the session is attached still, and a send waits for its bridge just
+as long (A86).
 
 So a `session.send` or `session.command` to such a session first asks whether a live terminal CLI
 is in it: Claude Code's own record of a process, the session its command line resumed, or its
@@ -2459,16 +2626,16 @@ again at once and is kept aside then.
 
 **Its CLI is known while its bridge is away (macOS).** By its command line it is one of Claude
 Code's helper processes, which the terminal scan leaves out. So for the seconds a bridge takes to
-dial back, after every update of the device, nothing would say that a CLI is in the session, and a
-message would start a second one. The scan takes the process for the session's CLI when its own
-record names a background job and the device's bridge is in it: a child of the CLI, there whether or
-not it is connected (`holders._in_background`). The session is `terminal` then, like any other whose
-bridge has not dialled back. A message that is there before the scan waits for the bridge, and Close
-stops the job. Take over ends no such process and is `conflict`. One the shim did not start has no
-bridge of the device's and no way in from here. Nobody is at it either, since its window is closed,
-so it stays `none` and a message goes on with it in a Claude Code of the device's own, as before. On
-Linux, where only the bridge says whose the record is, every one is `none` for those seconds (see
-"Known limitations").
+dial back to a daemon that was left nothing of the session (A86), nothing would say that a CLI is in
+it, and a message would start a second one. The scan takes the process for the session's CLI when
+its own record names a background job and the device's bridge is in it: a child of the CLI, there
+whether or not it is connected (`holders._in_background`). The session is `terminal` then, like any
+other whose bridge has not dialled back. A message that is there before the scan waits for the
+bridge, and Close stops the job. Take over ends no such process and is `conflict`. One the shim did
+not start has no bridge of the device's and no way in from here. Nobody is at it either, since its
+window is closed, so it stays `none` and a message goes on with it in a Claude Code of the device's
+own, as before. On Linux, where only the bridge says whose the record is, every one is `none` for
+those seconds (see "Known limitations").
 
 **Close stops it as Claude Code does.** The process belongs to Claude Code's supervisor, so it gets
 no signal. Close runs `claude stop <jobId>`, which keeps the conversation, with the `claude` the
@@ -2917,8 +3084,9 @@ drives it).
   `status: "waiting"`, `waitingFor: "dialog open"`) says a dialog is open, get one `warn` notice,
   "Claude Code is waiting in its terminal for a choice about the usage limit; answer it there.", and
   `needs_input`; no card, no key. Messages are not held for such a menu: the CLI keeps them behind it
-  and runs them the moment the person answers. A device update waits while any of this is under way
-  (A56).
+  and runs them the moment the person answers.
+- **When the daemon is replaced** the menu, its card and the wait for the reset go on as they were
+  (A86). An update waits only while the device looks for the menu or presses a key in it.
 
 Recorded with 2.1.358 against a stand-in for the API (`tests/fixtures/claude/limit-menu-*.raw`): the
 menu that comes up by itself at the fourth stop, with "Stop and wait for limit to reset" and "Upgrade
@@ -2927,7 +3095,7 @@ automatically" between them; and what is drawn once Escape closed it. "Wait here
 them, so that row, the other plans' rows and their order are still the strings of 2.1.318–2.1.326.
 Known limits: the menu is read from the 8 KB of screen text the proxy keeps, which a long stretch of
 other output can push it out of, and that menu is then answered in the terminal; a daemon that
-restarts while the menu is up expires its card and does not raise it again.
+is killed while the menu is up does not raise its card again.
 
 ## Codex on the shared daemon
 
@@ -2988,7 +3156,7 @@ reset from here, `/hooks` and `/skills` are read-only, and `/mcp verbose` is a t
 | Command | What the device calls | What the apps see |
 | --- | --- | --- |
 | `/compact` | `thread/compact/start` | The compaction runs as a turn of its own; its `contextCompaction` item becomes the `notice` "Context was compacted; earlier turns are summarised." |
-| `/review` | `review/start` `{delivery: "inline"}`, target `uncommittedChanges` with no argument and `{type: "custom", instructions}` with one | The notices "Review started" and "Review finished" around the reviewer's own turn, then Codex's summary as `assistant_text` |
+| `/review` | `review/start` `{delivery: "inline"}`, target `uncommittedChanges` with no argument and `{type: "custom", instructions}` with one | The notices "Review started" and "Review finished" around the reviewer's work, then Codex's summary as `assistant_text`, all in one turn |
 | `/init` | `turn/start` with the TUI's canned AGENTS.md prompt | The bubble reads `/init`; the model reads the prompt |
 | `/diff` | `command/exec` for `git diff --stat`, `git diff` and `git ls-files --others --exclude-standard`, in the thread's cwd | One `tool_call` block titled `/diff`. `command/exec` answers with the output instead of appending an item, which is what keeps `/diff` from reading as something the agent did |
 | `/status` | Nothing, usually: the model, effort, speed, approval policy and sandbox all come back on `thread/start` and `thread/resume` and are kept current by `thread/settings/updated` | A `tool_call` block listing them with the cwd and the last token usage |
@@ -3013,7 +3181,9 @@ one-line `notice`s instead of the `tool_call` blocks a terminal draws banners fo
 feeds the reviewer a `userMessage` item carrying the brief it was given — nobody typed it, so the
 translator drops user messages for as long as the thread is in review mode. Without that, every
 remote `/review` would put a paragraph beginning "Review the current code changes" on screen as if
-the user had sent it.
+the user had sent it. Codex runs the review in a turn of its own, whose `rootTurnId` names the one it
+was asked for in, and ends that one: the findings are its, and so is the end the apps are told. The
+review's own turn is listed as interrupted, however it ended.
 
 Settings, lifecycle and terminal ergonomics are never listed, as A27 requires: `/model`, `/fast`,
 `/permissions` and `/rename` are `session.set` (A55); `/new`, `/archive`, `/delete` and `/resume` are frames
@@ -3084,8 +3254,10 @@ the only thing in this project that downloads anything:
    leaves none: a launchd agent `dev.remote-control.codex-daemon` on macOS, a
    `rc-codex-daemon.service` systemd user unit on Linux. `codex app-server daemon start` is
    idempotent and returns immediately, so both run it at login and again every five minutes rather
-   than trying to hold a process open. On Linux run `loginctl enable-linger $USER` so it survives
-   logging out.
+   than trying to hold a process open. systemd takes the end of that command for the end of the
+   service, so the unit has `KillMode=process`: without it the app-server just started would be ended
+   with it. Setup writes that line into an older unit when it runs again. On Linux run
+   `loginctl enable-linger $USER` so it survives logging out.
 4. Verify with a real WebSocket handshake on the socket, not a file-exists check.
 
 `rc-client codex status` prints the standalone binary the daemon commands use, what `codex` on
@@ -3386,7 +3558,17 @@ runs on a loop of its own beside the terminal scan:
   `codex app-server daemon start` and connect. It is idempotent, returns `alreadyRunning` when the
   daemon is already up, and takes about a third of a second. At most once a minute; after three
   consecutive failures, once every ten minutes, with Codex's own message logged once rather than
-  once a minute.
+  once a minute. The same goes for a daemon that ends while the device runs: the device dials it
+  again for `RECONNECT_GRACE` and then starts it. Where the device is a service of the user's
+  systemd, as `rc-client service install` makes it on Linux, the command runs in a scope of its own
+  (`systemd-run --user --scope`): in the control group of the device's service the app-server would
+  end, and the turns in it, whenever the device is replaced (A86). So does `daemon bootstrap` of an
+  `rc-client codex setup` typed into a device terminal. Where no scope is to be had it is started
+  there all the same, and an update waits for its turns. An app-server in a scope goes on after
+  `rc-client service stop` and `rc-client uninstall`, as on macOS.
+- Connected, while the last look at the agents missed the daemon: have the agents looked at again.
+  The installer restarts it, and a look that falls in between has the apps say that Codex must be
+  set up, for the quarter of an hour until the next one.
 - If the machine has no supervision at all (`status()` is "not installed" — a device enrolled before
   the daemon existed, or one whose setup step failed), install it, once per device start.
 - Nothing is ever downloaded here. Installing Codex stays in `rc-client codex setup`, where somebody
@@ -3933,7 +4115,9 @@ In a terminal session the extension opens pi's own dialog as well and races it a
 (A20): whichever answers first wins, the loser is dismissed, and a question the terminal took
 resolves in the apps as `elsewhere`. In an RPC session there is no terminal at all, so the question
 goes to the daemon alone — calling `ctx.ui` there would make pi raise a second copy of it through
-its extension UI protocol.
+its extension UI protocol. What such a pi still asks when the device ends it, for a close or because
+the daemon stops, is answered with Deny first: with no answer the extension lets the tool run once
+its link has gone.
 
 ### Slash commands
 
@@ -4215,8 +4399,8 @@ Nothing is kept for long:
   the folders of the messages still held go too, and whatever delivers them later writes them again
   from the bytes the message kept.
   A message whose files the size cap took while it waited writes them again before the CLI gets
-  its words. A message held for a session the device drives writes nothing until it goes out. The
-  queue lives in memory, so the daemon stopping deletes the files of every message still held.
+  its words. A message held for a session the device drives writes nothing until it goes out. A
+  daemon that stops in order leaves the messages still held to the next one with their files (A86).
 - A send that fails before the agent has the prompt deletes its folder: the SDK call that hands
   Claude the prompt failing, or Grok refusing `session/prompt` as it stood — a JSON-RPC
   invalid-request, method-not-found or invalid-params error — before it said anything after that
@@ -4484,7 +4668,6 @@ and Codex out of step.
 
 ## Known limitations
 
-- Linux has never been run: neither the systemd unit nor `service install`.
 - Codex sessions cannot be taken over, by design: on the shared daemon they are attached instead.
 - A Codex MCP tool approval (`mcpServer/elicitation/request`) is not shown in the apps: it is left
   to the terminal, and declined when a turn an app started has no terminal in the thread. One left
@@ -4509,8 +4692,6 @@ and Codex out of step.
 - A build with no `$CODEX_HOME/packages/standalone` cannot run any `daemon` subcommand, which is why
   `codex setup` installs the standalone build rather than asking anyone to remove anything. An
   npm-launched TUI joins a running daemon like any other.
-- The Codex daemon path is macOS only so far. The systemd unit that supervises it renders and is
-  unit-tested, but has never been enabled on a real Linux machine.
 - A Codex thread created from an app cannot be reopened with `codex resume` until its first turn
   exists, because the rollout the CLI resumes from is written when a turn starts.
 - Nothing tells the device that a Codex TUI has exited: on Codex 0.154.0 neither a `/quit` nor a
@@ -4548,7 +4729,8 @@ and Codex out of step.
   believed (below), so an IDE's CLI is known only by its having no terminal and no channel flag of
   the shim's. A background session there whose bridge has run since before A72 is not known for one:
   it is announced as soon as that bridge registers, and Close on it is `unsupported`. While the
-  bridge of a background session is away there, nothing tells of its CLI: the session reads `none`,
+  bridge of a background session is away there, and the last daemon left nothing of the session
+  (A86), nothing tells of its CLI: the session reads `none`,
   a message sent in those seconds starts a second Claude Code on it, and Close files it while its
   CLI runs on.
 - On macOS a command line has lost its quotes, so a Claude Code started with a prompt whose first
@@ -4563,9 +4745,9 @@ and Codex out of step.
   may assign provenance differently. On Codex 0.160.0 a terminal thread reads
   `originator: "codex-tui"`, `source: "vscode"` in `thread/list`, `thread/read` and its rollout's
   `session_meta`; A48 accepts that exact pair.
-- A session that is attached before its first turn has no transcript, so after a daemon restart it
-  is invisible to the scan that promotes a live CLI to `control: "terminal"`. It has no content
-  either; the next turn creates the transcript and the session appears normally.
+- A session that is attached before its first turn has no transcript, so after a daemon that was
+  killed it is invisible to the scan that promotes a live CLI to `control: "terminal"`. It has no
+  content either; the next turn creates the transcript and the session appears normally.
 - `rc-client uninstall` and `rc-client service stop` reach launchd by service label, which is
   per-user and not per-`RC_CLIENT_HOME`. Running either against a scratch home therefore stops the
   real service as well. Restore it with
@@ -4573,15 +4755,13 @@ and Codex out of step.
 - `attach_ready` reports whether the *daemon's* `PATH` resolves `claude` to the shim, which the
   service files set at install time. It does not prove that your interactive shell does, so a
   session started before you opened a new terminal shows as `terminal`, not `shared`.
-- A restart still forgets what the daemon held in memory for an attached session. Its turn is
-  shown only once the transcript has a row of it, so a turn that began before the restart and is
-  silent, a long tool call, reads as idle; an approval or question that was on screen is not
-  raised again, and its card, `expired` when the daemon stopped, stays that way; and the messages
-  held in Up next or steered into the turn are gone, which the apps are told (`queue` with nothing
-  pending). A daemon update therefore waits for all of those (see "Updating a device") rather than
-  recovering them.
-- Messages queued for a session nothing holds are lost at a restart like any others. They are
-  delivered only by the next send, which resumes the session, so an update does not wait for them.
+- A daemon that is killed leaves the next one nothing of what it held in memory; only a stop in
+  order does (A86). The turn of an attached session is then shown only once the transcript has a row
+  of it, so one that is silent, a long tool call, reads as idle; an approval or a question that was
+  on screen is not raised again; and the messages held in Up next or steered into the turn are gone,
+  which the apps are told (`queue` with nothing pending).
+- Messages queued for a session nothing holds are delivered only by the next send, which resumes the
+  session. The next daemon has them as well, and leaves them waiting.
 - Claude Code's own record of a CLI (`~/.claude/sessions/<pid>.json`) is believed only where its
   `procStart` is spelled as `procscan` reports a start time, which is macOS. On Linux none is
   believed but that of a CLI in the background, known by its job (A72), and any other CLI that moved
@@ -4601,8 +4781,6 @@ and Codex out of step.
   of its own in the list: a Close of the session it was credited with ends it. Take over asks for
   none of this: it ends the CLI the last scan found in the session, whatever session that one is in
   by now.
-- The gateway link opens only after the daemon has adopted Codex's threads, joined Grok's leader and
-  detected the agents, because the `hello` carries the agent list and every session's control. A
-  restart therefore still keeps the device out of contact for those seconds, about six on a machine
-  with a hundred Codex threads, which the gateway's grace for a device that is restarting or being
-  updated is there to cover. The channel and pi sockets open earlier, so the CLIs dial back sooner.
+- A restart keeps the device out of contact for some seconds: those in which the daemon stops and the
+  next one loads, and at most three in which the first `hello` waits for the first scan. The
+  gateway's grace for a device that is restarting or being updated is there to cover them.
