@@ -287,7 +287,16 @@ describe('a command for the queue', () => {
   it('waits for every one of them, whichever leaves first', async () => {
     for (const id of ['m-1', 'm-2']) {
       const attachments = [atHand(fileOf(KIB))];
-      useOutbox.getState().add({ id, sessionKey: KEY, text: id, attachments, mode: 'auto', at: 1, error: null });
+      useOutbox.getState().add({
+        id,
+        sessionKey: KEY,
+        sessionId: 'ses-1',
+        text: id,
+        attachments,
+        mode: 'auto',
+        at: 1,
+        error: null,
+      });
     }
     const command = inLine('/compact');
     useOutbox.getState().clear('m-1');

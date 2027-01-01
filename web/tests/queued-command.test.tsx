@@ -361,7 +361,14 @@ describe('a command behind a message whose files are on their way', () => {
   it('runs at once where the message is one of another conversation', async () => {
     hold([]);
     useOutbox.getState().add({
-      id: 'm-1', sessionKey: 'dev/another', text: 'Cut it', attachments: [film], mode: 'auto', at: 1, error: null,
+      id: 'm-1',
+      sessionKey: 'dev/another',
+      sessionId: 'another',
+      text: 'Cut it',
+      attachments: [film],
+      mode: 'auto',
+      at: 1,
+      error: null,
     });
     open({ state: 'idle' });
     write('/compact');
