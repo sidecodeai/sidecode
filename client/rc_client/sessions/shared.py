@@ -66,16 +66,17 @@ injected either, since it would only stop at the limit again.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import math
 import re
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from .. import attachments
-from ..agents.claude.calls import Call
+from ..agents.claude.calls import Call, needles_of
 from ..agents.claude.own_continue import OwnContinue
 from ..agents.claude.plans import PLAN_TOOL, fit_plan, plan_fields, verdict
 from ..agents.claude.questions import QUESTION_TOOL, answers_for_tool, answers_from_tool
@@ -101,9 +102,10 @@ from .prompt_calls import (
     bind_question,
     contested_approval,
     contested_question,
+    take_ended,
 )
 from .ptys import PtyLink
-from .queue import hold, next_message, release
+from .queue import forget, hold, next_message, release
 from .typist import (
     COMPACT_COMMAND,
     NOT_TYPEABLE,
@@ -162,6 +164,12 @@ BACKGROUND_HOLD = SUBAGENT_STALE_S
 # How long after a prompt is raised its call is looked for in the subagents' transcripts: the
 # row that names the call is written a moment before the prompt, and flushed a moment after.
 CALL_LOOK = 0.5
+# How long after a CLI's bridge has dialled this client a prompt may be one that was raised while no
+# client ran: the bridge has kept it, and sends it right behind its registration (A86).
+LATE_PROMPTS = 1.0
+# How long the reader has at most for what a CLI that is gone wrote last (A86).
+LAST_ROWS = 10.0
+READER_POLL = 0.05
 # How much of a message the terminal's line repeats, and the give-up error quotes.
 NOTE_CHARS = 200
 QUOTE_CHARS = 60
@@ -305,6 +313,11 @@ class SharedState:
     # Until when the rows Claude Code records for a choice in that menu are the
     # device's own key's, not a command the person typed (A63).
     menu_rows_until: float = 0.0
+    # Taken over from the last client, whose CLI's bridge has not dialled this one yet (A86).
+    away: bool = False
+    # The main thread's calls that ended since then and answered no card. The prompt of one may
+    # come late, from the bridge, and nobody is asked any more. None once none can.
+    ended_calls: list[Call] | None = None
 
     def mark_inflight(self, message_id: str, at_stop: bool = False) -> None:
         self.inflight = message_id
@@ -397,6 +410,24 @@ class SharedState:
         return bool(self.approvals) or self.question is not None
 
     @property
+    def acting(self) -> bool:
+        """Whether the device is at something with the CLI that the next client cannot go on with.
+
+        That is a command it typed, until its rows are in the transcript, the answer to a `Stop`
+        hook, the look for the usage-limit menu or a key pressed in it, and a card whose hook gave
+        no name for what it asks, for that hook asks no other client (A86).
+        """
+        asked = self.question.hook if self.question is not None else None
+        hooks = [asked, *(approval.hook for approval in self.approvals.values())]
+        return (
+            self.stopping
+            or self.busy_typing
+            or self.commanding
+            or (self.limit is not None and self.limit.acting)
+            or any(hook is not None and not hook.id for hook in hooks)
+        )
+
+    @property
     def settable(self) -> bool:
         """Whether the model and the effort can be typed (A79): a turn under way does not matter.
 
@@ -406,6 +437,10 @@ class SharedState:
         menu = self.limit is not None and self.limit.holds
         commanded = self.busy_typing or self.command_at is not None or self.stopping
         return not self.asking and not menu and not commanded
+
+    def all_asked(self) -> None:
+        """Every prompt that was raised while no client ran is here: a later one is up."""
+        self.ended_calls = None
 
     def may_type_again(self) -> None:
         """A turn began or a prompt went in: what the device left in the prompt box may be gone.
@@ -501,6 +536,19 @@ def previewed_input(preview: str) -> dict[str, Any]:
     return as_object(preview) or {}
 
 
+def _same_cli(before: Attachment, attachment: Attachment) -> bool:
+    """Whether two bridges belong to one CLI. The same pid with another start is a later process."""
+    if attachment.pid <= 0 or before.pid != attachment.pid:
+        return False
+    was, now = before.started, attachment.started
+    return was is None or now is None or was == now
+
+
+def _asks_again(place: HookQuestion | None, hook: HookQuestion) -> bool:
+    """Whether this hook asked the last client what the card it left is about (A86)."""
+    return place is not None and place.away and bool(hook.id) and place.id == hook.id
+
+
 def _sent_order(item: dict[str, Any]) -> tuple[int, float]:
     """Where a message stands in send order: its `ts`, which an edit keeps (A43),
     and within one millisecond, when the device took it."""
@@ -587,6 +635,8 @@ class TranscriptReader(Protocol):
 
     def settle_soon(self, session_id: str, delay: float) -> None: ...
 
+    async def read_out(self, session_id: str) -> None: ...
+
 
 @dataclass(slots=True)
 class SharedSteering:
@@ -637,6 +687,10 @@ class SharedControl:
             previous.attachment.detach()
         # Amendment A15: a terminal attached to it, so it is a live session again.
         await entry.channel.revive()
+        same = previous is not None and _same_cli(previous.attachment, attachment)
+        if previous is not None and previous.away and same:
+            self._came_back(entry, previous, attachment)
+            return
         state = SharedState(attachment=attachment)
         replaced: SharedState | None = None
         if previous is not None:
@@ -646,7 +700,7 @@ class SharedControl:
             state.held_by_cli, state.queue_seen_at = previous.held_by_cli, previous.queue_seen_at
             # A63: the account's limit resets when it resets, whichever CLI asks.
             state.limit_until_ms = previous.limit_until_ms
-            if attachment.pid and previous.attachment.pid == attachment.pid:
+            if same:
                 self._carry_work(previous, state)
             else:
                 replaced = previous
@@ -665,6 +719,37 @@ class SharedControl:
         self.read_soon()
         if self.reader is not None:
             self.reader.settle_soon(entry.session.session_id, 0.0)
+
+    def _came_back(self, entry: SessionEntry, state: SharedState, attachment: Attachment) -> None:
+        """The CLI the last client was attached to has dialled this one: it goes on (A86).
+
+        Nothing began and nothing ended, so nothing is said here. What the CLI has done since is in
+        its transcript, whose next read says it, and then hands over what waited for the terminal.
+        """
+        state.attachment, state.away = attachment, False
+        asyncio.get_running_loop().call_later(LATE_PROMPTS, state.all_asked)
+        entry.holder_pid = attachment.pid
+        self.limits.go_on(entry)
+        if self.reader is not None:
+            self.reader.settle_soon(entry.session.session_id, 0.0)
+
+    async def ended_unheard(self, entry: SessionEntry) -> None:
+        """The CLI ended, or went to another session, and no client was there to hear it (A86).
+
+        Its transcript alone says how far it got, and is read to its end for that. The `Stop` that
+        would close the last prompt its hooks reported is not to be waited for.
+        """
+        state = entry.shared
+        if state is None:
+            return
+        state.prompted_at = state.command_at = None
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(LAST_ROWS):
+                # The reader is there once the client has started.
+                while self.reader is None and not self.hub.closing:
+                    await asyncio.sleep(READER_POLL)
+                if self.reader is not None:
+                    await self.reader.read_out(entry.session.session_id)
 
     @staticmethod
     def _carry_work(previous: SharedState, state: SharedState) -> None:
@@ -725,19 +810,26 @@ class SharedControl:
         if control != "terminal":
             entry.let_go_at = entry.session.updated_at
 
-    async def stopped(self, entry: SessionEntry, attachment: Attachment) -> None:
-        """The daemon is stopping and its bridge goes with it; the CLI does not.
+    async def leave(self, entry: SessionEntry, *, kept: bool) -> None:
+        """The daemon is stopping: let go of the bridge, whose CLI goes on.
 
-        The session is left as the apps show it: the turn is the CLI's, and the process that
-        starts next derives it again. The prompts the device was relaying are the one thing that
-        ends here, since nothing can answer them once it is gone, and the next process has no
-        record of them to raise again.
+        `kept` says that the next daemon was left the session as it is (A86), so nothing of it
+        ends here. Otherwise the turn stays as the apps show it, for the next daemon to derive
+        again, and what the device was relaying ends: the prompts, which nothing can answer any
+        more, and the messages steered into the turn (A51).
         """
         state = entry.shared
-        if state is None or state.attachment is not attachment:
+        if state is None:
             return
-        await self._expire_prompts(entry, state)
-        await self._settle(entry)
+        if kept:
+            self.limits.drop(state)
+        else:
+            await self._expire_prompts(entry, state)
+            await self._settle(entry)
+            for item in state.steers:
+                await forget(item)
+        state.attachment.detach()
+        entry.shared = None
 
     async def _expire_prompts(self, entry: SessionEntry, state: SharedState) -> None:
         """Nobody can answer what a CLI that is gone, or replaced, was waiting on."""
@@ -835,6 +927,17 @@ class SharedControl:
             self.commands.pause(entry)
         elif entry.queue or state.steers:
             self.hub.schedule_drain(entry)
+
+    def turn_read(self, entry: SessionEntry) -> None:
+        """Rows that begin a turn were read: the tasks the last client counted are let go of (A86).
+
+        The CLI wakes for the end of a background task, and its hook says so (`_prompted`). Nobody
+        heard that one while no client ran. A count of this client's own stays: it may be from the
+        `Stop` of the very turn that was read.
+        """
+        state = entry.shared
+        if state is not None and state.background_at <= self.hub.carry_over.taken_up_at:
+            state.background = 0
 
     async def _settle(self, entry: SessionEntry, end: TurnEnd | None = None) -> None:
         """Reconcile turn, state and prompts with what the transcript says.
@@ -1165,6 +1268,8 @@ class SharedControl:
         subagents = state.agents.running or state.subagents
         approval = answered_by_result(state.approvals.values(), tool, tool_input, subagents)
         if approval is None:
+            if state.ended_calls is not None:
+                state.ended_calls.append(Call("", tool, needles_of(tool_input)))
             return
         self._forget(state, approval.request_id)
         await self._resolve(entry, approval, _ended_as(approval, failed), "terminal")
@@ -1376,7 +1481,7 @@ class SharedControl:
 
         Nothing is, while the usage limit holds what waits (A63).
         """
-        if state.question is not None or state.busy_typing:
+        if state.question is not None or state.busy_typing or state.away:
             return False
         if self.limit_holds(state) or self.waiting_for_reset(state):
             return False
@@ -1409,9 +1514,11 @@ class SharedControl:
         """Whether a message can go in now: an idle CLI, and no limit it would stop at again.
 
         One is not idle at a command an app sent, though no turn shows it: `/compact` takes
-        minutes (A85).
+        minutes (A85). Nor can anything go in while the CLI's bridge has still to dial (A86).
         """
-        return state.injectable and not state.commanding and not self.waiting_for_reset(state)
+        if state.away or state.commanding:
+            return False
+        return state.injectable and not self.waiting_for_reset(state)
 
     def resumes_after_limit(self) -> bool:
         """The account's `resume_after_limit` (A35): "Wait here" is picked for the person (A63)."""
@@ -1534,6 +1641,14 @@ class SharedControl:
             state.agents.touch(agent_id, wall_time)
         if state.agents.running and not was_running:
             await self._settle(entry)
+
+    def agents_over(self, entry: SessionEntry, ended: Iterable[str]) -> None:
+        """These subagents ended while no client was there to hear of it (A86)."""
+        state = entry.shared
+        if state is None or not [name for name in ended if state.agents.stop(name)]:
+            return
+        if self.reader is not None:
+            self.reader.settle_soon(entry.session.session_id, AGENT_HANDOFF)
 
     @staticmethod
     def _turn_over(state: SharedState, hook: TurnHook) -> None:
@@ -1819,6 +1934,13 @@ class SharedControl:
 
     # ---------------------------------------------------------------- typing
 
+    async def terminal_back(self, entry: SessionEntry) -> None:
+        """Give what the last client was attached to the time it has to dial this one (A86)."""
+        carry_over = self.hub.carry_over
+        until = asyncio.get_running_loop().time() + carry_over.dial_wait
+        with contextlib.suppress(RcError):
+            await carry_over.back(entry, until)
+
     def link_for(self, entry: SessionEntry) -> PtyLink | None:
         """The pseudo-terminal this session's CLI runs in, if the device owns one (A40)."""
         state = entry.shared
@@ -2075,6 +2197,9 @@ class SharedControl:
         tool = str(payload.get("tool_name") or "Tool")
         description = str(payload.get("description") or "")
         preview = str(payload.get("input_preview") or "")
+        if state.ended_calls and take_ended(state.ended_calls, tool, preview):
+            # It was raised and answered in the terminal while no client ran.
+            return
         if reads_session_file(entry.session.session_id, tool, previewed_input(preview)):
             # A49: an attachment the injected words named, which is the
             # session's own; the terminal's dialog closes with the answer.
@@ -2148,6 +2273,10 @@ class SharedControl:
     async def plan_request(self, entry: SessionEntry, hook: HookQuestion) -> None:
         """Raise the plan the CLI is asking about as a block an app can answer (A54)."""
         state = entry.shared
+        for approval in state.approvals.values() if state is not None else ():
+            if _asks_again(approval.hook, hook):
+                approval.hook = hook
+                return
         plan = hook.input.get("plan")
         if state is None or not isinstance(plan, str) or not plan:
             await hook.answer(None)
@@ -2189,6 +2318,9 @@ class SharedControl:
         state = entry.shared
         if state is None:
             await hook.answer(None)
+            return
+        if state.question is not None and _asks_again(state.question.hook, hook):
+            state.question.hook = hook
             return
         try:
             questions = normalise_questions(hook.input)
@@ -2238,10 +2370,15 @@ class SharedControl:
         """The transcript shows the tool ran: the terminal answered first.
 
         A question paired with a subagent's call is answered by that call's own
-        result, named by `call`, and never by the main thread's.
+        result, named by `call`, and never by the main thread's. Answers to other
+        questions belong to the card before this one, which was answered while no
+        client ran (A86).
         """
         state = entry.shared
         if state is None or state.question is None or state.question.call != call:
+            return
+        asked = {question["prompt"] for question in state.question.questions}
+        if isinstance(result, dict) and result and not asked & result.keys():
             return
         question, state.question = state.question, None
         self._waited(entry, question.raised)
@@ -2265,6 +2402,26 @@ class SharedControl:
         await self._settle(entry)
         if self.deliverable(state) and (entry.queue or state.steers):
             self.hub.schedule_drain(entry)
+
+    async def hooks_lost(self, entry: SessionEntry) -> None:
+        """The hooks that asked the last daemon and have not asked this one have gone (A86)."""
+        state = entry.shared
+        if state is None:
+            return
+        asked = [approval.hook for approval in state.approvals.values()]
+        asked.append(state.question.hook if state.question is not None else None)
+        for hook in asked:
+            if hook is not None and hook.away:
+                await self.question_closed(entry, hook)
+
+    @staticmethod
+    def hook_behind(state: SharedState, request_id: str) -> HookQuestion | None:
+        """The hook that takes the answer to this card, where one does."""
+        approval = state.approvals.get(request_id)
+        if approval is not None:
+            return approval.hook
+        question = state.question
+        return question.hook if question and question.request_id == request_id else None
 
     @staticmethod
     def _waited(entry: SessionEntry, raised: float) -> None:

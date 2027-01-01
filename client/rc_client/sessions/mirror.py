@@ -48,6 +48,8 @@ log = logger("rc_client.mirror")
 
 SCAN_INTERVAL = 10.0
 TAIL_INTERVAL = 2.0
+# How long a stop waits for the tail pass under way to say what it has read.
+LAST_PASS_WAIT = 3.0
 BACKFILL_BYTES = 4 * 1024 * 1024
 
 Tailer = transcripts.TranscriptTailer | rollouts.RolloutTailer | grok_sessions.GrokTailer
@@ -85,11 +87,14 @@ class ClaudeMirror:
 
     `working` is the last answer the watch gave. The last subagent finishing
     writes nothing to the parent's transcript that the mirror can count on, so
-    the flag is what turns that into an edge worth publishing.
+    the flag is what turns that into an edge worth publishing. `left` marks one
+    the last client read, until the subagents that ended with no client there
+    to hear of it have been looked for (A86).
     """
 
     tailer: transcripts.TranscriptTailer
     working: bool = False
+    left: bool = False
     subagents: subagents.SubagentWatch = field(init=False)
 
     def __post_init__(self) -> None:
@@ -147,7 +152,12 @@ class MirrorService:
         # a turn's `Stop` may come after its last row was read (A51).
         self._wake = asyncio.Event()
         self._settling: set[str] = set()
+        # Who waits until a transcript has been read to its end, by its session (A86).
+        self._reading_out: dict[str, asyncio.Event] = {}
         self._tasks: list[asyncio.Task[None]] = []
+        # The one of them that reads, which a stop lets come to the end of its pass.
+        self._tail: asyncio.Task[None] | None = None
+        self._stopping = False
         # Set once the first scan has said who holds each session, whether it worked or not.
         self._settled = asyncio.Event()
         self._started = False
@@ -155,11 +165,13 @@ class MirrorService:
     def start(self) -> None:
         self.hub.shared.reader = self
         self._started = True
+        self._read_on()
         # Named, because a round that is given up is logged under its loop's name.
+        self._tail = asyncio.create_task(self._tail_loop(), name="terminal-tail")
         self._tasks = [
             asyncio.create_task(self._scan_loop(), name="terminal-scan"),
             asyncio.create_task(self._settings_loop(), name="settings-backfill"),
-            asyncio.create_task(self._tail_loop(), name="terminal-tail"),
+            self._tail,
         ]
         codex_daemon, grok_leader = self.codex_daemon, self.grok_leader
         if codex_daemon is not None:
@@ -170,14 +182,57 @@ class MirrorService:
             self._tasks.append(asyncio.create_task(ticks, name="grok-tick"))
 
     async def stop(self) -> None:
+        """Stop looking and reading, and leave the next client the readers as they stand (A86).
+
+        A pass moves its readers on before it has said what they read, so it comes to its end
+        first. Of one that does not, no reader is left: the next client reads on from the marks.
+        """
         if self.hub.shared.reader is self:
             self.hub.shared.reader = None
+        self._stopping = True
+        self._wake.set()
         for task in self._tasks:
-            task.cancel()
+            if task is not self._tail:
+                task.cancel()
+        if self._tail is not None:
+            ended, _ = await asyncio.wait({self._tail}, timeout=LAST_PASS_WAIT)
+            if ended:
+                self._leave_readers()
+            self._tail.cancel()
         for task in self._tasks:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-        self._tasks = []
+        self._tasks, self._tail = [], None
+
+    def _leave_readers(self) -> None:
+        self.hub.carry_over.readers = {
+            session_id: mirror.tailer
+            for session_id, mirror in self._claude.items()
+            if (entry := self.hub.entries.get(session_id)) is not None and entry.shared is not None
+        }
+
+    def _read_on(self) -> None:
+        """Read on in the sessions the last client was attached to, with the readers it left (A86).
+
+        At once: what their CLIs have done since decides what may go to them. Where the last client
+        left no reader, one that begins at the mark is told of the turn under way, which no row
+        after the mark speaks of.
+        """
+        readers, self.hub.carry_over.readers = self.hub.carry_over.readers, {}
+        for session_id, entry in self.hub.entries.items():
+            state = entry.shared
+            if state is None or not self._adoptable(entry):
+                continue
+            tailer = readers.get(session_id)
+            if tailer is None and entry.transcript is not None:
+                tailer = transcripts.TranscriptTailer(entry.transcript, entry.session.cwd)
+                tailer.offset = self._initial_offset(session_id, tailer.path)
+                tailer.awaiting_reply, tailer.turn_trigger = state.running, state.trigger
+            if tailer is not None:
+                entry.transcript = tailer.path
+                mirror = ClaudeMirror(tailer=tailer, working=state.subagents, left=True)
+                self._claude[session_id] = mirror
+                self.settle_soon(session_id, 0.0)
 
     async def wait_settled(self, timeout: float) -> bool:
         """Wait up to `timeout` for the first scan to say who holds each session; whether it has.
@@ -204,6 +259,19 @@ class MirrorService:
             self._wake.set()
 
         asyncio.get_running_loop().call_later(delay, due)
+
+    async def read_out(self, session_id: str) -> None:
+        """Wait until a session's transcript is read to its end, and what it says is reported.
+
+        For a CLI that writes no more there, or this could take for ever.
+        """
+        waiting = self._reading_out.setdefault(session_id, asyncio.Event())
+        self._settling.add(session_id)
+        self._wake.set()
+        try:
+            await waiting.wait()
+        finally:
+            self._reading_out.pop(session_id, None)
 
     # ---------------------------------------------------------------- scans
 
@@ -498,7 +566,8 @@ class MirrorService:
                     # Nothing of it was read, given up in the middle or not: a later pass does.
                     self._settings_read.discard(session_id)
             if settings:
-                await entry.channel.set_meta(**settings)
+                # An effort set for the next turn stands over the one the rows still name (A79).
+                await entry.channel.set_meta(**self.hub.shared.settings_seen(entry, settings))
 
     @staticmethod
     async def _transcript_path(
@@ -914,18 +983,27 @@ class MirrorService:
         while True:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), TAIL_INTERVAL)
+            if self._stopping:
+                return
             self._wake.clear()
             # Never cut off: a read moves its file's mark on before the rows are published, so
             # a pass stopped in between would lose them, or publish them again after a restart.
             await run_round(self.tail_once, log, "terminal session tail failed", limit=None)
 
     async def tail_once(self) -> None:
+        # Whoever begins to wait later may wait for a row that this pass has missed already.
+        waiting = dict(self._reading_out)
         await self._adopt_attached()
         for session_id, claude_mirror in list(self._claude.items()):
             entry = self._live_entry(session_id, self._claude)
             if entry is None:
                 continue
-            await self._tail_claude(session_id, entry, claude_mirror)
+            if await self._tail_claude(session_id, entry, claude_mirror) and session_id in waiting:
+                # There may be more: a pass takes so much of a file and no more.
+                del waiting[session_id]
+                self._wake.set()
+        for through in waiting.values():
+            through.set()
         for session_id, codex_mirror in list(self._codex.items()):
             if self._codex_is_daemons(session_id):
                 self._codex.pop(session_id, None)
@@ -998,8 +1076,10 @@ class MirrorService:
 
     async def _tail_claude(
         self, session_id: str, entry: SessionEntry, mirror: ClaudeMirror
-    ) -> None:
+    ) -> bool:
         """The same, plus the subagents the session started (working means all of it).
+
+        It says whether there were rows to read.
 
         The subagents are asked even when the transcript has not grown: the last
         one finishing is what ends the turn, and nothing the parent writes says
@@ -1017,13 +1097,17 @@ class MirrorService:
         # Naming a session is not activity (A55), whoever typed it: a rename's own
         # rows, and every row while the device types one, keep the session where it is
         # listed. The rows are classified first, so the classifier sees every one.
+        # Nor is a look at a session that showed nothing new, as at a restart (A86).
         names = mirror.tailer.only_names(rows)
-        quiet = names or self.hub.shared.renaming(entry)
+        quiet = names or self.hub.shared.renaming(entry) or not (rows or changed)
         if rows:
+            turns = mirror.tailer.turns
             await self._apply_rows(session_id, entry, mirror.tailer, rows)
+            if mirror.tailer.turns != turns:
+                self.hub.shared.turn_read(entry)
         await self._report_subagents(entry, mirror)
         if not rows and not changed and not settling:
-            return
+            return False
         await self._after_rows(
             entry,
             mirror.tailer.awaiting_reply,
@@ -1032,6 +1116,7 @@ class MirrorService:
             _turn_end(mirror.tailer),
             touch=not quiet,
         )
+        return bool(rows)
 
     async def _report_subagents(self, entry: SessionEntry, mirror: ClaudeMirror) -> None:
         """Read the subagents' transcripts and tell the session what they show, after the main rows.
@@ -1043,6 +1128,11 @@ class MirrorService:
         good, nor the turn state it still has to report.
         """
         try:
+            if mirror.left and entry.shared is not None:
+                seen = list(entry.shared.agents.seen)
+                ended = await asyncio.to_thread(mirror.subagents.over, seen)
+                self.hub.shared.agents_over(entry, ended)
+                mirror.left = False
             if entry.shared is not None and entry.shared.agents.seen:
                 written = await asyncio.to_thread(mirror.subagents.activity)
                 await self.hub.shared.agents_alive(entry, written)

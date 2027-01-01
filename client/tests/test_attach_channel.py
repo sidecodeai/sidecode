@@ -324,6 +324,76 @@ async def test_a_bridge_started_before_the_daemon_buffers_and_reconnects(
         await server.stop()
 
 
+async def test_a_bridge_can_be_stopped_at_the_moment_its_daemon_goes(
+    short_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its link waits for the end of its sender then, and the cancel is the link's all the same."""
+    ending = asyncio.Event()
+    send_loop = DaemonLink._send_loop
+
+    async def slow_to_end(link: DaemonLink, writer: asyncio.StreamWriter) -> None:
+        try:
+            await send_loop(link, writer)
+        finally:
+            ending.set()
+            await asyncio.sleep(0.05)
+
+    async def on_message(message: dict[str, Any]) -> None:
+        return None
+
+    monkeypatch.setattr(DaemonLink, "_send_loop", slow_to_end)
+    sink = RecordingSink()
+    server = AttachServer(short_dir / "channel.sock", sink)
+    await server.start()
+    link = DaemonLink(short_dir / "channel.sock", on_message)
+    link.register(wire.register("sess-9", "/repo", 4242, None))
+    link.start()
+    await asyncio.wait_for(_until(lambda: bool(sink.registered)), timeout=2)
+    await server.stop()
+    await asyncio.wait_for(ending.wait(), timeout=2)
+    # `wait`, because a stop that swallows its own cancel swallows that of a `wait_for` as well.
+    stopped, _ = await asyncio.wait({asyncio.create_task(link.stop())}, timeout=1)
+    assert stopped
+
+
+class SlowSink(RecordingSink):
+    """It takes its time over a permission prompt, as a hub does whose session is busy."""
+
+    def __init__(self, takes: float) -> None:
+        super().__init__()
+        self.takes = takes
+
+    async def attach_permission_request(
+        self, attachment: Attachment, payload: dict[str, Any]
+    ) -> None:
+        self.saw_permission.set()
+        await asyncio.sleep(self.takes)
+        self.permissions.append(payload)
+
+
+@pytest.mark.parametrize(("takes", "done"), [(0.1, True), (30.0, False)])
+async def test_a_frame_comes_to_its_end_before_the_server_goes(
+    short_dir: Path, monkeypatch: pytest.MonkeyPatch, takes: float, done: bool
+) -> None:
+    """The prompt is in what the next daemon is told, or the CLI would wait for nobody (A86)."""
+    monkeypatch.setattr(attach_module, "LAST_FRAMES_WAIT", 0.5)
+
+    async def on_message(message: dict[str, Any]) -> None:
+        return None
+
+    sink = SlowSink(takes)
+    server = AttachServer(short_dir / "channel.sock", sink)
+    await server.start()
+    link = DaemonLink(short_dir / "channel.sock", on_message)
+    link.register(wire.register("sess-9", "/repo", 4242, None))
+    link.start()
+    link.send(wire.permission_request({"request_id": "r-1", "tool_name": "Bash"}))
+    await asyncio.wait_for(sink.saw_permission.wait(), timeout=2)
+    await asyncio.wait_for(server.stop(), timeout=2)
+    assert [each["request_id"] for each in sink.permissions] == (["r-1"] if done else [])
+    await link.stop()
+
+
 async def test_the_session_start_hook_delivers_one_frame_and_hangs_up(short_dir: Path) -> None:
     """The hook is not an attachment: it says one thing, is answered nothing, and goes."""
     socket = short_dir / "channel.sock"
@@ -400,7 +470,9 @@ async def test_a_question_hook_waits_on_the_socket_until_it_is_answered(
         reader, writer = await asyncio.open_unix_connection(str(socket))
         writer.write(
             wire.encode(
-                wire.question("sess-q", "/repo", "AskUserQuestion", {"questions": [{"id": "q1"}]})
+                wire.question(
+                    "sess-q", "/repo", "AskUserQuestion", {"questions": [{"id": "q1"}]}, "ask-1"
+                )
             )
         )
         await writer.drain()
@@ -425,7 +497,7 @@ async def test_a_question_hook_that_goes_away_first_is_reported_as_closed(
     await server.start()
     try:
         _, writer = await asyncio.open_unix_connection(str(socket))
-        writer.write(wire.encode(wire.question("sess-q", "/repo", "AskUserQuestion", {})))
+        writer.write(wire.encode(wire.question("sess-q", "/repo", "AskUserQuestion", {}, "ask-1")))
         await writer.drain()
         await asyncio.wait_for(sink.saw_question.wait(), timeout=2)
         writer.close()

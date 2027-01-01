@@ -52,6 +52,9 @@ class Reader:
     def settle_soon(self, session_id: str, delay: float) -> None:
         self.looks.append((session_id, delay))
 
+    async def read_out(self, session_id: str) -> None:
+        return None
+
 
 def shown(entry: SessionEntry) -> str:
     """The state the apps are told, read afresh each time: it moves under the test's feet."""

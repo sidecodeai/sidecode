@@ -86,9 +86,10 @@ class DaemonLink:
                     await self._on_message(message)
         finally:
             sender.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await sender
             writer.close()
+            # Not `await sender`: the cancel of a bridge that stops as its daemon goes would pass
+            # for the sender's own, and the bridge would dial on for a CLI that is gone.
+            await asyncio.gather(sender, return_exceptions=True)
             with contextlib.suppress(Exception):
                 await writer.wait_closed()
 

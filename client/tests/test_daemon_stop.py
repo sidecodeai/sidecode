@@ -3,9 +3,8 @@
 Stopping the daemon closes every channel bridge, and a closing bridge used to be taken for its CLI
 exiting: the turn the CLI was running ended as `stopped`, the session went back to the terminal as
 `readonly`, the held messages were let go, and the shutdown waited a second for it. All of that was
-wrong for a CLI that was still there, which is every one of them at an update, and the process that
-started next had to derive it again anyway. Nothing of it is published now; the one thing that
-does end is a prompt the device was relaying, which nothing can answer once it is gone.
+wrong for a CLI that was still there, which is every one of them at an update. Nothing of it is
+published, and what the daemon knew goes on with the next one (A86, `test_carry_over.py`).
 """
 
 from __future__ import annotations
@@ -96,9 +95,17 @@ async def test_a_bridge_that_closes_with_the_daemon_running_hands_the_session_ba
 # ----------------------------------------------- the daemon that is stopping
 
 
+async def lives_on(pid: int, timeout: float) -> bool:
+    """The CLI is still there when the wait for its end is over."""
+    await asyncio.sleep(timeout)
+    return False
+
+
 async def test_a_bridge_that_closes_as_the_daemon_stops_changes_nothing(
     harness: Harness,
 ) -> None:
+    """Nor does the stop wait to see whether the CLI goes as well."""
+    harness.hub.process_ended = lives_on
     entry, attachment = await working(harness)
     turn = entry.session.turn
     before = len(harness.frames)
@@ -138,10 +145,10 @@ async def test_a_bridge_that_closed_just_before_the_daemon_began_to_stop_is_not_
     assert [item["id"] for item in entry.queue] == ["m-1"]
 
 
-async def test_a_prompt_the_device_was_relaying_expires_with_the_daemon(
+async def test_a_prompt_the_device_was_relaying_stays_as_the_daemon_stops(
     harness: Harness,
 ) -> None:
-    """Nothing can answer it once the daemon is gone, and the next process has no record of it."""
+    """The CLI waits on, and the next daemon relays the answer to the same card."""
     entry, attachment = await working(harness)
     await harness.hub.attach_permission_request(
         attachment,
@@ -153,13 +160,37 @@ async def test_a_prompt_the_device_was_relaying_expires_with_the_daemon(
     harness.hub.begin_close()
     await asyncio.wait_for(harness.hub.attach_closed(attachment), timeout=2)
 
-    [approval] = events(harness, before, "approval")
-    assert approval["status"] == "expired"
-    assert entry.shared is not None and entry.shared.approvals == {}
-    assert str(entry.session.state) == "running", "not asking for an answer nobody can give"
-    assert events(harness, before, "turn_completed") == []
+    assert harness.frames[before:] == [], "nothing is published"
+    assert entry.shared is not None and len(entry.shared.approvals) == 1
+    assert str(entry.session.state) == "needs_approval"
     assert entry.session.control == "shared"
     assert entry.session.turn is not None
+
+
+@pytest.mark.parametrize("held", ["lock", "gate"])
+async def test_what_is_being_done_to_a_session_comes_to_its_end_first(
+    harness: Harness, held: str
+) -> None:
+    """A message is either still to be sent or sent, and that is what the next daemon is told."""
+    entry, _ = await working(harness)
+    await getattr(entry, held).acquire()
+    harness.hub.begin_close()
+
+    resting = asyncio.create_task(harness.hub.come_to_rest())
+    await asyncio.sleep(0.1)
+    assert not resting.done()
+    getattr(entry, held).release()
+    await asyncio.wait_for(resting, timeout=1)
+
+
+async def test_the_stop_does_not_wait_for_ever_for_what_is_being_done(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(hub_module, "LAST_ACTS_WAIT", 0.05)
+    entry, _ = await working(harness)
+    async with entry.lock:
+        harness.hub.begin_close()
+        await asyncio.wait_for(harness.hub.come_to_rest(), timeout=1)
 
 
 async def test_what_a_hook_said_survives_the_stop(harness: Harness) -> None:

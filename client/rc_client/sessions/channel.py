@@ -71,6 +71,9 @@ class SessionChannel:
         # writes a block: read for every session as the device started, it was
         # every event the device had stored, before the link could come up.
         self._first_seq: dict[str, int] | None = None
+        # Where the texts began that are still being written: history has a text once it is whole,
+        # so the next client is told of these (A86).
+        self.begun: dict[str, int] = {}
 
     # ------------------------------------------------------------- lifecycle
 
@@ -186,13 +189,16 @@ class SessionChannel:
             # Amendment A8: blocks stay where they first appeared, even when a
             # long-running one is replaced much later.
             if self._first_seq is None:
-                self._first_seq = self.registry.first_seqs(self.session.session_id)
+                self._first_seq = self.registry.first_seqs(self.session.session_id) | self.begun
             payload["first_seq"] = self._first_seq.setdefault(block_id, seq)
         full = {"seq": seq, "ts": now_ms(), "kind": kind, **payload}
         wire = bound_event(full)
         self.session.last_seq = seq
         if should_store(wire):
             self.registry.store_event(self.session.session_id, wire, full)
+            self.begun.pop(str(block_id), None)
+        elif "first_seq" in payload:
+            self.begun[str(block_id)] = payload["first_seq"]
         return wire
 
     # ------------------------------------------------------------ summaries
@@ -377,6 +383,8 @@ class SessionChannel:
         self.session.turn = None
         await self.flush_all()
         await self.emit("turn_completed", **fields)
+        # A text that was broken off gets no end.
+        self.begun.clear()
         await self.set_state("idle")
         if self.on_turn_end is not None:
             await self.on_turn_end(self.session, TurnEnd(stop_reason, limit, typed))

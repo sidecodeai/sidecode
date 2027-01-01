@@ -30,6 +30,7 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 from collections.abc import Callable
 from typing import IO, Any
 
@@ -53,6 +54,15 @@ PS_TIMEOUT = 1.0
 ANCESTRY_BUDGET = 2.0
 MAX_ANCESTRY_LEVELS = 6
 SOCKET_TIMEOUT = 1.0
+
+# How long a question looks for a daemon to ask, from its start and after one that held it has gone,
+# and how often. An update of the client is the usual reason: a few seconds, or most of a minute
+# where the service manager has to kill the old daemon first (A86). Meanwhile the terminal's own
+# dialog is up as ever.
+NEXT_DAEMON = 60.0
+REDIAL = 0.5
+# A daemon that hangs up sooner than this has no use for the question.
+HELD = 1.0
 
 # (ppid, command line) of one process, or None when it cannot be read.
 PsRunner = Callable[[int], tuple[int, str] | None]
@@ -174,14 +184,15 @@ def question_frame(payload: dict[str, Any]) -> dict[str, Any] | None:
     tool_input = payload.get("tool_input")
     if tool not in {QUESTION_TOOL, PLAN_TOOL} or not isinstance(tool_input, dict):
         return None
-    cwd = str(payload.get("cwd") or "")
+    cwd, question_id = str(payload.get("cwd") or ""), str(uuid.uuid4())
     if tool == QUESTION_TOOL:
-        return wire.question(session_id, cwd, tool, tool_input)
+        return wire.question(session_id, cwd, tool, tool_input, question_id)
     plan = plan_text(tool_input) or plan_from_file(tool_input)
     if plan is None:
         return None
     fitted, truncated = fit_plan(plan)
-    return wire.question(session_id, cwd, tool, {"plan": fitted, "plan_truncated": truncated})
+    asked = {"plan": fitted, "plan_truncated": truncated}
+    return wire.question(session_id, cwd, tool, asked, question_id)
 
 
 def decision(tool_input: dict[str, Any], answers: dict[str, str]) -> dict[str, Any]:
@@ -230,13 +241,34 @@ def plan_decision(tool_input: dict[str, Any], verdict: dict[str, Any]) -> dict[s
 
 
 def ask(message: dict[str, Any]) -> dict[str, Any] | None:
-    """One frame to the daemon, then wait for the single reply it sends back.
+    """Ask the daemon, then wait for the single reply it sends back.
 
     The wait has no deadline of its own. The same question is on screen in the
     terminal, and Claude Code ends this process when the answer arrives there,
-    when the session goes away, or when the hook's own timeout runs out; the
-    daemon hanging up reads as "nobody remote answered".
+    when the session goes away, or when the hook's own timeout runs out.
+
+    A daemon that goes without a reply has been stopped, by an update for one,
+    and the next one is asked the same: the card in the apps is up still, and
+    the question's id says that it is this one's (A86). With no daemon to ask
+    for `NEXT_DAEMON`, nobody remote answers.
     """
+    give_up = time.monotonic() + NEXT_DAEMON
+    while True:
+        asked = time.monotonic()
+        with contextlib.suppress(OSError):
+            reply = _ask_one(message)
+            if reply is not None:
+                return reply
+        now = time.monotonic()
+        if now - asked >= HELD:
+            give_up = now + NEXT_DAEMON
+        if now >= give_up:
+            return None
+        time.sleep(REDIAL)
+
+
+def _ask_one(message: dict[str, Any]) -> dict[str, Any] | None:
+    """One frame to the daemon there is now, and its reply; None when it hangs up without one."""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
         client.settimeout(SOCKET_TIMEOUT)
         client.connect(str(paths.socket_path()))

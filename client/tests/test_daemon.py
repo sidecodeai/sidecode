@@ -14,8 +14,7 @@ from typing import Any, cast
 
 import pytest
 
-from rc_client import attachments
-from rc_client import daemon as daemon_module
+from rc_client import attachments, device_update
 from rc_client.agents.base import SessionRunner
 from rc_client.agents.claude import transcripts
 from rc_client.agents.codex import rollouts
@@ -28,7 +27,9 @@ from rc_client.models import Session
 from rc_client.sessions.attach import Attachment, HookQuestion
 from rc_client.sessions.channel import SessionChannel
 from rc_client.sessions.hub import SessionEntry
+from rc_client.sessions.limit_dialog import LimitEpisode, Mode
 from rc_client.sessions.shared import SharedApproval, SharedQuestion, SharedState
+from rc_client.sessions.typist import TypedCommand
 from rc_client.update import update_log_path
 from tests.test_gateway_link import FakeGateway
 
@@ -514,6 +515,16 @@ async def look_at_nothing() -> None:
     """Stands in for the pass of a scan that settles who holds each session, and its turn."""
 
 
+class Elsewhere:
+    """A runner whose agent is in a process of its own, which may or may not outlive the daemon."""
+
+    def __init__(self, outlives_client: bool) -> None:
+        self.outlives_client = outlives_client
+
+    def carried(self) -> dict[str, Any]:
+        return {}
+
+
 class FakeTerminal:
     """Stands in for one of the shells the device runs; only its presence counts."""
 
@@ -527,8 +538,10 @@ def an_approval() -> SharedApproval:
     )
 
 
-def a_question(session_id: str) -> SharedQuestion:
-    hook = HookQuestion(session_id=session_id, cwd="/repo", tool="AskUserQuestion", input={})
+def a_question(session_id: str, hook_id: str) -> SharedQuestion:
+    hook = HookQuestion(
+        session_id=session_id, cwd="/repo", tool="AskUserQuestion", input={}, id=hook_id
+    )
     return SharedQuestion(request_id="q-1", block_id="b-2", questions=[], hook=hook)
 
 
@@ -556,7 +569,29 @@ def be_asked_for_approval(entry: SessionEntry) -> None:
 
 def be_asked_a_question(entry: SessionEntry) -> None:
     assert entry.shared is not None
-    entry.shared.question = a_question(entry.session.session_id)
+    entry.shared.question = a_question(entry.session.session_id, "hook-1")
+
+
+def driven_session(daemon: Daemon, session_id: str = "sess-driven") -> SessionEntry:
+    """A session the device runs the agent of itself, at rest."""
+    entry = attached_session(daemon, session_id)
+    entry.shared = None
+    entry.session.control = "remote"
+    entry.runner = cast(SessionRunner, object())
+    return entry
+
+
+@pytest.fixture
+def updates(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The builds the updater was started for; it does its part and no restart follows."""
+    started: list[str] = []
+
+    async def spawn(build: str) -> FakeUpdater:
+        started.append(build)
+        return FakeUpdater(0)
+
+    monkeypatch.setattr(device_update, "spawn_self_update", spawn)
+    return started
 
 
 @pytest.mark.parametrize(
@@ -570,32 +605,101 @@ def be_asked_a_question(entry: SessionEntry) -> None:
         steer_a_message,
     ],
 )
-async def test_an_update_waits_for_an_attached_session_that_is_in_use(
+async def test_an_attached_session_at_work_does_not_hold_an_update_back(
     recorded_build: str,
     running_daemon: tuple[Daemon, FakeGateway],
+    updates: list[str],
     occupy: Callable[[SessionEntry], None],
 ) -> None:
-    """A turn open, a prompt on screen or a message waiting: the restart would be felt."""
+    """A86: its CLI is no child of the daemon's, and the next daemon goes on with what it does."""
     daemon, server = running_daemon
     occupy(attached_session(daemon))
 
-    reply = await update_request(server, SERVED_BUILD, "u-busy")
+    reply = await update_request(server, SERVED_BUILD, "u-attached")
 
-    assert reply["ok"] is False
+    assert reply["result"] == {"accepted": True, "from": recorded_build}
+
+
+def be_at_a_stop_hook(state: SharedState) -> None:
+    state.stopping = True
+
+
+def type_a_command(state: SharedState) -> None:
+    state.typed = TypedCommand("/model", "set model to")
+
+
+def run_a_command(state: SharedState) -> None:
+    state.echo = TypedCommand("/compact")
+
+
+def look_for_the_menu(state: SharedState) -> None:
+    state.limit = LimitEpisode()
+
+
+def press_a_key_in_the_menu(state: SharedState) -> None:
+    state.limit = LimitEpisode(mode=Mode.DRIVEN, typing=True)
+
+
+def be_asked_by_a_hook_without_a_name(state: SharedState) -> None:
+    state.question = a_question("sess-attached", "")
+
+
+@pytest.mark.parametrize(
+    "act",
+    [
+        be_at_a_stop_hook,
+        type_a_command,
+        run_a_command,
+        look_for_the_menu,
+        press_a_key_in_the_menu,
+        be_asked_by_a_hook_without_a_name,
+    ],
+)
+async def test_an_update_waits_while_the_device_is_at_something_with_an_attached_cli(
+    recorded_build: str,
+    running_daemon: tuple[Daemon, FakeGateway],
+    act: Callable[[SharedState], None],
+) -> None:
+    """None of it can be taken up again by the next daemon, and none of it lasts."""
+    daemon, server = running_daemon
+    entry = attached_session(daemon)
+    assert entry.shared is not None
+    act(entry.shared)
+
+    reply = await update_request(server, SERVED_BUILD, "u-acting")
+
     assert reply["error"] == {"code": "conflict", "message": "1 session is running"}
 
 
-async def test_an_update_counts_every_session_in_use(
+async def test_an_update_counts_every_session_it_would_cut_short(
     recorded_build: str, running_daemon: tuple[Daemon, FakeGateway]
 ) -> None:
     daemon, server = running_daemon
-    open_a_turn(attached_session(daemon, "sess-a"))
-    hold_a_message(attached_session(daemon, "sess-b"))
-    attached_session(daemon, "sess-c")
+    be_running(driven_session(daemon, "sess-a"))
+    driven_session(daemon, "sess-b").session.state = "needs_approval"
+    hold_a_message(driven_session(daemon, "sess-c"))
+    be_running(attached_session(daemon, "sess-d"))
 
     reply = await update_request(server, SERVED_BUILD, "u-count")
 
     assert reply["error"]["message"] == "2 sessions are running"
+
+
+@pytest.mark.parametrize("outlives", [True, False])
+async def test_a_turn_in_a_service_of_the_agents_own_holds_an_update_back_only_if_it_ends_with_it(
+    recorded_build: str,
+    running_daemon: tuple[Daemon, FakeGateway],
+    updates: list[str],
+    outlives: bool,
+) -> None:
+    daemon, server = running_daemon
+    entry = driven_session(daemon)
+    entry.runner = cast(SessionRunner, Elsewhere(outlives))
+    be_running(entry)
+
+    reply = await update_request(server, SERVED_BUILD, "u-service")
+
+    assert reply["ok"] is outlives
 
 
 @pytest.mark.parametrize("on_its_way", ["gate", "lock"])
@@ -614,19 +718,16 @@ async def test_an_update_waits_for_a_message_that_starts_its_agent(
     assert reply["error"]["message"] == "1 session is running"
 
 
-async def test_an_update_waits_for_a_held_message_on_a_session_the_device_drives(
-    recorded_build: str, running_daemon: tuple[Daemon, FakeGateway]
+async def test_a_message_held_for_a_session_at_rest_does_not_hold_an_update_back(
+    recorded_build: str, running_daemon: tuple[Daemon, FakeGateway], updates: list[str]
 ) -> None:
+    """A86: the next daemon has it in Up next, and sends it."""
     daemon, server = running_daemon
-    entry = attached_session(daemon)
-    entry.shared = None
-    entry.session.control = "remote"
-    entry.runner = cast(SessionRunner, object())
-    hold_a_message(entry)
+    hold_a_message(driven_session(daemon))
 
     reply = await update_request(server, SERVED_BUILD, "u-queue")
 
-    assert reply["error"]["message"] == "1 session is running"
+    assert reply["result"] == {"accepted": True, "from": recorded_build}
 
 
 @pytest.mark.parametrize(
@@ -646,9 +747,7 @@ async def test_an_update_waits_for_a_device_terminal(
 
 
 async def test_an_update_is_not_held_by_messages_queued_on_a_session_nothing_holds(
-    recorded_build: str,
-    running_daemon: tuple[Daemon, FakeGateway],
-    monkeypatch: pytest.MonkeyPatch,
+    recorded_build: str, running_daemon: tuple[Daemon, FakeGateway], updates: list[str]
 ) -> None:
     """They wait for the next send to resume the session, which an update does not change."""
     daemon, server = running_daemon
@@ -657,59 +756,53 @@ async def test_an_update_is_not_held_by_messages_queued_on_a_session_nothing_hol
     dormant.session.control = "none"
     hold_a_message(dormant)
 
-    async def spawn(build: str) -> FakeUpdater:
-        return FakeUpdater(0)
-
-    monkeypatch.setattr(daemon_module, "spawn_self_update", spawn)
     reply = await update_request(server, SERVED_BUILD, "u-dormant")
 
     assert reply["result"] == {"accepted": True, "from": recorded_build}
 
 
+async def test_an_update_is_not_held_by_a_terminal_the_device_only_watches(
+    recorded_build: str, running_daemon: tuple[Daemon, FakeGateway], updates: list[str]
+) -> None:
+    """Its CLI runs without the channel, and the device does no more than read what it writes."""
+    daemon, server = running_daemon
+    watched = attached_session(daemon)
+    watched.shared = None
+    watched.session.control = "terminal"
+    be_running(watched)
+    hold_a_message(watched)
+
+    reply = await update_request(server, SERVED_BUILD, "u-watched")
+
+    assert reply["result"] == {"accepted": True, "from": recorded_build}
+
+
 async def test_an_update_is_accepted_while_nothing_is_in_use(
-    recorded_build: str,
-    running_daemon: tuple[Daemon, FakeGateway],
-    monkeypatch: pytest.MonkeyPatch,
+    recorded_build: str, running_daemon: tuple[Daemon, FakeGateway], updates: list[str]
 ) -> None:
     """An attached session at rest, and a session the device drives that is idle, do not hold it."""
     daemon, server = running_daemon
     attached_session(daemon)
-    resting = attached_session(daemon, "sess-driven")
-    resting.shared = None
-    resting.session.control = "remote"
-    resting.runner = cast(SessionRunner, object())
+    driven_session(daemon)
 
-    async def spawn(build: str) -> FakeUpdater:
-        return FakeUpdater(0)
-
-    monkeypatch.setattr(daemon_module, "spawn_self_update", spawn)
     reply = await update_request(server, SERVED_BUILD, "u-idle")
 
     assert reply["result"] == {"accepted": True, "from": recorded_build}
 
 
 async def test_an_accepted_update_spawns_the_updater(
-    recorded_build: str,
-    running_daemon: tuple[Daemon, FakeGateway],
-    monkeypatch: pytest.MonkeyPatch,
+    recorded_build: str, running_daemon: tuple[Daemon, FakeGateway], updates: list[str]
 ) -> None:
     _, server = running_daemon
-    spawned: list[str] = []
-
-    async def spawn(build: str) -> FakeUpdater:
-        spawned.append(build)
-        return FakeUpdater(0)
-
-    monkeypatch.setattr(daemon_module, "spawn_self_update", spawn)
     reply = await update_request(server, SERVED_BUILD, "u5")
     assert reply["result"] == {"accepted": True, "from": recorded_build}
 
     async def settle() -> None:
-        while not spawned:
+        while not updates:
             await asyncio.sleep(0.01)
 
     await asyncio.wait_for(settle(), timeout=5)
-    assert spawned == [SERVED_BUILD]
+    assert updates == [SERVED_BUILD]
     assert server.frames("update.failed") == []
 
 
@@ -725,7 +818,7 @@ async def test_an_updater_that_exits_non_zero_reports_the_last_log_line(
     async def spawn(build: str) -> FakeUpdater:
         return FakeUpdater(1)
 
-    monkeypatch.setattr(daemon_module, "spawn_self_update", spawn)
+    monkeypatch.setattr(device_update, "spawn_self_update", spawn)
     assert (await update_request(server, SERVED_BUILD, "u6"))["ok"] is True
     failure = await server.wait_for("update.failed")
     assert failure["message"] == "error: uv is not installed"
@@ -745,7 +838,7 @@ async def test_a_second_update_while_one_runs_is_a_conflict(
         await release.wait()
         return FakeUpdater(0)
 
-    monkeypatch.setattr(daemon_module, "spawn_self_update", spawn)
+    monkeypatch.setattr(device_update, "spawn_self_update", spawn)
     assert (await update_request(server, SERVED_BUILD, "u7"))["ok"] is True
     await asyncio.wait_for(started.wait(), timeout=5)
 

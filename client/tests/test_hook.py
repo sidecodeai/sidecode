@@ -9,6 +9,7 @@ import socket
 import threading
 from collections.abc import Iterator
 from typing import Any
+from unittest.mock import ANY
 
 import pytest
 
@@ -78,6 +79,13 @@ def received(server: socket.socket, timeout: float = 1.0) -> dict[str, Any] | No
         return wire.decode(connection.recv(wire.MAX_LINE_BYTES))
 
 
+@pytest.fixture(autouse=True)
+def no_next_daemon(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A question looks for the next daemon for a moment only, where a test says no time."""
+    monkeypatch.setattr(hook, "NEXT_DAEMON", 0.05)
+    monkeypatch.setattr(hook, "REDIAL", 0.01)
+
+
 def run_hook(payload: Any, monkeypatch: pytest.MonkeyPatch, event: str = hook.SESSION_START) -> int:
     """`main()` with `payload` on stdin and a pid resolution that needs no `ps`."""
     raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
@@ -86,22 +94,28 @@ def run_hook(payload: Any, monkeypatch: pytest.MonkeyPatch, event: str = hook.SE
     return hook.main(event)
 
 
-def serve_once(
-    server: socket.socket, reply: dict[str, Any] | None
+def serve(
+    server: socket.socket, *replies: dict[str, Any] | None
 ) -> tuple[threading.Thread, list[dict[str, Any] | None]]:
-    """Answer one waiting hook from another thread; the hook blocks on `recv`."""
+    """Answer a waiting hook from another thread, once for each reply; the hook blocks on `recv`.
+
+    `None` hangs up without one, as a daemon that is stopped does. After the last there is none.
+    """
     seen: list[dict[str, Any] | None] = []
 
     def run() -> None:
-        server.settimeout(2.0)
-        try:
-            connection, _ = server.accept()
-        except OSError:
-            return
-        with connection:
-            seen.append(wire.decode(connection.recv(wire.MAX_LINE_BYTES)))
-            if reply is not None:
-                connection.sendall(wire.encode(reply))
+        for reply in replies:
+            server.settimeout(0.3 if seen else 2.0)
+            try:
+                connection, _ = server.accept()
+            except OSError:
+                break
+            with connection:
+                seen.append(wire.decode(connection.recv(wire.MAX_LINE_BYTES)))
+                if reply is replies[-1]:
+                    server.close()
+                if reply is not None:
+                    connection.sendall(wire.encode(reply))
 
     thread = threading.Thread(target=run)
     thread.start()
@@ -264,13 +278,14 @@ def test_the_question_hook_is_matched_to_the_tool_and_waits_a_day() -> None:
 def test_the_question_hook_prints_the_decision_an_app_answered(
     listener: socket.socket, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    thread, seen = serve_once(listener, wire.answers(ANSWERS))
+    thread, seen = serve(listener, wire.answers(ANSWERS))
     assert run_hook(QUESTION_PAYLOAD, monkeypatch, hook.PERMISSION_REQUEST) == 0
     thread.join(timeout=2)
 
     assert seen == [
         {
             "type": "question",
+            "id": ANY,
             "session_id": PAYLOAD["session_id"],
             "cwd": "/tmp/proj",
             "tool": "AskUserQuestion",
@@ -286,22 +301,97 @@ def test_the_question_hook_prints_the_decision_an_app_answered(
 
 @pytest.mark.parametrize(
     "reply",
-    [wire.answers(None), {"type": "answers"}, None],
-    ids=["answered-elsewhere", "nothing-to-say", "hung-up"],
+    [wire.answers(None), {"type": "answers"}],
+    ids=["answered-elsewhere", "nothing-to-say"],
 )
 def test_a_question_nobody_answered_remotely_prints_nothing(
-    reply: dict[str, Any] | None,
+    reply: dict[str, Any],
     listener: socket.socket,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The terminal's own dialog stands, so the hook must not decide anything."""
-    thread, _ = serve_once(listener, reply)
+    thread, seen = serve(listener, reply, wire.answers(ANSWERS))
     assert run_hook(QUESTION_PAYLOAD, monkeypatch, hook.PERMISSION_REQUEST) == 0
-    thread.join(timeout=2)
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
+    # A daemon that says so is taken at its word: no other one is asked.
+    thread.join(timeout=3)
+    assert len(seen) == 1
+
+
+def test_a_question_whose_daemon_was_stopped_is_asked_again_of_the_next_one(
+    listener: socket.socket, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A86: under the same name, by which that one finds the card the last one raised for it."""
+    monkeypatch.setattr(hook, "NEXT_DAEMON", 2.0)
+    thread, seen = serve(listener, None, None, wire.answers(ANSWERS))
+    assert run_hook(QUESTION_PAYLOAD, monkeypatch, hook.PERMISSION_REQUEST) == 0
+    thread.join(timeout=2)
+
+    assert len(seen) == 3
+    assert seen[0] is not None and seen[0]["id"]
+    assert seen[0] == seen[1] == seen[2]
+    decision = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["decision"]
+    assert decision["updatedInput"]["answers"] == ANSWERS
+
+
+def test_two_questions_have_two_names() -> None:
+    first, second = hook.question_frame(QUESTION_PAYLOAD), hook.question_frame(QUESTION_PAYLOAD)
+    assert first is not None and second is not None
+    assert first["id"] != second["id"]
+
+
+class Clock:
+    """Stands in for the `time` module of the hook, which waits without waiting."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now = 0.0
+        monkeypatch.setattr(hook, "time", self)
+        monkeypatch.setattr(hook, "NEXT_DAEMON", 10.0)
+        monkeypatch.setattr(hook, "REDIAL", 2.0)
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def test_a_question_waits_for_the_next_daemon_from_when_the_last_one_went(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One that held it for longer than the hook looks for a daemon is not the last it asks."""
+    clock, asked = Clock(monkeypatch), []
+
+    def ask_one(message: dict[str, Any]) -> dict[str, Any] | None:
+        asked.append(clock.now)
+        if len(asked) == 1:
+            clock.now += 3600.0
+            return None
+        if len(asked) < 5:
+            raise ConnectionRefusedError
+        return wire.answers(ANSWERS)
+
+    monkeypatch.setattr(hook, "_ask_one", ask_one)
+
+    assert hook.ask({"type": "question"}) == wire.answers(ANSWERS)
+    assert asked == [0.0, 3602.0, 3604.0, 3606.0, 3608.0]
+
+
+def test_a_question_that_no_daemon_takes_in_time_is_left_to_the_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = Clock(monkeypatch)
+
+    def nobody(message: dict[str, Any]) -> dict[str, Any] | None:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(hook, "_ask_one", nobody)
+
+    assert hook.ask({"type": "question"}) is None
+    assert clock.now == 10.0
 
 
 def test_a_question_hook_with_no_daemon_prints_nothing(
@@ -346,13 +436,14 @@ def test_a_plan_hook_sends_only_the_plan_and_prints_the_approval(
     listener: socket.socket, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     reply = wire.answers({"behavior": "allow", "mode": "acceptEdits"})
-    thread, seen = serve_once(listener, reply)
+    thread, seen = serve(listener, reply)
     assert run_hook(PLAN_PAYLOAD, monkeypatch, hook.PERMISSION_REQUEST) == 0
     thread.join(timeout=2)
 
     assert seen == [
         {
             "type": "question",
+            "id": ANY,
             "session_id": PAYLOAD["session_id"],
             "cwd": "/tmp/proj",
             "tool": "ExitPlanMode",
@@ -373,7 +464,7 @@ def test_a_plan_hook_prints_the_refusal_and_whether_to_interrupt(
     listener: socket.socket, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     reply = wire.answers({"behavior": "deny", "message": "split it", "interrupt": True})
-    thread, _ = serve_once(listener, reply)
+    thread, _ = serve(listener, reply)
     assert run_hook(PLAN_PAYLOAD, monkeypatch, hook.PERMISSION_REQUEST) == 0
     thread.join(timeout=2)
     decision = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["decision"]
@@ -383,7 +474,7 @@ def test_a_plan_hook_prints_the_refusal_and_whether_to_interrupt(
 def test_a_plan_the_terminal_answered_first_prints_nothing(
     listener: socket.socket, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    thread, _ = serve_once(listener, wire.answers(None))
+    thread, _ = serve(listener, wire.answers(None))
     assert run_hook(PLAN_PAYLOAD, monkeypatch, hook.PERMISSION_REQUEST) == 0
     thread.join(timeout=2)
     assert capsys.readouterr().out == ""
@@ -399,7 +490,7 @@ def test_a_plan_the_input_lacks_is_read_from_its_file_inside_the_plans_directory
     (config / "plans" / "bold-fox.md").write_text(PLAN, encoding="utf-8")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
     named = {**PLAN_PAYLOAD, "tool_input": {"planFilePath": str(config / "plans" / "bold-fox.md")}}
-    thread, seen = serve_once(listener, None)
+    thread, seen = serve(listener, None)
     assert run_hook(named, monkeypatch, hook.PERMISSION_REQUEST) == 0
     thread.join(timeout=2)
     assert seen[0]["input"]["plan"] == PLAN  # type: ignore[index]

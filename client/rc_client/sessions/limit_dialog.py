@@ -178,6 +178,11 @@ class LimitEpisode:
         """
         return self.mode is Mode.DRIVEN or (self.mode is Mode.LOOKING and self.limited)
 
+    @property
+    def acting(self) -> bool:
+        """Whether the device is looking at the screen for the menu, or pressing a key in it."""
+        return self.typing or self.mode is Mode.LOOKING
+
 
 class LimitDialogs:
     """The usage-limit menus of the sessions `SharedControl` is attached to."""
@@ -347,6 +352,19 @@ class LimitDialogs:
 
     # ----------------------------------------------------------- lifecycle
 
+    def go_on(self, entry: SessionEntry) -> None:
+        """Follow on the menu the last client left, and wait on for the reset (A86).
+
+        What that client read of the menu still holds, and a key the person pressed since is one
+        after its last look.
+        """
+        state = entry.shared
+        if state is None:
+            return
+        self._wake_at_reset(entry, state.limit_until_ms)
+        if state.limit is not None and state.limit.task is None:
+            self._follow(entry, state.limit)
+
     async def expire(self, entry: SessionEntry, state: SharedState) -> None:
         """The CLI is gone, or another took its place: nobody can answer its menu now."""
         episode, state.limit = state.limit, None
@@ -376,13 +394,17 @@ class LimitDialogs:
         state.limit = episode
         await self.control.hold_steers(entry)
         await self.control.limit_changed(entry)
+        self._follow(entry, episode)
+
+    def _follow(self, entry: SessionEntry, episode: LimitEpisode) -> None:
         episode.task = asyncio.get_running_loop().create_task(
             self._run(entry, episode), name="limit-menu"
         )
 
     async def _run(self, entry: SessionEntry, episode: LimitEpisode) -> None:
         try:
-            if await self._look(entry, episode):
+            await self.control.terminal_back(entry)
+            if episode.mode is not Mode.LOOKING or await self._look(entry, episode):
                 await self._watch(entry, episode)
         except asyncio.CancelledError:
             raise
@@ -751,10 +773,14 @@ class LimitDialogs:
 
     # --------------------------------------------------------------- helpers
 
-    @staticmethod
-    def _current(entry: SessionEntry, episode: LimitEpisode) -> bool:
+    def _current(self, entry: SessionEntry, episode: LimitEpisode) -> bool:
+        """Whether the device still follows this menu.
+
+        Not once the daemon is stopping: the terminal goes before the record is written down, and
+        the next daemon goes on with the menu as it was seen last (A86).
+        """
         state = entry.shared
-        return state is not None and state.limit is episode
+        return state is not None and state.limit is episode and not self.control.hub.closing
 
     def _recent(self, limit: LimitStop) -> bool:
         """A stop a transcript read long after it was written opens no menu (A63)."""

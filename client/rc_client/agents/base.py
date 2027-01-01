@@ -173,3 +173,26 @@ class KeepsTurnsOpen(Protocol):
 def agent_idle(runner: SessionRunner) -> bool:
     """Whether a message or a command can go to the agent now, rather than wait or steer (A84)."""
     return runner.agent_idle if isinstance(runner, KeepsTurnsOpen) else not runner.busy
+
+
+@runtime_checkable
+class Outlives(Protocol):
+    """A runner whose agent may run in a process that goes on when the client stops (A86).
+
+    Codex on the shared app-server is the one. What the client knows of the session is written down
+    as it stops, and the next client goes on with the turn instead of finding a new one.
+    """
+
+    @property
+    def outlives_client(self) -> bool:
+        """Whether a turn under way goes on without the client, and the next one can take it up."""
+        ...
+
+    def carried(self) -> dict[str, Any]:
+        """What the next client needs for that, as JSON values; asked once, as the client stops."""
+        ...
+
+
+def outlives(runner: object) -> bool:
+    """Whether what this runner's agent is doing goes on when the client stops (A86)."""
+    return isinstance(runner, Outlives) and runner.outlives_client

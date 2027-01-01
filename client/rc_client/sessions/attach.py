@@ -20,6 +20,7 @@ import os
 import re
 import stat
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -38,6 +39,10 @@ _AGENT_ID = re.compile(r"[A-Za-z0-9_.:@-]{1,128}")
 MAX_UNCLAIMED_ACKS = 64
 # A turn hook's deadline further off than this is not one of ours (A51).
 MAX_HOOK_WAIT = 10.0
+# The longest name a question hook has for its question, which is a UUID (A86).
+MAX_HOOK_ID = 64
+# How long the frames under way get to come to their end as the daemon stops (A86).
+LAST_FRAMES_WAIT = 1.0
 
 
 @dataclass(slots=True, frozen=True)
@@ -58,6 +63,12 @@ class HookQuestion:
     The hook process holds this connection open for as long as Claude Code lets
     it, so the daemon can answer at any point up to a day later. Answering once
     is the whole contract: the reply closes the connection either way.
+
+    `id` is the hook's own name for the question. One that gives it asks the same
+    question again when a daemon stopped without an answer, under the same name, so
+    the next daemon finds the card it belongs to (A86). It is empty for a hook from
+    before that, which does not come back. `away` is set on the place a card keeps
+    for a hook that asked the last daemon and has not dialled this one yet.
     """
 
     session_id: str
@@ -65,6 +76,8 @@ class HookQuestion:
     tool: str
     input: dict[str, Any]
     writer: asyncio.StreamWriter | None = field(default=None, repr=False)
+    id: str = ""
+    away: bool = False
 
     async def answer(self, answers: dict[str, Any] | None) -> bool:
         """Tell the hook what to print, `None` when it should print nothing."""
@@ -145,6 +158,8 @@ class Attachment:
     waits on it. `job_id` is the background job of Claude Code's that the
     bridge's environment names (A72), empty when there is none or the bridge is
     from before that. It is inherited, so alone it says nothing of the session.
+    `started` is when its CLI started, which with the pid names that process; None
+    while it could not be read.
     """
 
     session_id: str
@@ -154,6 +169,7 @@ class Attachment:
     writer: asyncio.StreamWriter | None = field(default=None, repr=False)
     acks: bool = False
     job_id: str = ""
+    started: str | None = None
     _waiting: dict[str, asyncio.Future[None]] = field(default_factory=dict, repr=False)
     _unclaimed: dict[str, None] = field(default_factory=dict, repr=False)
 
@@ -229,6 +245,9 @@ class AttachServer:
         self._sink = sink
         self._server: asyncio.AbstractServer | None = None
         self._connections: set[asyncio.Task[None]] = set()
+        # How many frames the sink is at, and whether there is none.
+        self._under_way = 0
+        self._quiet = asyncio.Event()
         # The pseudo-terminals the shim started, by the pid of the CLI in each
         # one (A40). The hub reads them; nothing here needs the sink.
         self.ptys = PtyLinks()
@@ -264,11 +283,17 @@ class AttachServer:
         `wait_closed` waits for the handlers, and ours are held open for the
         life of a terminal, so the connections are cancelled before it is
         awaited: otherwise the daemon cannot shut down while anyone has an
-        attached Claude Code open.
+        attached Claude Code open. A frame that is being handled comes to its
+        end first, for the next daemon goes on from what it left (A86).
         """
         server, self._server = self._server, None
         if server is not None:
             server.close()
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(LAST_FRAMES_WAIT):
+                while self._under_way:
+                    self._quiet.clear()
+                    await self._quiet.wait()
         for task in list(self._connections):
             task.cancel()
         for task in list(self._connections):
@@ -281,6 +306,17 @@ class AttachServer:
                 await server.wait_closed()
         with contextlib.suppress(FileNotFoundError, OSError):
             self.path.unlink()
+
+    @contextlib.contextmanager
+    def _frame(self) -> Iterator[None]:
+        """A frame is with the sink, which a stop lets come to its end."""
+        self._under_way += 1
+        try:
+            yield
+        finally:
+            self._under_way -= 1
+            if not self._under_way:
+                self._quiet.set()
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         task = asyncio.current_task()
@@ -304,7 +340,8 @@ class AttachServer:
         if message.get("type") == wire.SESSION_START:
             start = _session_start(message)
             if start is not None:
-                await self._sink.attach_session_started(start)
+                with self._frame():
+                    await self._sink.attach_session_started(start)
             return
         if message.get("type") == wire.QUESTION:
             await self._question(message, reader, writer)
@@ -313,19 +350,22 @@ class AttachServer:
             await self._pty(message, reader, writer)
             return
         if message.get("type") == wire.TURN:
-            await self._turn(message, writer)
+            with self._frame():
+                await self._turn(message, writer)
             return
         attachment = await self._register(message, writer)
         if attachment is None:
             return
-        await self._sink.attach_registered(attachment)
+        with self._frame():
+            await self._sink.attach_registered(attachment)
         try:
             async for line in wire.lines(reader):
                 message = wire.decode(line)
                 if message is None:
                     continue
                 if message.get("type") == wire.PERMISSION_REQUEST:
-                    await self._sink.attach_permission_request(attachment, message)
+                    with self._frame():
+                        await self._sink.attach_permission_request(attachment, message)
                 elif message.get("type") == wire.INJECTED:
                     attachment.acknowledged(str(message.get("message_id") or ""))
                 elif message.get("type") == wire.CLOSED:
@@ -363,7 +403,8 @@ class AttachServer:
         question = _hook_question(message, writer)
         if question is None:
             return
-        await self._sink.attach_question(question)
+        with self._frame():
+            await self._sink.attach_question(question)
         try:
             await reader.read()
         finally:
@@ -439,6 +480,7 @@ def _hook_question(message: dict[str, Any], writer: asyncio.StreamWriter) -> Hoo
         tool=str(message.get("tool") or ""),
         input=tool_input,
         writer=writer,
+        id=str(message.get("id") or "")[:MAX_HOOK_ID],
     )
 
 

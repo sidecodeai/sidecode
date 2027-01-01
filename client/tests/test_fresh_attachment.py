@@ -178,6 +178,9 @@ async def test_attaching_wakes_the_reader(tmp_path: Path) -> None:
         def settle_soon(self, session_id: str, delay: float) -> None:
             pass
 
+        async def read_out(self, session_id: str) -> None:
+            return None
+
     harness.hub.shared.reader = Reader()
     await harness.attach()
     assert woken == [True]

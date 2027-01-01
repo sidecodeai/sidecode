@@ -105,6 +105,21 @@ async def test_only_final_text_reaches_history(tmp_path: Path) -> None:
     registry.close()
 
 
+async def test_a_text_is_under_way_until_it_is_whole_or_its_turn_ends(tmp_path: Path) -> None:
+    """Where it began is in no history meanwhile, and the next client has to be told (A86)."""
+    channel, _, registry = build(tmp_path)
+    await channel.emit_delta("assistant_text", "whole", "He")
+    await channel.emit_delta("thinking", "broken-off", "Let me")
+    await channel.flush_all()
+    assert channel.begun == {block_uuid("whole"): 1, block_uuid("broken-off"): 2}
+    await channel.emit("assistant_text", block_id="whole", text="Hello", done=True)
+    assert channel.begun == {block_uuid("broken-off"): 2}
+    await channel.end_turn("interrupted", 1)
+    assert channel.begun == {}
+    await channel.close()
+    registry.close()
+
+
 async def test_state_change_emits_status_and_a_session_summary(tmp_path: Path) -> None:
     channel, recorder, registry = build(tmp_path)
     await channel.set_state("running")

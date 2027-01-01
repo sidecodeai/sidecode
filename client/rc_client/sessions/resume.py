@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..agents.claude.own_continue import OwnContinue
 from ..agents.claude.transcripts import find_transcript
-from ..errors import AgentStarting, RcError, TerminalNotReady
+from ..errors import AgentStarting, RcError, Stopping, TerminalNotReady, Updating
 from ..logging_setup import logger
 from ..models import Session, SessionResume, now_ms
 from ..rounds import run_round
@@ -61,6 +61,8 @@ FIRED = 0
 # again after this, and given up on after this many tries (`_fire`).
 DEFER_MS = 60 * 1000
 MAX_DEFERRALS = 3
+# How long a daemon that stops waits for the resume it is sending.
+LAST_PASS_WAIT = 1.0
 # Controls a limit stop schedules a resume for. A `terminal` session gets none:
 # the device has no way in.
 RESUMABLE_CONTROL = frozenset({"remote", "shared"})
@@ -150,11 +152,20 @@ class ResumeScheduler:
             self._task = asyncio.create_task(self._loop(), name="resume-scheduler")
 
     async def stop(self) -> None:
+        """End the loop, behind the resume it is sending.
+
+        That one is on record as sent, so cut off now it would be lost. Where it waits for the
+        session's terminal it is refused as the daemon stops, and is due again for the next one.
+        """
         task, self._task = self._task, None
-        if task is not None:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+        if task is None:
+            return
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(LAST_PASS_WAIT), self._lock:
+                pass
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
     async def _loop(self) -> None:
         while True:
@@ -383,6 +394,9 @@ class ResumeScheduler:
             self._records.pop(record.session_id, None)
             self.registry.delete_resume(record.session_id)
             return
+        if self.hub.closing or await self.hub.waits_for_update(entry):
+            # It stays due: the next pass sends it, or the next client does (A86).
+            return
         session = entry.session
         if session.state in BUSY_STATES and not self.hub.shared.at_limit_menu(entry):
             await self._forget(record, "cancelled", ALREADY_RUNNING)
@@ -408,10 +422,13 @@ class ResumeScheduler:
                 # The person took it back while it was being sent: it is neither tried again
                 # nor given up on.
                 return
-            if isinstance(exc, (TerminalNotReady, AgentStarting)) or exc.code == "conflict":
+            if (
+                isinstance(exc, (TerminalNotReady, AgentStarting, Updating, Stopping))
+                or exc.code == "conflict"
+            ):
                 # The terminal that holds the session has not reconnected, the session still
-                # reads as the terminal's, or its agent is still being reached: a restart's wait,
-                # which a minute may end.
+                # reads as the terminal's, its agent is still being reached, or an update or the
+                # stop came first: a restart's wait, which a minute may end.
                 await self._defer(record, exc.message)
             else:
                 await self._forget(record, "dropped", exc.message)

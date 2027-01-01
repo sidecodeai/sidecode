@@ -7,7 +7,7 @@ import contextlib
 import platform
 import signal
 import socket
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from functools import partial
 from typing import Any
 
@@ -30,13 +30,13 @@ from .agents.registry import (
     service_for,
 )
 from .agents.startup import AgentStartup
-from .build import as_digest, read_build
 from .channel import paths as channel_paths
 from .channel.mcp_config import write_mcp_config
 from .channel.settings import write_settings
 from .child_env import scrub_parent_secrets
 from .config import Config
-from .errors import AgentStarting, RcError
+from .device_update import STARTS_WORK, DeviceUpdate
+from .errors import AgentStarting, RcError, Stopping
 from .files import find_file, parse_ask, read_piece
 from .fs import list_dirs, make_dir, merge_recents
 from .gateway import GatewayLink, Handler
@@ -48,14 +48,12 @@ from .models import AgentInfo
 from .registry import Registry
 from .rounds import ROUND_LIMIT, run_round
 from .sessions.attach import AttachServer
-from .sessions.busy import busy_sessions
 from .sessions.command_lines import looking
 from .sessions.hub import SessionHub
 from .sessions.mirror import MirrorService
 from .sessions.own_commands import command_name, may_only_look
 from .sessions.past import PastSessions
 from .terminal import TerminalManager
-from .update import log_tail, spawn_self_update
 
 log = logger("rc_client.daemon")
 
@@ -66,6 +64,9 @@ FIRST_SCAN_WAIT = 3.0
 # How long the first hello of a device's first run on this build waits for its agents, with no
 # list from an earlier run to say instead: inside the 15 s the gateway gives a hello.
 FIRST_AGENTS_WAIT = 10.0
+# How long a stop has until what the next daemon goes on from is written down, whatever is still
+# coming to rest (A86): launchd kills a daemon twelve seconds after it was asked to stop.
+RECORD_WAIT = 8.0
 # How long a request that acts through an agent may wait, in all, for that agent to start after a
 # restart and for its shared daemon to be reached. The native apps give a request 20 s, and what it
 # does then takes its own time: a Close may wait 8 s for a CLI to quit. Past it the request is
@@ -78,6 +79,8 @@ AGENT_REQUESTS = frozenset(
         "session.create",
         "session.send",
         "session.stop",
+        "session.approve",
+        "session.answer",
         "session.set",
         "session.commands",
         "session.command",
@@ -90,7 +93,9 @@ AGENT_REQUESTS = frozenset(
 )
 # Those of them that name the agent themselves: there is no session yet, or not one the device has.
 NAMES_ITS_AGENT = frozenset({"session.create", "session.open", "device.sessions"})
-FROM_SOURCE = "this client was installed from source; update it on the host"
+# The requests that change what the device keeps of a session without its agent. Like those above
+# they are refused once the daemon stops: the next one goes on from what this one writes down (A86).
+RECORD_REQUESTS = frozenset({"session.queue_remove", "session.resume_set", "session.resume_cancel"})
 
 
 class Daemon:
@@ -117,6 +122,7 @@ class Daemon:
         self.past = PastSessions(self.hub)
         self.uploads = uploads.Uploads()
         self.terminals = TerminalManager(self._publish, enabled=config.terminal.enabled)
+        self.updates = DeviceUpdate(self.hub, self.terminals, self._publish)
         self.link = GatewayLink(
             config.device_ws_url,
             config.device_token,
@@ -130,6 +136,7 @@ class Daemon:
         self.hub.link_room = self.link.room
         self.hub.offer = self.link.offer
         self.hub.may_act = self._may_act
+        self.hub.waits_for_update = self.updates.holds
         self._greeted = False
         # What the last hello or `agents.updated` of this run said the agents are, once one has.
         self._said: list[dict[str, Any]] | None = None
@@ -150,7 +157,6 @@ class Daemon:
         )
         self._refresh_task: asyncio.Task[None] | None = None
         self._lag_task: asyncio.Task[None] | None = None
-        self._update_task: asyncio.Task[None] | None = None
         self._sweep_task: asyncio.Task[None] | None = None
 
     # ------------------------------------------------------------- lifecycle
@@ -159,6 +165,19 @@ class Daemon:
         # Before anything binds, unlinks or dials: a second daemon on this home
         # would delete the first one's sockets, as it starts and as it exits.
         await self._claim_home()
+        started = False
+        try:
+            # A stop that comes during the start waits for its end: what the last daemon left is
+            # gone once it is taken up, and only a shutdown writes it down again (A86).
+            with _told_to_stop() as stop:
+                await self._start()
+                started = True
+                await stop.wait()
+        finally:
+            if started:
+                await self.shutdown()
+
+    async def _start(self) -> None:
         scrub_parent_secrets()
         self.hub.load()
         # Amendment A35: the resumes the device owes, read back before anything
@@ -166,6 +185,9 @@ class Daemon:
         self.hub.resumes.load()
         self._last_detected = announced.load(self.registry)
         self._seed_agents()
+        # A86: the sessions that went on without a daemon are what the last one left, before
+        # anything can speak of them.
+        await self.hub.take_up()
         # The bridges and terminal proxies of the CLIs that outlived the last daemon have been
         # dialling back since it went.
         await self._prepare_attachment()
@@ -185,10 +207,6 @@ class Daemon:
         self._refresh_task = asyncio.create_task(self._refresh_loop(), name="agent-refresh")
         self._lag_task = asyncio.create_task(watch_loop_lag(), name="loop-lag")
         self._sweep_task = asyncio.create_task(self._sweep_loop(), name="attachment-sweep")
-        try:
-            await self._wait_for_stop()
-        finally:
-            await self.shutdown()
 
     async def _claim_home(self) -> None:
         """Hold this home's single-instance lock, or refuse to run beside the daemon that does.
@@ -256,15 +274,17 @@ class Daemon:
     async def _after_start(self, agent: str) -> None:
         """What follows an agent's start, which nothing waits for.
 
-        Withdrawing the Codex sessions that are not the device's comes last (A59), and an agent
-        whose plugin keeps a service beside its sessions has it started.
+        An agent whose plugin keeps a service beside its sessions has it started, and the messages
+        the last daemon left in Up next go out (A86). Withdrawing the Codex sessions that are not
+        the device's comes last (A59).
         """
-        if agent == "codex":
-            await self.codex.prune_foreign()
         service = await service_for(agent)
         if service is not None and not self.hub.closing:
             await service.start(self.hub, partial(self._refresh_agent, agent), self.config.mirror)
             self._services.append(service)
+        self.hub.carry_over.agent_started(agent)
+        if agent == "codex":
+            await self.codex.prune_foreign()
 
     async def _refresh_agent(self, agent: str) -> None:
         """An agent's service learnt something its detection reports: the agent is asked again."""
@@ -314,27 +334,9 @@ class Daemon:
                 "first hello sent before the first terminal scan settled", waited=FIRST_SCAN_WAIT
             )
 
-    async def _wait_for_stop(self) -> None:
-        """Block until the process is asked to stop, so shutdown actually runs."""
-        stop = asyncio.Event()
-        loop = asyncio.get_running_loop()
-        installed: list[signal.Signals] = []
-        for signal_number in (signal.SIGTERM, signal.SIGINT):
-            try:
-                loop.add_signal_handler(signal_number, stop.set)
-            except (NotImplementedError, RuntimeError, ValueError):
-                continue
-            installed.append(signal_number)
-        try:
-            await stop.wait()
-        finally:
-            for signal_number in installed:
-                with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):
-                    loop.remove_signal_handler(signal_number)
-
     async def shutdown(self) -> None:
         # Before the channel socket goes: a bridge that closes from here on is this daemon's own
-        # doing, and its CLI is still there.
+        # doing, and its CLI is still there. Nothing new starts in any session either.
         self.hub.begin_close()
         try:
             await self._stop_parts()
@@ -349,28 +351,57 @@ class Daemon:
                 self.instance_lock.release()
 
     async def _stop_parts(self) -> None:
-        """Stop everything this daemon runs, each part whatever became of the ones before it."""
-        await self._stop_part("agent-startup", self._startup.stop)
-        for name in ("_refresh_task", "_lag_task", "_update_task", "_sweep_task"):
-            task: asyncio.Task[None] | None = getattr(self, name)
-            if task is not None:
-                await self._stop_part(task.get_name(), partial(_end, task))
-                setattr(self, name, None)
-        await self._stop_part("resume-scheduler", self.hub.resumes.stop)
+        """Stop everything this daemon runs, each part whatever became of the ones before it.
+
+        First what acts on the sessions comes to rest, and what the next daemon goes on from is
+        written down (A86): a message that is going in needs its bridge, and the last rows of a
+        transcript their reader. The agents and their services follow, which can take long, and
+        a service manager kills a daemon that takes too long.
+        """
+        # Should the first of them take that long, there is a record all the same. One that is
+        # written once they have come to rest takes its place.
+        early = asyncio.get_running_loop().call_later(RECORD_WAIT, self.hub.write_down)
+        try:
+            await self._come_to_rest()
+        finally:
+            early.cancel()
+        await self._stop_part("carry-over", self._write_down)
         for service in self._services:
             await self._stop_part("agent-service", service.stop)
         self._services.clear()
         for name, stop in (
-            ("terminal-mirror", self.mirror.stop),
             ("codex", self.codex.stop),
             ("grok", self.grok.stop),
-            ("channel-socket", self.attach.stop),
+            ("sessions", self.hub.close),
             ("pi-socket", self.pi_socket.stop),
             ("terminals", self.terminals.stop),
-            ("sessions", self.hub.close),
             ("gateway-link", self.link.stop),
+            ("sign-off", self._sign_off),
         ):
             await self._stop_part(name, stop)
+
+    async def _come_to_rest(self) -> None:
+        """Stop what acts on the sessions, so that they stay as they are written down."""
+        await self._stop_part("agent-startup", self._startup.stop)
+        for name in ("_refresh_task", "_lag_task", "_sweep_task"):
+            task: asyncio.Task[None] | None = getattr(self, name)
+            if task is not None:
+                await self._stop_part(task.get_name(), partial(_end, task))
+                setattr(self, name, None)
+        for name, stop in (
+            ("self-update", self.updates.stop),
+            ("resume-scheduler", self.hub.resumes.stop),
+            ("requests", self.hub.come_to_rest),
+            ("terminal-mirror", self.mirror.stop),
+            ("channel-socket", self.attach.stop),
+        ):
+            await self._stop_part(name, stop)
+
+    async def _write_down(self) -> None:
+        self.hub.write_down()
+
+    async def _sign_off(self) -> None:
+        self.hub.sign_off()
 
     @staticmethod
     async def _stop_part(name: str, stop: Callable[[], Awaitable[None]]) -> None:
@@ -422,13 +453,14 @@ class Daemon:
         await self.mirror.scan_once()
 
     async def _hello(self) -> dict[str, Any]:
+        self.updates.new_link()
         # Once: a reconnect has the answer already, or has waited for it.
         if not self._greeted:
             self._greeted = True
             await self._first_hello_wait()
         self._said = self._agent_list()
-        return {
-            "client_build": read_build(),
+        hello = {
+            "client_build": self.updates.build,
             "name": self.config.name or socket.gethostname(),
             "platform": "macos" if platform.system() == "Darwin" else "linux",
             "hostname": socket.gethostname(),
@@ -438,7 +470,12 @@ class Daemon:
             "terminal": self.config.terminal.enabled,
             "files": self.config.files.enabled,
             "uploads": True,
+            "update_notify": True,
         }
+        if self.updates.installing:
+            # The link came back before the restart did, so the update goes on (A86).
+            hello["updating"] = True
+        return hello
 
     # -------------------------------------------------------------- handlers
 
@@ -446,7 +483,20 @@ class Daemon:
         handlers = self._requests()
         for kind in AGENT_REQUESTS:
             handlers[kind] = self._after_agent(kind, handlers[kind])
+        for kind in RECORD_REQUESTS:
+            handlers[kind] = self._until_the_stop(handlers[kind])
+        # Around the wait for the agent: what waits there is work that has been asked for.
+        for kind in STARTS_WORK:
+            handlers[kind] = self.updates.starting(handlers[kind])
         return handlers
+
+    def _until_the_stop(self, handler: Handler) -> Handler:
+        async def handle(frame: dict[str, Any]) -> dict[str, Any]:
+            if self.hub.closing:
+                raise Stopping
+            return await handler(frame)
+
+        return handle
 
     def _after_agent(self, kind: str, handler: Handler) -> Handler:
         """The handler, once the agent the request acts through has started.
@@ -466,9 +516,7 @@ class Daemon:
                 and not await self._startup.wait(agent, budget.left(AGENT_START_WAIT))
             ):
                 raise AgentStarting(agent)
-            if self.hub.closing:
-                raise RcError("agent_unavailable", "this device is stopping")
-            return await handler(frame)
+            return await self._until_the_stop(handler)(frame)
 
         return handle
 
@@ -529,7 +577,7 @@ class Daemon:
             "device.upload_cancel": self.uploads.cancel,
             "device.agents": self._device_agents,
             "device.sessions": self.past.listing,
-            "device.update": self._device_update,
+            "device.update": self.updates.request,
         }
 
     async def _preferences(self, frame: dict[str, Any]) -> None:
@@ -600,42 +648,28 @@ class Daemon:
             claude_sources=self.config.claude.setting_sources,
         )
 
-    # ----------------------------------------------------------------- update
 
-    async def _device_update(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Accept an app's request to install the build the gateway serves (A22)."""
-        requested = as_digest(str(params.get("build") or ""))
-        if requested is None:
-            raise RcError("bad_request", "build must be a SHA-256 hex digest")
-        current = read_build()
-        if current is None:
-            raise RcError("unsupported", FROM_SOURCE)
-        if current == requested:
-            raise RcError("conflict", "already on this build")
-        if self._update_task is not None and not self._update_task.done():
-            raise RcError("conflict", "an update is already running")
-        busy = busy_sessions(self.hub.entries.values())
-        if busy:
-            plural = "s are" if busy > 1 else " is"
-            raise RcError("conflict", f"{busy} session{plural} running")
-        if self.terminals.count:
-            # A38: a shell ends with the daemon, and nothing in the gateway's index shows one.
-            plural = "s are" if self.terminals.count > 1 else " is"
-            raise RcError("conflict", f"{self.terminals.count} terminal{plural} open")
-        self._update_task = asyncio.create_task(self._update(requested), name="self-update")
-        return {"accepted": True, "from": current}
+@contextlib.contextmanager
+def _told_to_stop() -> Iterator[asyncio.Event]:
+    """An event that is set when the process is asked to stop.
 
-    async def _update(self, build: str) -> None:
-        """Watch the detached updater, so a failure is reported before the restart."""
+    Outside this a signal does what it does to any process, so a second one cuts a stop short.
+    """
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    installed: list[signal.Signals] = []
+    for signal_number in (signal.SIGTERM, signal.SIGINT):
         try:
-            process = await spawn_self_update(build)
-        except (OSError, RcError) as exc:
-            log.warning("the updater could not start", error=type(exc).__name__)
-            await self._publish({"type": "update.failed", "message": "the updater could not start"})
-            return
-        if await process.wait() == 0:
-            return
-        await self._publish({"type": "update.failed", "message": log_tail()})
+            loop.add_signal_handler(signal_number, stop.set)
+        except (NotImplementedError, RuntimeError, ValueError):
+            continue
+        installed.append(signal_number)
+    try:
+        yield stop
+    finally:
+        for signal_number in installed:
+            with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):
+                loop.remove_signal_handler(signal_number)
 
 
 async def _end(task: asyncio.Task[None]) -> None:

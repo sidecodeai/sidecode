@@ -42,6 +42,30 @@ class TerminalNotReady(RcError):
         super().__init__("timeout", message)
 
 
+STOPPING = "this device is stopping"
+
+
+class Stopping(RcError):
+    """The client is stopping, and the next one goes on from what it leaves (A86).
+
+    It answers `agent_unavailable`, and the device has done nothing: what a session is asked now
+    would be in no record, or in one that says it is still to be done.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("agent_unavailable", STOPPING)
+
+
+class Updating(RcError):
+    """An accepted update is being installed, and its restart would cut new work short (A86).
+
+    It answers `agent_unavailable`, and the device has done nothing.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("agent_unavailable", "this device is updating; try again in a moment")
+
+
 class AgentStarting(RcError):
     """The agent a request acts through has not started yet, or its shared daemon is being reached.
 

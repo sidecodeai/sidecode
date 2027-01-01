@@ -38,7 +38,7 @@ from ..agents.registry import (
 from ..attachments import check as check_files
 from ..attachments import upload_ids
 from ..config import DEFAULT_CLAUDE_SETTING_SOURCES
-from ..errors import RcError, TerminalNotReady
+from ..errors import RcError, Stopping, TerminalNotReady, Updating
 from ..events import brief_event
 from ..git import create_worktree, remove_worktree, session_git, slugify
 from ..logging_setup import logger
@@ -57,6 +57,8 @@ from ..registry import Registry
 from . import command_lines, offsets, own_commands, rename, titles
 from .attach import Attachment, HookQuestion, SessionStart, TurnHook
 from .bindings import Binding, TerminalBindings
+from .carried import Carried
+from .carry_over import BRIDGE_PENDING, CarryOver
 from .channel import SessionChannel
 from .command_lines import CommandLine
 from .ending import close_terminal, has_left, holds_terminal, let_go
@@ -88,7 +90,6 @@ CLOSE_TIMEOUT = 8.0
 # (`channel/link.py`).
 BRIDGE_WAIT = 5.0
 BRIDGE_POLL = 0.05
-BRIDGE_PENDING = "the terminal for this session has not reconnected yet; try again in a moment"
 SCAN_FAILED = "could not tell whether a terminal holds this session; try again in a moment"
 # How long an app's request waits for a look at who holds its session, which has the session's lock.
 LOOK_LIMIT = 3.0
@@ -98,6 +99,13 @@ EXIT_WATCH = 10.0
 # How long a terminal proxy has to be found without its window before the device ends it (A72). One
 # that goes by itself first gives a CLI that stays up to 16 s, and the signals only it would send.
 ABANDONED_FOR = 30.0
+# How long what is under way in a session has to come to its end as the daemon stops (A86).
+LAST_ACTS_WAIT = 2.0
+
+
+async def _never_waits(entry: SessionEntry) -> bool:
+    """Without a daemon there is no update to wait for."""
+    return False
 
 
 async def _promptly[T](look: Awaitable[T]) -> T | None:
@@ -152,6 +160,9 @@ class SessionEntry:
     holder_identity: tuple[int, str] | None = None
     transcript: str | None = None
     shared: SharedState | None = None
+    # What the last client left of a turn that went on without it, until the agent's own service
+    # has taken it up (A86).
+    carried: Carried | None = None
     # The messages an attachment injected, by their channel id, until the
     # transcript says what became of them; a bridge registering again keeps
     # them (A51).
@@ -161,10 +172,10 @@ class SessionEntry:
     # they arrived. It is taken before the lock, and held across the wait for a bridge that the
     # lock must stay free for.
     gate: asyncio.Lock = field(default_factory=asyncio.Lock)
-    # The one task handing the queue its next message, and whether it was
-    # asked again while it ran (A43).
+    # The one task handing the queue its next message, and whether that is still to be done: it is
+    # asked again while it runs, and waits for an update or for the next client (A43, A86).
     drainer: asyncio.Task[None] | None = None
-    drain_again: bool = False
+    drain_due: bool = False
     # When the session was last used on the monotonic clock: a request, a
     # process started, a turn ended. What the idle release counts from (A58).
     active_at: float = field(default_factory=time.monotonic)
@@ -196,6 +207,8 @@ class SessionHub:
         self._agents = agents
         self.entries: dict[str, SessionEntry] = {}
         self.shared = SharedControl(self)
+        # A86: what goes over to the next client when this one stops, and came from the last.
+        self.carry_over = CarryOver(self)
         # The pseudo-terminals the shim started, by CLI pid (A40). The daemon
         # hands over the attach server's own registry; on its own the hub has
         # an empty one, so nothing here depends on the socket being up.
@@ -241,6 +254,9 @@ class SessionHub:
         # Whether something may act through an agent yet: after a restart each agent starts in
         # the background, and the daemon wires in which have (`Daemon._may_act`).
         self.may_act: Callable[[str], bool] = lambda agent: True
+        # Whether what the device would send to a session by itself waits for an update of the
+        # client, which drains its queue again when it is over (`DeviceUpdate.holds`, A86).
+        self.waits_for_update: Callable[[SessionEntry], Awaitable[bool]] = _never_waits
         # The sessions an app has asked something of since the daemon started (A58).
         self._app_touched: set[str] = set()
         # The requests being served, by session and request id, and what they will answer.
@@ -406,7 +422,8 @@ class SessionHub:
         the next message starts its process (A58); every other one comes back
         `none`, resumable. `resume` is not restored here: a pending one belongs
         to the scheduler, which reads its own records back and puts them on the
-        sessions (A35).
+        sessions (A35). What the last client left of a session that went on
+        without it comes after this (`take_up`, A86).
         """
         self.bindings.load()
         for session in self.registry.load_sessions():
@@ -423,10 +440,42 @@ class SessionHub:
             session.control = self.released_control(entry)
             self.entries[session.session_id] = entry
 
-    async def clear_stale_queues(self) -> None:
-        """Tell the gateway that the Up next of every session that had one is empty now.
+    async def take_up(self) -> None:
+        """Go on with what the last client left, after `load` and before anything is said (A86)."""
+        await self.carry_over.take_up()
 
-        The queue lived in the memory of the process that stopped, and `load` restored the count
+    def write_down(self) -> None:
+        """Leave the next client what it needs of the sessions that go on without this one (A86).
+
+        After everything that changes a session has stopped, and before anything is let go of.
+        """
+        self.carry_over.write_down()
+
+    def sign_off(self) -> None:
+        """The last act of a client, after which it says nothing of any session (A86)."""
+        self.carry_over.sign_off()
+
+    def written_down(self, entry: SessionEntry) -> bool:
+        """Whether this session goes on without the client, so that its end here says nothing."""
+        return self.carry_over.goes_on(entry)
+
+    async def let_carried_go(self, entry: SessionEntry) -> None:
+        """The agent does not have a session any more that the last client left (A86).
+
+        Its turn is over and nobody can say how, as when the CLI of an attached session has gone.
+        """
+        await self.carry_over.end(entry)
+        await self._publish_control(entry, self.released_control(entry))
+
+    def queue_is_back(self, session_id: str) -> None:
+        """The messages a session had waiting are there again, so nobody is told they are gone."""
+        if session_id in self._stale_queues:
+            self._stale_queues.remove(session_id)
+
+    async def clear_stale_queues(self) -> None:
+        """Tell the gateway that the Up next of every session that lost its messages is empty now.
+
+        The queue of a process that was killed ended with it, and `load` restored the count
         as zero, but a gateway that did not restart still serves the snapshot it was last told:
         entries that answer `not_found` when an app removes them. It is said once, when the link is
         up, because a frame published while it is down is dropped. The summary follows the event,
@@ -505,29 +554,41 @@ class SessionHub:
         """The daemon is stopping. Its bridges close with it, and their CLIs do not.
 
         From here no queue is drained, and a bridge that goes is not the CLI exiting: what the
-        apps are showing of the session stays, for the process that starts next to derive again,
-        instead of recording a stop that never happened.
+        apps are showing of the session stays, for the process that starts next to go on with
+        (A86), instead of recording a stop that never happened.
         """
         self._closed = True
+        self.carry_over.begin()
+
+    async def come_to_rest(self) -> None:
+        """Give what is being done to a session `LAST_ACTS_WAIT` to come to its end (A86).
+
+        Everything that changes a session by a request holds its lock or its gate. Nothing new
+        begins once the daemon is stopping, and the next one goes on from what this one wrote
+        down, so that is written when a message is either still to be sent or sent.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + LAST_ACTS_WAIT
+        while any(each.lock.locked() or each.gate.locked() for each in self.entries.values()):
+            if loop.time() >= deadline:
+                log.warning("the daemon stops in the middle of something in a session")
+                return
+            await asyncio.sleep(BRIDGE_POLL)
 
     async def close(self) -> None:
         self._closed = True
+        await self.carry_over.close()
         await self.idle.stop()
         for watch in list(self._exit_watches.values()):
             watch.cancel()
         self.quiet.clear()
         for entry in list(self.entries.values()):
             await self._cancel_drain(entry)
-            # The queue lives in memory, so its messages end with the daemon,
-            # and so do the ones steered into a running turn (A51).
-            for item in entry.queue:
-                await forget(item)
-            if entry.shared is not None:
-                for item in entry.shared.steers:
+            if not self.carry_over.keeps(entry):
+                # Nobody was left them, so the messages end with the daemon.
+                for item in entry.queue:
                     await forget(item)
-                self.shared.limits.drop(entry.shared)
-                entry.shared.attachment.detach()
-                entry.shared = None
+            await self.shared.leave(entry, kept=self.written_down(entry))
             if entry.runner is not None:
                 with contextlib.suppress(Exception):
                     await entry.runner.close()
@@ -827,6 +888,10 @@ class SessionHub:
         command = await self._command_in(entry, params) if source == "remote" else None
         waits = partial(self._enqueue, entry, request_id, text, attachments, source, command)
         async with entry.lock:
+            self._refuse_at_the_stop()
+            if source == "resume" and await self.waits_for_update(entry):
+                # An update was accepted while this was on its way.
+                raise Updating
             if entry.shared is not None:
                 if command is None:
                     result = await self._send_shared(
@@ -1063,15 +1128,12 @@ class SessionHub:
         be waiting on that very turn's end (an interrupt), and a settings change
         typed into a terminal holds the lock until the reader confirms it. One
         drain runs per session at a time; asked again meanwhile, it goes round
-        once more when it is done (A43).
+        once more when it is done (A43). What is due once the client stops is the
+        next one's to do (A86).
         """
-        if self._closed:
+        entry.drain_due = True
+        if entry.drainer is not None and not entry.drainer.done():
             return
-        drainer = entry.drainer
-        if drainer is not None and not drainer.done():
-            entry.drain_again = True
-            return
-        entry.drain_again = False
         entry.drainer = asyncio.get_running_loop().create_task(
             self._drain(entry), name="session-drain"
         )
@@ -1083,15 +1145,23 @@ class SessionHub:
         one, so nothing overtakes it while its files are written (A43). A
         failure is reported by type alone; what it says may name a file.
         """
-        while True:
-            try:
-                async with entry.lock:
+        while entry.drain_due and not await self._drain_waits(entry):
+            async with entry.lock:
+                # Asked again: an update may have been accepted while this waited for the lock.
+                if await self._drain_waits(entry):
+                    return
+                entry.drain_due = False
+                try:
                     await self._drain_once(entry)
-            except Exception as exc:
-                log.warning("draining a session's queue failed", error=type(exc).__name__)
-            if not entry.drain_again:
-                return
-            entry.drain_again = False
+                except Exception as exc:
+                    log.warning("draining a session's queue failed", error=type(exc).__name__)
+
+    async def _drain_waits(self, entry: SessionEntry) -> bool:
+        """Whether the next message is left for later: for the next client, or for an update (A86).
+
+        One that went in as the client stops would be cut off at once.
+        """
+        return self._closed or await self.waits_for_update(entry)
 
     async def _drain_once(self, entry: SessionEntry) -> None:
         if self.entries.get(entry.session.session_id) is not entry:
@@ -1105,7 +1175,7 @@ class SessionHub:
     @staticmethod
     async def _cancel_drain(entry: SessionEntry) -> None:
         drainer, entry.drainer = entry.drainer, None
-        entry.drain_again = False
+        entry.drain_due = False
         if drainer is None or drainer.done() or drainer is asyncio.current_task():
             return
         drainer.cancel()
@@ -1296,7 +1366,10 @@ class SessionHub:
         retryable, and one that never will have a bridge, a CLI the shim did not start, as the
         terminal's, as it always was. A session the scan already shows as the terminal's is not
         looked up: it is refused as it always was.
+
+        One the last client left is waited for first, whoever its agent is (A86).
         """
+        await self.carry_over.back(entry, arrived + BRIDGE_WAIT)
         session = entry.session
         if session.agent != "claude" or entry.shared is not None or entry.runner is not None:
             return
@@ -1343,8 +1416,18 @@ class SessionHub:
 
     # -------------------------------------------------------------- controls
 
-    async def stop(self, params: dict[str, Any]) -> dict[str, Any]:
+    async def _reachable(self, params: dict[str, Any], card: str = "") -> SessionEntry:
+        """The session a control is for, once what it goes through has dialled this client (A86).
+
+        `card` is the request id of the approval or the question it answers.
+        """
         entry = self.entry(str(params.get("session_id") or ""))
+        now = asyncio.get_running_loop().time()
+        await self.carry_over.back(entry, now + BRIDGE_WAIT, card)
+        return entry
+
+    async def stop(self, params: dict[str, Any]) -> dict[str, Any]:
+        entry = await self._reachable(params)
         if self._is_shared(entry):
             if not self._agent_flag(entry, "shared_interrupt"):
                 raise RcError("unsupported", "stop it in the terminal")
@@ -1369,7 +1452,7 @@ class SessionHub:
             return False
 
     async def approve(self, params: dict[str, Any]) -> dict[str, Any]:
-        entry = self.entry(str(params.get("session_id") or ""))
+        entry = await self._reachable(params, str(params.get("request_id") or ""))
         if entry.shared is not None:
             message = params.get("message")
             return await self.shared.approve(
@@ -1390,10 +1473,10 @@ class SessionHub:
         return {}
 
     async def answer(self, params: dict[str, Any]) -> dict[str, Any]:
-        entry = self.entry(str(params.get("session_id") or ""))
         answers = params.get("answers")
         if not isinstance(answers, dict):
             raise RcError("bad_request", "answers must be an object")
+        entry = await self._reachable(params, str(params.get("request_id") or ""))
         if entry.shared is not None:
             # Amendment A20: the question the CLI's own dialog is showing.
             return await self.shared.answer(entry, str(params.get("request_id") or ""), answers)
@@ -1405,7 +1488,7 @@ class SessionHub:
         return {}
 
     async def set_options(self, params: dict[str, Any]) -> dict[str, Any]:
-        entry = self.entry(str(params.get("session_id") or ""))
+        entry = await self._reachable(params)
         info = self.agent_info(entry.session.agent)
         self._check_choices(info, params)
         model = params.get("model")
@@ -1611,6 +1694,7 @@ class SessionHub:
         session_id = entry.session.session_id
         await self._await_terminal(entry, arrived)
         async with entry.lock:
+            self._refuse_at_the_stop()
             if entry.shared is None:
                 if entry.session.control == "terminal":
                     raise RcError("conflict", self._terminal_conflict_message(entry))
@@ -1631,6 +1715,11 @@ class SessionHub:
         if request_id:
             self.registry.remember_request(session_id, request_id, result)
         return result
+
+    def _refuse_at_the_stop(self) -> None:
+        """Refuse what gets a session's lock once the client stops: no record may have it (A86)."""
+        if self._closed:
+            raise Stopping
 
     def _something_before(self, entry: SessionEntry) -> bool:
         """Whether a command has to wait, for what is held already or for an agent at work."""
@@ -1699,6 +1788,9 @@ class SessionHub:
         """
         entry = self.entry(str(params.get("session_id") or ""))
         archived = bool(params.get("archived"))
+        if archived and entry.carried is not None:
+            # Its turn goes on in the agent's own service, which has to have it to end it (A86).
+            await self._reachable(params)
         if archived and entry.runner is None and not holds_terminal(entry):
             # A Take over or a message may be starting the agent, which is this close's to end too.
             async with entry.lock:
@@ -1861,6 +1953,9 @@ class SessionHub:
         if entry is None:
             attachment.detach()
             return
+        left = self._attached_to(attachment.pid) if attachment.pid > 0 else None
+        if left is not None and left is not entry:
+            await self._left_meanwhile(left)
         async with entry.lock:
             if entry.runner is not None or entry.closed_at > arrived:
                 # A Take over or a close (A61) was what it waited for here, and the CLI it came
@@ -1920,7 +2015,7 @@ class SessionHub:
         pid = attachment.pid
         if pid <= 0:
             return None, False
-        process = await self.process_start(pid)
+        process = attachment.started = await self.process_start(pid)
         records = await asyncio.to_thread(live.read_records)
         # After everything awaited, so a hook heard while the file was being read is not missed.
         binding = self.bindings.get(pid)
@@ -1991,7 +2086,8 @@ class SessionHub:
 
     async def attach_question_closed(self, question: HookQuestion) -> None:
         entry = self.entries.get(question.session_id)
-        if entry is None or entry.shared is None:
+        if entry is None or entry.shared is None or self._closed:
+            # A daemon that stops hangs up on every hook, and the next one is asked again (A86).
             return
         async with entry.lock:
             await self.shared.question_closed(entry, question)
@@ -2012,25 +2108,19 @@ class SessionHub:
         The CLI the bridge registered is watched for its end, which the kernel reports the moment
         it happens; one that is still there after `EXIT_SETTLE` is looked for in the process
         table as before, and one that is, is watched on for `EXIT_WATCH` more. Not while the
-        daemon is stopping: every bridge goes with it, and a turn the CLI is still running is not
-        ended, nor the session handed back, nor its queue let go. One kept aside takes nothing
+        daemon is stopping, before the settle or during it: every bridge goes with it and no CLI
+        does, so the session stays as it is for the next one (A86). One kept aside takes nothing
         with it: its session was never announced (A72).
         """
-        if await self.quiet.closed(attachment):
+        if self._closed or await self.quiet.closed(attachment):
             return
         entry = self.entries.get(attachment.session_id)
         if entry is None or entry.shared is None:
             return
-        gone = False
-        if not self._closed:
-            gone = await self._cli_ended(attachment.pid, EXIT_SETTLE)
+        gone = await self.cli_ended(attachment.pid, EXIT_SETTLE)
         if entry.ending and not await self._left_by_close(entry, attachment):
             return
-        if self._closed:
-            # Before the settle or during it: the daemon is stopping, and that is why this bridge
-            # went, or the one that went was about to be taken down with the rest.
-            async with entry.lock:
-                await self.shared.stopped(entry, attachment)
+        if self.closing:
             return
         held_by_terminal = not gone and await self._holder_control(entry) == "terminal"
         if not held_by_terminal:
@@ -2055,7 +2145,7 @@ class SessionHub:
         async with entry.lock:
             return entry.shared is not None and entry.shared.attachment is attachment
 
-    async def _cli_ended(self, pid: int, timeout: float) -> bool:
+    async def cli_ended(self, pid: int, timeout: float) -> bool:
         """Whether the CLI with this pid ends within `timeout`; an unknown one is waited for."""
         if pid <= 0:
             await asyncio.sleep(timeout)
@@ -2136,7 +2226,8 @@ class SessionHub:
         entry = self._attached_to(start.pid)
         if entry is None or entry.session.session_id == start.session_id:
             return
-        await self._move_attachment(entry, start)
+        if not await self._left_meanwhile(entry):
+            await self._move_attachment(entry, start)
 
     def _attached_to(self, pid: int) -> SessionEntry | None:
         """The session whose live bridge belongs to this CLI process."""
@@ -2145,6 +2236,24 @@ class SessionHub:
             if state is not None and state.attachment.pid == pid:
                 return entry
         return None
+
+    async def _left_meanwhile(self, entry: SessionEntry) -> bool:
+        """Let go of a session the last client left whose CLI is in another one now (A86).
+
+        Its bridge has not dialled this client yet, or dials it for the other session. What the CLI
+        wrote last in this one is read first, because that says how its turn ended. False for a
+        session that this client is attached to itself.
+        """
+        state = entry.shared
+        if state is None or not state.away:
+            return False
+        await self.shared.ended_unheard(entry)
+        async with entry.lock:
+            if state.away and not self._closed:
+                await self.shared.closed(entry, state.attachment, self.released_control(entry))
+        if self._is_ghost(entry):
+            await self.withdraw(entry)
+        return True
 
     async def _move_attachment(self, entry: SessionEntry, start: SessionStart) -> None:
         """Carry a live attachment over to the session its terminal has moved to."""

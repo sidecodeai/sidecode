@@ -143,14 +143,18 @@ def session_start(
     }
 
 
-def question(session_id: str, cwd: str, tool: str, tool_input: dict[str, Any]) -> dict[str, Any]:
+def question(
+    session_id: str, cwd: str, tool: str, tool_input: dict[str, Any], question_id: str
+) -> dict[str, Any]:
     """What the `PermissionRequest` hook asks the daemon: raise this question.
 
     The hook then waits on the same connection for one `answers` frame, which
-    is the only reply the daemon ever sends to a hook.
+    is the only reply the daemon ever sends to a hook. Where the daemon goes
+    instead, the hook asks the next one under the same `question_id` (A86).
     """
     return {
         "type": QUESTION,
+        "id": question_id,
         "session_id": session_id,
         "cwd": cwd,
         "tool": tool,

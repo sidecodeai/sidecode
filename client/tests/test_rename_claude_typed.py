@@ -124,6 +124,9 @@ async def test_the_transcript_is_asked_for_again_while_the_rename_waits(
         def settle_soon(self, session_id: str, delay: float) -> None:
             return None
 
+        async def read_out(self, session_id: str) -> None:
+            return None
+
     harness.hub.shared.reader = Reader()
     entry = await harness.attach()
     terminal = harness.terminal

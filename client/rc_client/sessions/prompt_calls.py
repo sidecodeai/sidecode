@@ -109,6 +109,18 @@ def answered_by_result[Approval: ApprovalAsking](
     return asked[0] if len(asked) == 1 else None
 
 
+def take_ended(ended: list[Call], tool: str, preview: str) -> bool:
+    """Whether a prompt that comes late is about one of these calls, which have ended.
+
+    The first that it shows is taken out: the same call may have been asked about twice.
+    """
+    for index, call in enumerate(ended):
+        if call.name == tool and fits(preview, call):
+            del ended[index]
+            return True
+    return False
+
+
 def contested_approval(
     approval: ApprovalAsking, calls: Mapping[str, Call], rivals: Mapping[str, Call]
 ) -> bool:

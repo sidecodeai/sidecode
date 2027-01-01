@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shutil
 import tempfile
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import pytest
@@ -36,6 +36,7 @@ from rc_client.agents.usage_memory import UsageMemory
 from rc_client.procscan import Scan, Writers
 from rc_client.sessions import mirror as mirror_module
 from tests import agent_guard
+from tests.restart_helpers import Machine
 
 # Refuse to start the agents installed on this machine, in every test, for good.
 agent_guard.install()
@@ -244,3 +245,13 @@ def socket_dir() -> Iterator[Path]:
         yield Path(directory)
     finally:
         shutil.rmtree(directory, ignore_errors=True)
+
+
+@pytest.fixture
+async def machine(
+    tmp_path: Path, socket_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[Machine]:
+    """A computer whose client is replaced while its coding agents go on (A86)."""
+    built = Machine(tmp_path, socket_dir, monkeypatch)
+    yield built
+    await built.close()

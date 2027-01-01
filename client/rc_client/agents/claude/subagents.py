@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import os
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -167,6 +168,18 @@ class SubagentWatch:
                 agent_id = path.stem.removeprefix(AGENT_PREFIX)
                 written[agent_id] = max(mtime, written.get(agent_id, 0.0))
         return written
+
+    def over(self, agent_ids: Iterable[str]) -> list[str]:
+        """Which of these subagents have ended, as far as their own transcripts say."""
+        wanted = set(agent_ids)
+        if not wanted:
+            return []
+        named = ((path.stem.removeprefix(AGENT_PREFIX), path) for path in self._files())
+        return [
+            agent_id
+            for agent_id, path in named
+            if agent_id in wanted and transcript_ended(read_last_row(path, self.tail_bytes))
+        ]
 
     def calls(self, since: float) -> dict[str, Call]:
         """The tool calls in the tails of the transcripts written since `since`, by call id.

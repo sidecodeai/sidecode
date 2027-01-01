@@ -488,6 +488,8 @@ class TranscriptTailer:
     open_calls: set[str] = field(default_factory=set, init=False)
     # Which of the rows read were only a rename's own (A55).
     names: NameRows = field(default_factory=NameRows, init=False)
+    # How many turns have begun in what this reader has read.
+    turns: int = field(default=0, init=False)
 
     def __post_init__(self) -> None:
         self.tail = FileTail(path=self.path)
@@ -798,6 +800,7 @@ class TranscriptTailer:
 
     def _begin_turn(self, trigger: str) -> None:
         """A turn starts here, and a row says who began it."""
+        self.turns += 1
         self.turn_trigger, self.typed = trigger, trigger == "terminal"
         self.compacting = None
         self._under_way()

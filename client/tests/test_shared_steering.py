@@ -889,6 +889,9 @@ async def test_stop_asks_the_reader_for_the_turn_state_soon(harness: Harness) ->
         def settle_soon(self, session_id: str, delay: float) -> None:
             settled.append((session_id, delay))
 
+        async def read_out(self, session_id: str) -> None:
+            return None
+
     harness.hub.shared.reader = Reader()
     await running_turn(harness)
     settled.clear()  # the registration asks for a look too, at once

@@ -25,6 +25,7 @@ from rc_client.models import AgentInfo, Choice
 from rc_client.procscan import Proc
 from rc_client.sessions import hub as hub_module
 from rc_client.sessions.attach import SessionStart
+from rc_client.sessions.carry_over import BRIDGE_PENDING
 from rc_client.sessions.hub import SessionEntry
 from rc_client.sessions.limits import TurnEnd
 from rc_client.sessions.resume import (
@@ -239,7 +240,7 @@ async def test_a_send_is_refused_as_retryable_when_no_bridge_comes(
         await send(harness)
 
     assert refused.value.code == "timeout"
-    assert refused.value.message == hub_module.BRIDGE_PENDING
+    assert refused.value.message == BRIDGE_PENDING
     said = [record.getMessage() for record in caplog.records]
     assert "the bridge of a terminal that holds a session did not register in time" in said
     assert resumes.runners == []

@@ -114,6 +114,9 @@ class Reader:
     def settle_soon(self, session_id: str, delay: float) -> None:
         self.asked.append(delay)
 
+    async def read_out(self, session_id: str) -> None:
+        return None
+
 
 @pytest.fixture
 async def attach(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
