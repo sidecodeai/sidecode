@@ -5,14 +5,18 @@ from __future__ import annotations
 import pytest
 
 from rc_gateway.board.policy import BoardRefusal
+from rc_gateway.suggestions import reading
 from rc_gateway.suggestions.limits import (
     HISTORY_EVENTS,
     HISTORY_PAGES,
     HISTORY_SECONDS,
+    MODEL_LEAST_SECONDS,
     MODEL_TIMEOUT_SECONDS,
     OLDER_SECONDS,
+    WHOLE_SECONDS,
 )
 from rc_gateway.suggestions.reading import read_newest
+from rc_gateway.suggestions.runner import model_seconds
 
 from ..board.fakes import DEVICE, OWNER, SESSION, Event, FakeHost, Frame, person, reply, tool
 
@@ -30,6 +34,9 @@ class Device:
         self.asked: list[tuple[int | None, float]] = []
         #: The pages it gives before it gives none.
         self.pages = HISTORY_PAGES
+        #: What the clock says, and the seconds the device takes for each page.
+        self.now = 1000.0
+        self.takes = 0.0
         self.refuses: BoardRefusal | None = None
 
     async def ask(self, device_id: str, request: Frame, seconds: float) -> Frame | None:
@@ -37,6 +44,7 @@ class Device:
             raise self.refuses
         assert request["limit"] == HISTORY_EVENTS and request["brief"] is True
         self.asked.append((request.get("before_seq"), seconds))
+        self.now += self.takes
         if len(self.asked) > self.pages:
             return None
         return await self.host.ask_device(device_id, request, seconds)
@@ -110,6 +118,28 @@ async def test_a_plan_that_ends_between_two_pages_ends_the_reading() -> None:
     assert len(device.asked) == 1
 
 
+@pytest.mark.parametrize(
+    ("newest_took", "older_has"),
+    [(HISTORY_SECONDS - 5, [OLDER_SECONDS]), (HISTORY_SECONDS - 1, [1]), (HISTORY_SECONDS, [])],
+)
+async def test_an_older_page_has_only_what_the_newest_left(
+    monkeypatch: pytest.MonkeyPatch, newest_took: float, older_has: list[float]
+) -> None:
+    device = Device(worked(HISTORY_EVENTS + 50))
+    device.takes = newest_took
+    monkeypatch.setattr(reading, "monotonic", lambda: device.now)
+    found = await device.read()
+    assert found is not None and len(found[0]) >= HISTORY_EVENTS
+    assert [seconds for _, seconds in device.asked] == [HISTORY_SECONDS, *older_has]
+
+
 def test_an_app_still_waits_when_everything_took_its_time() -> None:
-    longest = HISTORY_SECONDS + (HISTORY_PAGES - 1) * OLDER_SECONDS + MODEL_TIMEOUT_SECONDS
-    assert longest < APP_SECONDS
+    assert HISTORY_SECONDS + model_seconds(HISTORY_SECONDS) <= WHOLE_SECONDS < APP_SECONDS
+
+
+def test_the_model_has_what_the_reading_left() -> None:
+    assert model_seconds(0) == model_seconds(WHOLE_SECONDS - 10) == MODEL_TIMEOUT_SECONDS == 10
+    assert model_seconds(WHOLE_SECONDS - 8) == 8
+    # A wait for the plan or for other readings of the device is nobody's fault, and it still gets
+    # the time it needs: its answer is held for the next request.
+    assert model_seconds(60) == MODEL_LEAST_SECONDS

@@ -6,11 +6,18 @@ is given, so a change here is a change to both.
 
 from __future__ import annotations
 
-#: A page of a session's history, in events, and the seconds the newest one may take.
+#: Seconds one suggestion takes at most, under the 20 an app waits for a reply.
+WHOLE_SECONDS = 19
+#: The model call's share of them: what the reading left, between these two.
+MODEL_LEAST_SECONDS = 6
+MODEL_TIMEOUT_SECONDS = 10
+
+#: A page of a session's history, in events, and the seconds all the reading may take. A computer
+#: that is short of memory can stand still for ten of them and answer after all.
 HISTORY_EVENTS = 200
-HISTORY_SECONDS = 5
+HISTORY_SECONDS = WHOLE_SECONDS - MODEL_LEAST_SECONDS
 #: Pages read at most, older ones only until one has a message of the person's, and the seconds each
-#: of those may take. All of it and the model's answer stay under the 20 s an app waits for a reply.
+#: of those may take of what the newest one left.
 HISTORY_PAGES = 3
 OLDER_SECONDS = 2
 #: Rounds the model reads, the newest, and the characters of them all together.
@@ -24,9 +31,8 @@ EARLIER_WORDS = (300, 500)
 #: The longest suggestion, in characters.
 TEXT_CHARS = 100
 
-#: The model call. The answer is one line; the rest of the ceiling is for a model that thinks
-#: before it gives one and would otherwise end with none.
-MODEL_TIMEOUT_SECONDS = 10
+#: The answer is one line; the rest of the ceiling is for a model that thinks before it gives one
+#: and would otherwise end with none.
 MAX_OUTPUT_TOKENS = 1000
 #: Model calls made for one account in a minute. One is counted before the device is asked for the
 #: history, whatever comes of it, so no more conversations are read either.

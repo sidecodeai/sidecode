@@ -1008,18 +1008,20 @@ the model is; a call the model already has may finish. Requests for one session 
 share one piece of work, and one that finds the session has gone on meanwhile looks again.
 
 *Where the input comes from.* From the device, as for the task board and through the same reader
-(`board/history.py`): the brief `session.history`, its newest 200 events, in at most 5 s. An agent
-can work through more than that on one message, and without the person's words nobody can tell what
-they want next, nor in which language they write. So while none were read, up to two older pages
-follow, in at most 2 s each (`reading.py`); one that cannot be had leaves what was read. All of it
-and the model's answer together stay under the 20 s a phone waits for a reply. Of what was read the
-model is given the newest four rounds, at most 8,000 characters, the oldest left out first, rendered
-by the board's `window.py` with fewer lines (`lines.py`): only what the permission page names, which
-is what the person and the agent wrote, the names of the tools with how each ended, and the errors.
-A tool's title is not told, because for a shell it is the command; neither are approvals, questions,
-plans and what other agents or background tasks wrote into the conversation, all of which the board
-reads. Every string is flattened and quoted as the data it is. Of the agent's last words both the
-beginning and the end are kept, because what it asks stands at the end.
+(`board/history.py`): the brief `session.history`, its newest 200 events. An agent can work through
+more than that on one message, and without the person's words nobody can tell what they want next,
+nor in which language they write. So while none were read, up to two older pages follow, in at most
+2 s each (`reading.py`); one that cannot be had leaves what was read. All the reading has 13 s,
+because a computer that is short of memory can stand still for ten and answer after all, and the
+model has what is left of 19 s, between 6 and 10: together under the 20 s a phone waits for a reply.
+Of what was read the model is given the newest four rounds, at most 8,000 characters, the oldest
+left out first, rendered by the board's `window.py` with fewer lines (`lines.py`): only what the
+permission page names, which is what the person and the agent wrote, the names of the tools with how
+each ended, and the errors. A tool's title is not told, because for a shell it is the command;
+neither are approvals, questions, plans and what other agents or background tasks wrote into the
+conversation, all of which the board reads. Every string is flattened and quoted as the data it is.
+Of the agent's last words both the beginning and the end are kept, because what it asks stands at
+the end.
 
 *What the model does.* One chat completion of at most 1000 output tokens and ten seconds, with a
 fixed system message that names the conversation as data (`prompt.py`): the message the person is

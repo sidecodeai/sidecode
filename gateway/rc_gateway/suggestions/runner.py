@@ -40,8 +40,10 @@ from .held import HeldAnswers, Wanted
 from .limits import (
     CALLS_PER_MINUTE,
     MINUTE_MS,
+    MODEL_LEAST_SECONDS,
     MODEL_TIMEOUT_SECONDS,
     READS_PER_DEVICE,
+    WHOLE_SECONDS,
 )
 from .moment import Moment, read_moment
 from .outcome import (
@@ -178,7 +180,8 @@ class Runner:
     ) -> Suggestion:
         """What the model's answer comes to; a call that failed is raised."""
         try:
-            completion = await self._ask(wanted.username, model, moment)
+            seconds = model_seconds(time.monotonic() - record.started)
+            completion = await self._ask(wanted.username, model, moment, seconds)
         except ModelFailure as failure:
             if not failure.answered:
                 raise
@@ -212,14 +215,21 @@ class Runner:
             raise _Stop(HISTORY_UNAVAILABLE if online else DEVICE_OFFLINE)
         return newest
 
-    async def _ask(self, username: str, model: BoardModel, moment: Moment) -> Completion:
+    async def _ask(
+        self, username: str, model: BoardModel, moment: Moment, seconds: float
+    ) -> Completion:
         try:
             return await complete_within(
-                MODEL_TIMEOUT_SECONDS, model, messages(moment.conversation), feature="suggestion"
+                seconds, model, messages(moment.conversation), feature="suggestion"
             )
         except BoardRefusal as refusal:
             self._admissions.refuse(username, refusal)
             raise
+
+
+def model_seconds(spent: float) -> float:
+    """The seconds the model has when a suggestion already took ``spent``."""
+    return min(MODEL_TIMEOUT_SECONDS, max(MODEL_LEAST_SECONDS, WHOLE_SECONDS - spent))
 
 
 def _read(completion: Completion, moment: Moment, record: _Record) -> Suggestion:
