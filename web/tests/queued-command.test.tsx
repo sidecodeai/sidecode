@@ -357,6 +357,18 @@ describe('a command behind a message whose files are on their way', () => {
     expect(asked('session.command')).toEqual([{ session_id: session.session_id, name }]);
     expect(asked('session.send')).toEqual([]);
   });
+
+  it('runs at once where the message is one of another conversation', async () => {
+    hold([]);
+    useOutbox.getState().add({
+      id: 'm-1', sessionKey: 'dev/another', text: 'Cut it', attachments: [film], mode: 'auto', at: 1, error: null,
+    });
+    open({ state: 'idle' });
+    write('/compact');
+    await press(strings.compose.send);
+    expect(asked('session.command')).toEqual([{ session_id: session.session_id, name: 'compact' }]);
+    expect(asked('session.send')).toEqual([]);
+  });
 });
 
 /** Between turns it runs at once. The device shows that before it answers, which can take it longer than anybody waits. */

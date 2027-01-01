@@ -284,6 +284,21 @@ describe('a command for the queue', () => {
     expect(useOutbox.getState().pending).toEqual({});
   });
 
+  it('waits for every one of them, whichever leaves first', async () => {
+    for (const id of ['m-1', 'm-2']) {
+      const attachments = [atHand(fileOf(KIB))];
+      useOutbox.getState().add({ id, sessionKey: KEY, text: id, attachments, mode: 'auto', at: 1, error: null });
+    }
+    const command = inLine('/compact');
+    useOutbox.getState().clear('m-1');
+    await new Promise((resolve) => realTimeout(resolve, 20));
+    expect(left()).toEqual([]);
+
+    useOutbox.getState().clear('m-2');
+    await command;
+    expect(left()).toEqual(['/compact']);
+  });
+
   it('goes all the same when the message above comes back', async () => {
     const { sent } = await onItsWay();
     const command = inLine('/compact');
