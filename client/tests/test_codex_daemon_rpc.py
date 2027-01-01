@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from rc_client.agents.codex.daemon import rpc
+from rc_client.agents.codex.daemon import rpc, transport
 from rc_client.agents.codex.daemon.rpc import (
     DaemonClient,
     NoReply,
@@ -269,6 +269,17 @@ async def test_closing_lets_go_of_the_connection_whatever_ended_the_reconnecting
     await client.close()
 
     assert not client.connected
+
+
+async def test_a_daemon_that_hangs_does_not_hold_up_the_stop(
+    daemon: FakeDaemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It never answers the goodbye, for which the library would wait ten seconds."""
+    monkeypatch.setattr(transport, "CLOSE_TIMEOUT", 0.1)
+    client = await _client(daemon, Sink())
+    daemon.hangs()
+    async with asyncio.timeout(SOON / 2):
+        await client.close()
 
 
 async def test_pending_requests_fail_rather_than_hang_when_the_socket_drops(

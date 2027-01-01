@@ -8267,28 +8267,28 @@ did; an app from before it shows a waiting command as any entry of the queue.
 4.2, 5.12, 6.3, 8 (rule 32) and 9.
 
 **2027-01-01 A86 — A busy computer takes an update too.** A computer whose terminal sessions work day and
-night never took an update: it refused one while any session it drove or was attached to worked, waited on
-the person or had messages waiting (A56), and there was no moment without one. Such a computer now comes
-to the gateway's build like any other, and the person sees nothing of it: a turn that runs in a terminal
-goes on in the app as the same turn, an approval or a question can still be answered, and Up next stays as
-it is. The agent in a terminal is not the client's child, so the client's restart does not touch it. What
-was lost was only what the client knew of it in memory; it now keeps that when it stops in order and takes
-it up again when it starts (7), for a Claude Code in a terminal and for Codex on a shared app-server that
-outlives the client. A turn of Grok, or of a pi in a terminal, goes on without the client as well, but the
-next one could not take it up, so it holds the update back as before. `conflict` therefore means only that
-the restart would cut something short (6.3). A device says that it follows this with `update_notify` in
-`hello`. The gateway asks it after ten minutes whatever it is doing, and a device from before the amendment
-at its first instant without work after those ten minutes; a quiet device is asked after 120 s and any
-device after six hours, as before. The gateway's own request carries `notify: true`, and a device that had
-to refuse it says `update.ready` at the first moment nothing holds the update back, upon which the gateway
-asks again at once; a device that gave no answer is asked again like one that refused (7.4). While a device
-is asked, and while it installs, requests that start work wait at the gateway, so a message sent at that
-moment is carried out behind the update instead of being refused or cut short: a message or a new session
+night never took an update: it refused one while any session it drove or was attached to worked, waited on the
+person or had messages waiting (A56), and there was no moment without one. Such a computer now comes to the
+gateway's build like any other, and the person sees nothing of it: a turn that runs in a terminal goes on in
+the app as the same turn, an approval or a question can still be answered, and Up next stays as it is. The
+agent in a terminal is not the client's child, so the client's restart does not touch it. What was lost was
+only what the client knew of it in memory; it now keeps that when it stops in order and takes it up again when
+it starts (7), for a Claude Code in a terminal and for Codex on a shared app-server that outlives the client.
+A turn of Grok, of a pi in a terminal or of Codex in a thread whose history it does not list goes on without
+the client as well, but the next one could not take it up, so it holds the update back as before. `conflict`
+therefore means only that the restart would cut something short (6.3). A device says that it follows this with
+`update_notify` in `hello`. The gateway asks it after ten minutes whatever it is doing, and a device from
+before the amendment at its first instant without work after those ten minutes; a quiet device is asked after
+120 s and any device after six hours, as before. The gateway's own request carries `notify: true`, and a
+device that had to refuse it says `update.ready` at the first moment nothing holds the update back, upon which
+the gateway asks again at once; a device that gave no answer is asked again like one that refused (7.4). While
+a device is asked, and while it installs, requests that start work wait at the gateway, so a message sent at
+that moment is carried out behind the update instead of being refused or cut short: a message or a new session
 for 60 s at most, a command, a take over or a new terminal for 15 s, after which it is refused and never
-carried out (2.5). A device whose link drops while it installs says `updating` in its `hello`, and the
-gateway goes on waiting for the update (7.4). This replaces the rule of A56 for `conflict`, and for a client
-that stops in order the word of A63 that a restart expires the usage-limit menu's block. Nothing changes for
-an app, neither what it sends nor what it draws. A gateway and a device that do not both follow the amendment
-go on as they did, but for the ten minutes, the asking again and the hold, which are the gateway's alone.
+carried out (2.5). A device whose link drops while it installs says `updating` in its `hello`, and the gateway
+goes on waiting for the update (7.4). This replaces the rule of A56 for `conflict`, and for a client that
+stops in order the word of A63 that a restart expires the usage-limit menu's block. Nothing changes for an
+app, neither what it sends nor what it draws. A gateway and a device that do not both follow the amendment go
+on as they did, but for the ten minutes, the asking again and the hold, which are the gateway's alone.
 `fixtures/device/update.ready.json`, `fixtures/device/forwarded/device.update.notify.json` and
 `fixtures/device/hello.json` are the worked examples. See 2.2, 2.3, 2.5, 2.6, 5.7, 6.3, 7, 7.4, 9 and 10.

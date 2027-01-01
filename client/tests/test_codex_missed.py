@@ -135,6 +135,13 @@ async def test_the_latest_turn_is_the_one_whose_id_nobody_had_heard(
     assert await news(history, told("")) == found
 
 
+async def test_one_that_began_just_before_the_stop_is_that_turn_alone() -> None:
+    """The turn before it is over, and the apps have heard so."""
+    earlier = turn(1, "failed", STOPPED - 3_600_000)
+    history = History([earlier, turn(2, "inProgress", STOPPED - 1000)], [])
+    assert await news(history, told("")) == ["turn/started turn-2"]
+
+
 async def test_a_turn_out_of_reach_is_over() -> None:
     """So many have run since that the one the apps are shown is not among the latest."""
     turns = [turn(number, began=STOPPED + 1000) for number in range(1, TURNS + 3)]
@@ -179,7 +186,7 @@ async def test_it_goes_on_without_an_answer_it_never_gets() -> None:
 
 @pytest.mark.parametrize("code", [METHOD_NOT_FOUND, INVALID_REQUEST])
 async def test_what_codex_refuses_for_good_is_asked_for_once(code: int) -> None:
-    """A thread in the old history mode has no listing, for one."""
+    """A thread that is gone from the disk, for one."""
     history = History([turn(1)], [said(1)])
     history.failures["thread/items/list"] = [CodexError("not for this thread", code)]
     assert await news(history, told()) == ["turn/completed turn-1"]

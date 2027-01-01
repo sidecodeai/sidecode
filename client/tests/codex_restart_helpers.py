@@ -47,6 +47,8 @@ class CodexThread:
         # it asks it at once for what it waits for.
         self.tells_again = True
         self.asks_at_once = True
+        # How Codex keeps its history, which it says whenever it answers about the thread.
+        self.history_mode: str | None = "paginated"
         self._archived = False
         self._loaded = True
         self._prompts = 0
@@ -172,7 +174,8 @@ class CodexThread:
     # ----------------------------------------------------------- what it answers
 
     def row(self) -> dict[str, Any]:
-        return thread_row(status={"type": "active" if self.active else "idle"})
+        status = {"type": "active" if self.active else "idle"}
+        return thread_row(status=status, historyMode=self.history_mode)
 
     def _answer(self, method: str, params: dict[str, Any]) -> Any:
         match method:

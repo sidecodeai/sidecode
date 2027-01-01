@@ -17,6 +17,9 @@ DAEMON_SOCKET = "app-server-control/app-server-control.sock"
 # The daemon answers a handshake in milliseconds when it is healthy; a longer
 # wait would only stall startup behind a socket left by a dead process.
 CONNECT_TIMEOUT = 5.0
+# A daemon that hangs does not answer the goodbye either, and the service manager gives the client a
+# few seconds for its whole stop.
+CLOSE_TIMEOUT = 1.0
 # Codex streams whole items, and a long command's aggregated output arrives in
 # one frame, so the default 1 MiB ceiling is too small.
 MAX_FRAME_BYTES = 32 * 1024 * 1024
@@ -65,6 +68,7 @@ async def open_connection(path: Path | None = None) -> ClientConnection:
         path=str(target),
         uri="ws://localhost/",
         open_timeout=CONNECT_TIMEOUT,
+        close_timeout=CLOSE_TIMEOUT,
         max_size=MAX_FRAME_BYTES,
         ping_interval=None,
         # The daemon closes the connection without a response when the client

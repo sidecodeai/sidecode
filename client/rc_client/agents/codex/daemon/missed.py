@@ -60,6 +60,15 @@ def status_of(answer: dict[str, Any]) -> str:
     return str(status.get("type") or "") if isinstance(status, dict) else ""
 
 
+def is_listed(answer: dict[str, Any]) -> bool:
+    """Whether Codex lists what is in the thread it answers about.
+
+    It does not for a thread in its older history mode: one begun before it had the newer one.
+    """
+    thread = answer.get("thread")
+    return isinstance(thread, dict) and thread.get("historyMode") == "paginated"
+
+
 async def at_rest(client: DaemonClient, thread_ids: Iterable[str]) -> list[str]:
     """Those of these threads, which a turn waits for, in which nothing is under way."""
     resting: list[str] = []
@@ -139,7 +148,7 @@ def _latest(turns: list[dict[str, Any]], told: Told) -> list[dict[str, Any]]:
         if turn_id in told.turns_over:
             break
         new = told.is_new(opened_at(turn_id) or _began_at(turn))
-        if new or told.turn == "":
+        if new or (told.turn == "" and not latest):
             latest.append(turn)
         if not new:
             # Where nobody had heard the id of the turn that was under way, this is that turn.

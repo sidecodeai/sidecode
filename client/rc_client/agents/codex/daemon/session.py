@@ -157,6 +157,9 @@ class CodexDaemonSession:
         self._echoes = EchoLog()
         self._last_item_id: str | None = None
         self._standing = Standing()
+        # Whether Codex lists what is in the thread, which the next client
+        # catches up from (A86).
+        self._listed = False
         # Whether this runner is where the thread is. It is not when the thread
         # has gone on since the last client stopped, until it has caught up with
         # it. Then when Codex was last heard, and the task that catches up (A86).
@@ -387,6 +390,7 @@ class CodexDaemonSession:
             return None
 
     def _adopt_settings(self, result: dict[str, Any]) -> None:
+        self._listed = missed.is_listed(result)
         sandbox = result.get("sandbox")
         if isinstance(sandbox, dict):
             self._sandbox = sandbox
@@ -457,8 +461,8 @@ class CodexDaemonSession:
 
     @property
     def outlives_client(self) -> bool:
-        """Whether Codex goes on with the thread when this client stops (A86)."""
-        return self._client.outlives_us
+        """Whether Codex goes on with the thread when this client stops, and tells the next one."""
+        return self._client.outlives_us and self._listed
 
     @property
     def behind(self) -> bool:
@@ -516,6 +520,8 @@ class CodexDaemonSession:
         self._roster.take_up(found.subagents)
         self._dialogs.take_up(found.cards)
         self._take_up_turn()
+        # No other thread is left to the next client.
+        self._listed = True
         self._caught_up.clear()
 
     def _take_up_turn(self) -> None:

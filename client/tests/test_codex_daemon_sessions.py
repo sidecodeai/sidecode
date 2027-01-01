@@ -57,6 +57,7 @@ def thread_row(thread_id: str = THREAD, **extra: Any) -> dict[str, Any]:
         "cwd": "/repo",
         "preview": "Typecheck the web app",
         "ephemeral": False,
+        "historyMode": "paginated",
         # Codex counts seconds here; the protocol counts milliseconds.
         "createdAt": 1788946200,
         "updatedAt": 1788946241,

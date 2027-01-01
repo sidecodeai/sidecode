@@ -108,6 +108,11 @@ class FakeDaemon:
             with contextlib.suppress(Exception):
                 await connection.close()
 
+    def hangs(self) -> None:
+        """Read nothing more, like a process that has been stopped."""
+        assert self._live is not None
+        self._live.transport.pause_reading()
+
     async def _serve(self, connection: ServerConnection) -> None:
         self.connections += 1
         self._live = connection

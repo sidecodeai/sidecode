@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from rc_client.agents.base import outlives
 from rc_client.agents.codex import plugin
 from rc_client.agents.codex.daemon import left
 from rc_client.agents.codex.daemon.children import HeldTurn
@@ -24,6 +25,7 @@ from rc_client.agents.registry import RunnerSpec
 from rc_client.agents.roster import Subagent
 from rc_client.errors import AgentStarting
 from rc_client.sessions import carried
+from rc_client.sessions.busy import busy_sessions
 from rc_client.sessions.limits import LimitStop
 from tests.codex_restart_helpers import CLOSING, Client, CodexMachine, command
 from tests.codex_restart_helpers import codex as codex
@@ -49,7 +51,7 @@ NOT_LEFT = {
         *("on_turn_end", "on_control_change", "on_thread_id", "on_closing"),
     ),
     "in the session's own record": ("model", "permission_mode", "effort", "speed"),
-    "said by Codex to whoever resumes the thread": ("sandbox",),
+    "said by Codex to whoever resumes the thread": ("sandbox", "listed"),
     "how this connection and this client came to the thread": (
         *("subscribed", "resume_refused", "caught_up", "joining"),
     ),
@@ -270,6 +272,41 @@ async def test_linux_names_the_process_behind_the_socket(codex: CodexMachine) ->
     assert connection is not None
     alone = outside_our_group(os.getpid()) if sys.platform == "linux" else True
     assert goes_on_without_us(connection) is alone
+
+
+# ------------------------------------------------------------ what Codex can tell of a thread
+
+
+@pytest.mark.parametrize(
+    ("mode", "held_back"),
+    [
+        pytest.param("paginated", 0, id="listed"),
+        pytest.param("legacy", 1, id="older history"),
+        pytest.param(None, 1, id="older Codex"),
+    ],
+)
+async def test_an_update_waits_for_a_turn_that_codex_does_not_list(
+    codex: CodexMachine, mode: str | None, held_back: int
+) -> None:
+    """The next client could not ask for what was said in it meanwhile, which would be lost."""
+    codex.thread.history_mode = mode
+    client = await codex.at_work()
+    sessions = client.hub.entries.values()
+    assert busy_sessions(sessions) == held_back
+    await codex.thread.ends()
+    await settle(lambda: client.shown()["state"] == "idle")
+    assert busy_sessions(sessions) == 0
+
+
+@pytest.mark.parametrize("mode", ["paginated", "legacy"])
+async def test_it_is_known_of_a_new_thread_at_once(
+    codex: CodexMachine, tmp_path: Path, mode: str
+) -> None:
+    client = await codex.client()
+    made = {"id": "t-made", "historyMode": mode}
+    codex.daemon.replies["thread/start"] = {"thread": made}
+    await client.hub.create({"agent": "codex", "cwd": str(tmp_path)})
+    assert outlives(client.hub.entry("t-made").runner) is (mode == "paginated")
 
 
 # ------------------------------------------------------------ until Codex is reached
