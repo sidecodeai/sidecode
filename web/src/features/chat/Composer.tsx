@@ -19,7 +19,7 @@ import type {
 } from '../../protocol/types';
 import { draftOf as answerDraftOf, useAnswers } from '../../stores/answers';
 import { takesAnyFile, useDevices } from '../../stores/devices';
-import { draftOf, useDrafts } from '../../stores/drafts';
+import { draftOf, filesThatGo, useDrafts } from '../../stores/drafts';
 import { showsPastInput } from '../../stores/inputHistory';
 import { letIn } from '../../stores/returning';
 import { sessionKey } from '../../stores/sessions';
@@ -287,8 +287,10 @@ export function Composer({
   // A43: an edited message on its way back into the line. The field keeps its
   // words until the gateway answers, and holds still while it does.
   const returning = editing?.sending === true;
-  /** A message takes all its files along, and an answer takes none. */
-  const filesToCome = !answering && !attachments.every(isRead);
+  // What is sent takes its files along. An answer has none, and a draft that waits behind a walk
+  // keeps its own.
+  const going = answering ? [] : filesThatGo(draft);
+  const filesToCome = !going.every(isRead);
   /**
    * What the round button waits for, whoever is at work on the draft. Enter is
    * Send, so it waits as well: a keystroke that sent anyway would be the button
@@ -303,8 +305,7 @@ export function Composer({
           ? strings.compose.readingFiles
           : null;
   const stoppable = canStop(session, agent, deviceOnline);
-  // An answer has no room for files, so files alone are nothing to answer with.
-  const drafted = text.trim().length > 0 || (attachments.length > 0 && !answering);
+  const drafted = text.trim().length > 0 || going.length > 0;
   const ready = answering ? answer !== null : drafted && !disabled;
   const face = roundFace({ drafted, ready, answering, stoppable, waiting: cardWaits(session) });
 

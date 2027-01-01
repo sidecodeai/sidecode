@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_CARRIED, type AttachmentDraft } from '../src/features/chat/attachments';
 import { saysNoConnection, saysOffline } from '../src/lib/errors';
 import { draftOf, EMPTY_DRAFT, useDrafts } from '../src/stores/drafts';
-import { stepTo } from '../src/stores/inputHistory';
+import { draftBack, stepTo } from '../src/stores/inputHistory';
 import { strings, stringTables } from '../src/strings';
 
 const KEY = 'dev-1/ses-1';
@@ -37,6 +37,7 @@ describe('a refused send', () => {
       returnedFiles: [file('trace.log')],
       editing: null,
       walk: null,
+      filesBehind: [],
       refused: ['The device is offline.'],
     });
   });
@@ -101,6 +102,7 @@ describe('a send taken back', () => {
       returnedFiles: [file('trace.log')],
       editing: null,
       walk: null,
+      filesBehind: [],
       refused: [REASON],
     });
   });
@@ -385,6 +387,7 @@ describe('the reason a send came back', () => {
       returnedFiles: [file('trace.log')],
       editing: null,
       walk: null,
+      filesBehind: [],
       refused: [],
     });
   });
@@ -528,6 +531,38 @@ describe('a walk through what was sent', () => {
     expect(draft()).toMatchObject({ text: 'fix the flaky test', refused: ['The device is offline.'] });
     drafts().setText(KEY, 'fix the test');
     expect(draft().refused).toEqual([]);
+  });
+
+  it.each<[string, () => void]>([
+    ['a message', () => drafts().clear(KEY)],
+    ['a command', () => drafts().clearText(KEY)],
+  ])('keeps why a file of the draft came back until that is taken out, also once %s has left', (_, leaves) => {
+    refuse('', [file('trace.log')]);
+    walkFrom('half a thought');
+    leaves();
+    expect(draft()).toMatchObject({
+      text: 'half a thought',
+      attachments: [file('trace.log')],
+      refused: ['The device is offline.'],
+    });
+    drafts().removeAttachment(KEY, 0);
+    expect(draft().refused).toEqual([]);
+  });
+
+  it.each<[string, () => void]>([
+    ['the draft is back in the field', () => drafts().setWalked(KEY, draftBack(draft()))],
+    ['the conversation is left', () => drafts().endWalk(KEY)],
+    ['a message has left', () => drafts().clear(KEY)],
+    ['a command has left', () => drafts().clearText(KEY)],
+    ['a queued message is edited', () => drafts().beginEdit(KEY, { ts: 7, text: 'a queued message' })],
+    ['words come back', () => refuse('fix the flaky test')],
+  ])('keeps no files behind it once %s', (_, end) => {
+    drafts().addAttachments(KEY, [file('trace.log')]);
+    walkFrom('half a thought');
+    expect(draft().filesBehind).toEqual([file('trace.log')]);
+    end();
+    expect(draft().walk).toBeNull();
+    expect(draft().filesBehind).toEqual([]);
   });
 
   it('is left with what there was to say of anything else', () => {

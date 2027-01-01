@@ -1274,7 +1274,8 @@ Nothing of this reaches the gateway.
   `ComposerFiles.tsx` says "Reading…" (正在读取…) where the size will be, 400 ms late, since most files
   have been read by then. Until all are, the round button holds a spinner named "Reading the files…"
   (正在读取文件…), and neither Enter nor the shortcut sends or starts anything; an answer carries no files
-  and waits for none, and the "…" offers Stop alone. A file that cannot be read leaves its place,
+  and waits for none, an input of the past waits for none of the draft behind it (§ "Walking through
+  what was sent"), and the "…" offers Stop alone. A file that cannot be read leaves its place,
   and the conversation it was picked in says so over the field, whenever that is open
   (`fileFailed`). The cap of `MAX_ATTACHMENTS`, 8, is kept where the list is written and counts the
   files still being read, so two picks one right after the other cannot exceed it; one over 6 MiB is
@@ -2217,8 +2218,16 @@ which messages of a transcript and its queue are inputs (`pastInputs`), whose ke
 draft (`walk` in `src/stores/drafts.ts`), so what was being written waits behind it in the store, and
 everything that takes the field for something else ends it there: a send, a command or an answer that
 left brings the waiting words back, and leaving the conversation, a refused send and the edit of a
-queued message put a changed input behind them (`walkEnded`). Why a draft came back stays with it
-while the walk passes over it, until those words are changed or sent.
+queued message put a changed input behind them (`walkEnded`). Why a draft or a file of it came back
+stays with it while the walk passes over it, until that is changed or sent.
+
+The files of that draft wait with it. Those that are there when the walk begins (`filesBehind`) stay
+where they are on the screen, and what is sent over the draft neither takes them nor waits for one
+that is still being read. A file attached during the walk goes with what the field holds
+(`filesThatGo`), as one attached to an edited message does, and is the draft's if nothing is sent. A
+draft without a word does not wait (`waitingDraft`), so its files go with the input. They are kept
+beside the walk and not in it, because the field takes every change of the walk for a step, and a
+file that has been read meanwhile is none. `tests/walked-files.test.tsx` holds this.
 
 `useInputHistory.ts` is the walk as the field drives it. Up and Down are the history's only on the
 first and the last line as they are drawn, which a textarea does not tell: `caretLine.ts` measures it

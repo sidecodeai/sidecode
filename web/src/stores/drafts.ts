@@ -57,6 +57,12 @@ export interface Draft extends Held {
    */
   walk: InputWalk | null;
   /**
+   * The files that wait behind the walk with those words: the ones that were there when it began. They
+   * stay with the draft whatever is sent meanwhile (`filesThatGo`). Beside the walk and not in it, as
+   * the field takes every change of that for a step, and a file that has been read is none.
+   */
+  filesBehind: readonly DraftFile[];
+  /**
    * Why what was sent came back, or a file did not come, as the sentences the
    * person reads over the field. They wait with the draft, not in the composer:
    * its page may be left by then, as the new-session page always is after a
@@ -83,6 +89,7 @@ export const EMPTY_DRAFT: Draft = {
   returnedFiles: [],
   editing: null,
   walk: null,
+  filesBehind: [],
   refused: [],
 };
 
@@ -97,6 +104,13 @@ export function landsAside(draft: Draft | undefined, editTs: number | null): boo
   const edit = draft?.editing;
   return edit != null && (edit.ts !== editTs || edit.sending);
 }
+
+/**
+ * The files that go with what the field holds. Those of a draft that waits behind a walk do not, and one
+ * attached meanwhile does, as one that is attached to a queued message while that is edited.
+ */
+export const filesThatGo = ({ attachments, filesBehind }: Draft): DraftFile[] =>
+  attachments.filter((file) => !filesBehind.includes(file));
 
 interface DraftsState {
   drafts: Record<string, Draft>;
@@ -162,7 +176,8 @@ interface DraftsState {
   clearText: (key: string) => void;
   /**
    * All of it has left. What waited to go in is the draft from now on, and so it is with the words
-   * alone. If it was an input of the past that left, what was being written before it was shown is back.
+   * alone. If it was an input of the past that left, what was being written before it was shown is back,
+   * and its files were never away.
    */
   clear: (key: string) => void;
   reset: () => void;
@@ -203,10 +218,12 @@ const reasonsOf = (held: Held, send: RefusedSend): string[] => [
 
 /** The draft with this instead of a file that was being read; the same draft if that has no place in it. */
 function replaceFile(draft: Draft, place: FileToCome, by: AttachmentDraft[]): Draft {
-  const swap = (files: DraftFile[]): DraftFile[] =>
+  const swap = (files: readonly DraftFile[]): DraftFile[] =>
     files.flatMap((file) => (file === place ? by : [file]));
-  const { attachments, editing } = draft;
-  if (attachments.includes(place)) return { ...draft, attachments: swap(attachments) };
+  const { attachments, filesBehind, editing } = draft;
+  if (attachments.includes(place)) {
+    return { ...draft, attachments: swap(attachments), filesBehind: swap(filesBehind) };
+  }
   if (!editing?.aside.attachments.includes(place)) return draft;
   const aside = { ...editing.aside, attachments: swap(editing.aside.attachments) };
   return { ...draft, editing: { ...editing, aside } };
@@ -231,26 +248,51 @@ function withText(draft: Draft, text: string): Draft {
   return { ...draft, text, refused: isOver ? [] : draft.refused };
 }
 
-const withWalked = (draft: Draft, { text, walk }: WalkedField): Draft => ({ ...draft, text, walk });
+/** The files behind a step of the walk. A draft without a word does not wait, and its files go with the input. */
+function behind(step: WalkedField, draft: Draft): readonly DraftFile[] {
+  if (waitingDraft(step) === null) return [];
+  return draft.walk === null ? draft.attachments : draft.filesBehind;
+}
+
+const withWalked = (draft: Draft, step: WalkedField): Draft => ({
+  ...draft,
+  text: step.text,
+  walk: step.walk,
+  filesBehind: behind(step, draft),
+});
 
 /** The draft without the walk that is under way in it. */
 const offTheWalk = (draft: Draft): Draft =>
   draft.walk === null ? draft : withWalked(draft, walkEnded(draft));
 
+/** Whether a refused send brought back anything of the draft that is still there. */
+const hasReturned = ({ attachments, returned, returnedCommand, returnedFiles }: Held): boolean =>
+  returned !== null ||
+  returnedCommand !== null ||
+  returnedFiles.some((file) => attachments.includes(file));
+
 /**
  * The draft once what the field shows has left: what was being written before an input of the past was
- * shown is back in it, with why that came back, if it had.
+ * shown is back in it, with why that or a file of it came back, if it had.
  */
 function withoutWords(draft: Draft): Draft {
-  const cameBack = draft.returned !== null || draft.returnedCommand !== null;
-  const refused = waitingDraft(draft) !== null && cameBack ? draft.refused : [];
+  const refused = waitingDraft(draft) !== null && hasReturned(draft) ? draft.refused : [];
   return { ...withWalked(draft, draftBack(draft)), refused };
 }
 
-/** The same once the files have left as well. */
+/** The same once the files that go with it have left as well. */
 function withoutAny(draft: Draft): Draft {
   const { text, returned, returnedCommand, refused } = withoutWords(draft);
-  return { ...EMPTY_DRAFT, text, returned, returnedCommand, refused };
+  const stays = (file: DraftFile): boolean => draft.filesBehind.includes(file);
+  return {
+    ...EMPTY_DRAFT,
+    text,
+    attachments: draft.attachments.filter(stays),
+    returned,
+    returnedCommand,
+    returnedFiles: draft.returnedFiles.filter(stays),
+    refused,
+  };
 }
 
 function write(

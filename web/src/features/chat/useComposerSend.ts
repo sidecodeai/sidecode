@@ -10,7 +10,7 @@ import { strings } from '../../strings';
 import type { SendMode } from '../../protocol/frames';
 import type { Command, QuestionAnswers, QuestionEvent } from '../../protocol/types';
 import { useAnswers } from '../../stores/answers';
-import type { Draft } from '../../stores/drafts';
+import { filesThatGo, type Draft } from '../../stores/drafts';
 import type { RefusedSend, Sent } from '../../stores/returned';
 import { commandRefusal, lineGoes } from './agentLine';
 import { isRead, textTooLong } from './attachments';
@@ -71,7 +71,7 @@ export function useComposerSend({
   onErrors,
   onRefused,
 }: Options) {
-  const { text, attachments, editing } = draft;
+  const { text, editing } = draft;
   const clearAnswer = useAnswers((s) => s.clear);
   const isWalking = draft.walk !== null;
   const say = useCallback((messages: string[]) => onErrors(messages, isWalking), [onErrors, isWalking]);
@@ -176,10 +176,11 @@ export function useComposerSend({
     [runOwn, onResume, forget, leaveField, say, onRefused],
   );
 
-  /** A draft that can go goes. Never without a file that is still being read. */
+  /** A draft that can go goes. Never without a file of its own that is still being read. */
   const send = useCallback(
     (mode: SendMode) => {
       const value = text.trim();
+      const attachments = filesThatGo(draft);
       if (disabled || (value.length === 0 && attachments.length === 0)) return;
       if (!attachments.every(isRead)) return;
       if (textTooLong(value)) {
@@ -196,7 +197,7 @@ export function useComposerSend({
       } else if (to.goes === 'device') runDevice(mode, value, to);
       else sendNow(mode, { text: value, attachments });
     },
-    [text, attachments, editing, disabled, commands, offer, forget, say, runApp, runDevice, sendNow],
+    [draft, text, editing, disabled, commands, offer, forget, say, runApp, runDevice, sendNow],
   );
 
   return { send, sendAnswer };

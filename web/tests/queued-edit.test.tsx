@@ -173,6 +173,7 @@ describe('the draft store holds the edit', () => {
         sending: false,
       },
       walk: null,
+      filesBehind: [],
       refused: [],
     });
 
@@ -192,6 +193,7 @@ describe('the draft store holds the edit', () => {
       returnedFiles: [],
       editing: null,
       walk: null,
+      filesBehind: [],
       refused: [],
     });
   });

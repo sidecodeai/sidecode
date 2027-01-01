@@ -1961,14 +1961,16 @@ only on the last. An input that was just shown stands with the caret behind it, 
 on from there however many lines it has. Nothing is lost on the way: words that were changed stay at
 their place in the walk, and the draft at its end, until something is sent. Then the walk is over,
 and a draft that was being written is back in the field, as after a queued message was edited; the
-press that sent does not send it too. Leaving the conversation ends it as well and keeps the draft,
-with a changed input behind it. The keys are the list of commands' while that is open, an input
-method's while it composes, and the caret's with another key held, with words selected, during a
-dictation and while a queued message is edited. A shown input that begins with a slash opens no list
-of commands until it is changed. What an agent or the device wrote is no input, nor is a message of
-files alone; words come back without their files; the same words twice in a row are one step. Where
-the oldest input at hand is not the oldest there is, the conversation's older pages are read and the
-walk goes on by itself.
+press that sent does not send it too. The draft keeps its files meanwhile: what is sent over it
+takes none of them and waits for none, and only a file attached during the walk goes along. A draft
+of files alone does not wait, and they go with the input. Leaving the conversation ends it as well
+and keeps the draft, with a changed input behind it. The keys are the list of commands' while that
+is open, an input method's while it composes, and the caret's with another key held, with words
+selected, during a dictation and while a queued message is edited. A shown input that begins with a
+slash opens no list of commands until it is changed. What an agent or the device wrote is no input,
+nor is a message of files alone; words come back without their files; the same words twice in a row
+are one step. Where the oldest input at hand is not the oldest there is, the conversation's older
+pages are read and the walk goes on by itself.
 
 A phone has no such keys. There the plus opens "Earlier messages" (历史输入), the same inputs in a list
 with the newest first, and under a draft that waits a row to go back to it, "Your draft" (未发送的草稿). A
