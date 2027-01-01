@@ -1569,8 +1569,11 @@ words it was typed in, it can be edited and removed there, it runs when the turn
 says so in one footer line, "Runs when the turn ends". Interrupt and send now works for it too. On a
 device that cannot hold one the rows are dimmed, the footer reads "Available when the turn finishes",
 and Send says the same and keeps the words. A refusal from the device reads as an inline error where
-a failed send reports, over the field. The panel is fetched when a conversation opens and refreshed when `/` is typed after a minute
-or after an empty answer, so it is on screen the moment it is asked for.
+a failed send reports, over the field. The panel is fetched when a conversation opens and refreshed
+when `/` is typed after a minute or after an empty answer, so it is on screen the moment it is asked
+for. On the web and in the desktop apps the menus of the composer's row open over the same place:
+while one of them is open, what stands over the field, be it this panel, a command's hint or the past
+sessions, is not drawn and takes no key, and when the last menu has closed it is there again as it was.
 
 **What a terminal's settings commands do here (A82, 2026-12-30).** `/model`, `/effort`, `/fast`,
 `/permissions`, `/rename`, `/new` and `/clear` stand in the same panel, before the agent's commands and

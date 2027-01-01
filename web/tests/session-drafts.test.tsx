@@ -256,6 +256,7 @@ describe('what comes back once the person has left', () => {
   const isOffline = expect.stringContaining(strings.errors.deviceOffline);
   const said = () => screen.queryAllByRole('alert').map((line) => line.textContent);
   const press = (name: string) => userEvent.setup().click(screen.getByRole('button', { name }));
+  const asked = (type: string) => rpcMock.mock.calls.filter(([name]) => name === type).map(([, params]) => params);
   const write = async (text: string): Promise<void> => {
     const user = userEvent.setup();
     await user.click(field());
@@ -299,10 +300,10 @@ describe('what comes back once the person has left', () => {
 
   it.each([
     ['a message with its files', 'run the tests', [FILE], 'device_offline', strings.errors.deviceOffline],
-    ['a command', '/compact', [], 'conflict', 'the terminal is busy'],
+    ['a command', '/compact', [], 'bad_request', 'there is nothing to compact'],
   ])('is %s, which waits in its conversation with the reason', async (_, text, files, code, reason) => {
     await sendAndLeave(text, files);
-    await refuse(code, 'the terminal is busy');
+    await refuse(code, 'there is nothing to compact');
     // It is nothing to do with the conversation that is open.
     expect(said()).toEqual([]);
     expect(field()).toHaveValue('');
@@ -311,6 +312,30 @@ describe('what comes back once the person has left', () => {
     expect(said()).toEqual([expect.stringContaining(reason)]);
     expect(field()).toHaveValue(text);
     for (const { name } of files) expect(screen.getByText(name)).toBeInTheDocument();
+  });
+
+  // A85: a turn had begun there, so the line has gone once more by then, into the queue.
+  it.each([
+    ['before it was refused', true],
+    ['while it was out for the second time', false],
+  ])('is a command that the queue refused as well, and why that did, if the person left %s', async (_, early) => {
+    await write('/compact');
+    await press(strings.compose.send);
+    if (early) await openFromSidebar('Session B');
+    await refuse('conflict', 'wait for the turn to finish');
+    if (!early) await openFromSidebar('Session B');
+    // For its own conversation, whichever is open.
+    expect(asked('session.send')).toEqual([{ session_id: 'ses-a', text: '/compact', mode: 'queue' }]);
+    await refuse('conflict', 'the terminal is busy');
+    expect(said()).toEqual([]);
+    expect(field()).toHaveValue('');
+
+    await openFromSidebar('Session A');
+    expect(said()).toEqual([expect.stringContaining('the terminal is busy')]);
+    expect(said()).toEqual([expect.not.stringContaining('wait for the turn to finish')]);
+    expect(field()).toHaveValue('/compact');
+    expect(asked('session.command')).toHaveLength(1);
+    expect(asked('session.send')).toHaveLength(1);
   });
 
   /** It is written in the same field, so it is no different, but for a question that is over. */
