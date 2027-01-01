@@ -271,18 +271,24 @@ async def test_a_request_waits_out_the_longer_grace_of_an_update(tmp_path: Path)
     frames_of(rig.app)
     await rig.hub.detach_device(rig.device)
 
-    sent = asyncio.ensure_future(
+    message = {"type": "session.send", "id": "r1", "session_id": SESSION_ID, "text": "hi"}
+    # Held for the update (A86), while its socket goes on.
+    await asyncio.wait_for(rig.hub.handle_app_frame(rig.app, message), timeout=2.0)
+    # Anything else waits for the link together with its socket.
+    stopping = asyncio.ensure_future(
         rig.hub.handle_app_frame(
-            rig.app, {"type": "session.send", "id": "r1", "session_id": SESSION_ID, "text": "hi"}
+            rig.app, {"type": "session.stop", "id": "r2", "session_id": SESSION_ID}
         )
     )
     await asyncio.sleep(0.4)
-    assert not sent.done()
+    assert not stopping.done()
+    assert frames_of(rig.app) == []
 
     returned = fake_device(rig.device_id)
     await rig.hub.attach_device(returned)
-    await sent
-    assert [frame["id"] for frame in frames_of(returned)] == ["r1"]
+    await stopping
+    await until(lambda: returned.queue.qsize() == 2)
+    assert sorted(frame["id"] for frame in frames_of(returned)) == ["r1", "r2"]
     await rig.hub.stop()
 
 

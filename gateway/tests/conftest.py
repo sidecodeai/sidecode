@@ -16,7 +16,11 @@ from fastapi.testclient import TestClient
 
 from rc_gateway.apns import ApnsProvider, ApnsResponse
 from rc_gateway.app import build_state, create_app
-from rc_gateway.auto_update import UPDATE_PATIENCE_SECONDS, UPDATE_RETRY_SECONDS
+from rc_gateway.auto_update import (
+    UPDATE_PATIENCE_SECONDS,
+    UPDATE_RETRY_SECONDS,
+    UPDATE_SOON_SECONDS,
+)
 from rc_gateway.badge import BadgeHook
 from rc_gateway.config import ApnsConfig, Config, PolishConfig, SttConfig
 from rc_gateway.connections import AppConnection, Connection, DeviceConnection
@@ -39,6 +43,7 @@ from rc_gateway.provider_names import ProviderNames
 from rc_gateway.push_store import WebPushSubscription
 from rc_gateway.state import GatewayState
 from rc_gateway.stt import SttError, Transcript
+from rc_gateway.update_hold import BRIEF_HOLD_SECONDS, HOLD_SECONDS
 
 #: What a hub built for a test waits for a device that was asked for events and never answers.
 SHORT_FETCH_SECONDS = 0.2
@@ -494,7 +499,10 @@ async def hub_rig(
     update_timeout: float = UPDATE_TIMEOUT_SECONDS,
     update_retry: float = UPDATE_RETRY_SECONDS,
     update_quiet: float = SHORT_QUIET_SECONDS,
+    update_soon: float = UPDATE_SOON_SECONDS,
     update_patience: float = UPDATE_PATIENCE_SECONDS,
+    update_hold: float = HOLD_SECONDS,
+    update_brief_hold: float = BRIEF_HOLD_SECONDS,
     served_build: Callable[[], str | None] | None = None,
 ) -> HubRig:
     """Build a hub whose connections never drain their queues.
@@ -530,7 +538,10 @@ async def hub_rig(
         update_timeout=update_timeout,
         update_retry=update_retry,
         update_quiet=update_quiet,
+        update_soon=update_soon,
         update_patience=update_patience,
+        update_hold=update_hold,
+        update_brief_hold=update_brief_hold,
         served_build=served_build,
     )
     device = fake_device(enrolled.device_id)

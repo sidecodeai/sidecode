@@ -28,6 +28,7 @@ from ..frames import (
     CLOSE_UNAUTHORIZED,
     DELTA_FLUSH_MS,
     MAX_EVENT_BYTES,
+    bool_field,
     frame_type,
 )
 from ..logging import logger
@@ -81,7 +82,7 @@ async def device_socket(ws: WebSocket) -> None:
             await connection.stop(code=CLOSE_PROTOCOL_ERROR, reason=BAD_HELLO_CLOSE_REASON)
             return
         connection.note_frame()
-        await state.hub.attach_device(connection)
+        await state.hub.attach_device(connection, updating=bool_field(hello, "updating") is True)
         attached = True
         if not await state.hub.handle_device_hello(connection, hello):
             await connection.stop(code=CLOSE_PROTOCOL_ERROR, reason="unsupported protocol version")

@@ -1883,6 +1883,10 @@
           "type": "string",
           "pattern": "^[0-9a-f]{64}$",
           "description": "The build the app saw in GET /api/config; the device refuses any other wheel."
+        },
+        "notify": {
+          "type": "boolean",
+          "description": "True only in the gateway's own request: a device that is in use sends `update.ready` when it no longer is (7.4, A86). An app never sends it."
         }
       },
       "required": [

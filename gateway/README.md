@@ -74,7 +74,8 @@ own client over an in-process transport.
 | `rc_gateway/migrations.py` | additive column migrations applied when a store opens |
 | `rc_gateway/hub.py`, `connections.py`, `replay.py` | WebSocket routing core |
 | `rc_gateway/catchup.py` | what the hub fetches from a device that the gateway lacks: the bounded request, the gate that limits fetches per session and device, and the hold that keeps live events behind a fetch (A56) |
-| `rc_gateway/auto_update.py` | when a device behind the served wheel is asked to update: once it has been quiet for two minutes (A36, A56) |
+| `rc_gateway/auto_update.py` | when a device behind the served wheel is asked to update: once it has been quiet for two minutes, after ten minutes although it is busy, and again as soon as it says that it is free (A36, A56, A86) |
+| `rc_gateway/update_hold.py` | the requests that start work on a device, held while it is asked to update and while it does: how long each may wait, how much may, and what a close takes out (A86) |
 | `rc_gateway/routes/` | HTTP endpoints |
 | `rc_gateway/ws/` | `/ws/device`, `/ws/app`, `/ws/stt` |
 | `rc_gateway/uploads.py` | authenticates and bounds an upload before its body is read |

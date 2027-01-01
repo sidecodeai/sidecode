@@ -232,5 +232,6 @@
   ],
   "terminal": true,
   "files": true,
-  "uploads": true
+  "uploads": true,
+  "update_notify": true
 }

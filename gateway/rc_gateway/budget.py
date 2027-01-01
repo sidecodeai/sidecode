@@ -24,9 +24,10 @@ A second frame read and parsed before the budget refuses it            128 MiB
 The ``websockets`` reassembly of that second frame                      64 MiB
 Pieces of files on their way to devices, all of them                   256 MiB
 Pieces being read from a hundred apps at once, 2 MiB each              200 MiB
+Requests that wait while a device updates (`update_hold.py`, A86)       64 MiB
 ====================================================================  ========
 
-which totals 920 MiB, under half of what the container is given. Past a bound the answer is a
+which totals 984 MiB, under half of what the container is given. Past a bound the answer is a
 refusal the app gets over, not an OOM kill that takes every device link and every in-flight request
 with it.
 """
@@ -46,6 +47,10 @@ MAX_INFLIGHT_BYTES = WS_MAX_MESSAGE_BYTES
 DEVICE_PIECE_BYTES = 8 * 1024 * 1024
 #: Pieces on their way to all devices together.
 GATEWAY_PIECE_BYTES = 256 * 1024 * 1024
+#: Requests that wait for devices to update, those of one account. Nobody fills the room of all.
+ACCOUNT_HELD_BYTES = 8 * 1024 * 1024
+#: Requests that wait for devices to update, all of them.
+HELD_BYTES = 64 * 1024 * 1024
 
 
 class ByteBudget:

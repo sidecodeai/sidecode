@@ -15,6 +15,7 @@
         { "$ref": "#/$defs/SessionEvent" },
         { "$ref": "#/$defs/AgentsUpdated" },
         { "$ref": "#/$defs/UpdateFailed" },
+        { "$ref": "#/$defs/UpdateReady" },
         { "$ref": "#/$defs/TerminalOutput" },
         { "$ref": "#/$defs/TerminalExited" },
         { "$ref": "#/$defs/Ping" },
@@ -46,7 +47,9 @@
         "sessions": { "type": "array", "items": { "$ref": "objects.json#/$defs/Session" } },
         "terminal": { "type": "boolean", "description": "Whether this device offers a shell over the gateway (7.3, A38)." },
         "files": { "type": "boolean", "description": "Whether this device shows its files to its owner's apps (`session.file`, A77)." },
-        "uploads": { "type": "boolean", "description": "Whether this device takes a file in pieces (`device.upload`, A78)." }
+        "uploads": { "type": "boolean", "description": "Whether this device takes a file in pieces (`device.upload`, A78)." },
+        "update_notify": { "type": "boolean", "description": "Whether only what its restart would cut short holds an update back, and `update.ready` says when nothing does any more (7.4, A86). Neither stored nor shown to apps." },
+        "updating": { "type": "boolean", "description": "True while this device installs an update it accepted and refuses new work for that: its link dropped before the restart (7.4, A86). Neither stored nor shown to apps." }
       },
       "required": ["type", "protocol", "client_version", "name", "platform", "hostname", "arch", "agents", "sessions"]
     },
@@ -125,6 +128,15 @@
         "message": { "type": "string", "minLength": 1, "maxLength": 400 }
       },
       "required": ["type", "message"]
+    },
+    "UpdateReady": {
+      "description": "Device -> gateway, unsolicited: nothing holds back the update any more that the device refused with `conflict` although the request said `notify: true`. The gateway answers with a new `device.update` (7.4, A86).",
+      "type": "object",
+      "properties": {
+        "type": { "const": "update.ready" },
+        "build": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The build the device was asked for." }
+      },
+      "required": ["type", "build"]
     },
     "TerminalOutput": {
       "description": "Device -> gateway: bytes a terminal produced, for the one app connection `to` names (7.3, A38). Base64, at most 16 KiB decoded; `seq` starts at 1 and rises by one per frame per terminal.",

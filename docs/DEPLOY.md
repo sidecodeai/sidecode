@@ -310,26 +310,39 @@ column — `devices.update_failed_build` in 1.4.7 (A36), `devices.terminal` in 1
 Settings columns of `preferences` in 1.7.0 (A41), its permission for suggested replies
 (`suggestions`, A83) — is applied the same way. From 1.4.7 the gateway also
 brings every connected device to the wheel it serves by itself (A36), so an image update is followed
-by the devices updating themselves, one `Updating…` at a time on the device rows. Under A56 a
-device is asked once it has been quiet for two minutes (no session it drives or is attached to has
-a turn running or a message queued), so a machine someone is working on is left alone, and one that
-is never quiet is asked after six hours; a device whose update fails stays on its old client
-and says so until someone retries. Signed-in apps stay signed in:
-login sessions are recorded in `auth.sqlite3` rather than in memory, so a restart or an image update
-no longer signs everyone out. Expired and revoked rows are pruned at startup, which is logged as
-`pruned expired login sessions`.
+by the devices updating themselves, one `Updating…` at a time on the device rows. A device is asked
+once it has been quiet for two minutes (no session it drives or is attached to has a turn running or
+a message queued, A56), and a busy one after ten minutes (A86). A client that follows A86 then takes
+the update unless its restart would cut something short, and says by itself when it no longer
+would. Claude Code in a terminal and Codex on its shared app-server hold nothing back: they go on
+without the client, and the next one takes their turns up. An older client refuses while anything
+works, so it is asked at the first instant nothing does, which can take a while on a computer that
+always works. After six hours any device is asked. A device whose update fails stays on its old
+client and says so until someone retries. Signed-in apps stay signed in: login sessions are recorded
+in `auth.sqlite3` rather than in memory, so a restart or an image update no longer signs everyone
+out. Expired and revoked rows are pruned at startup, which is logged as `pruned expired login
+sessions`.
 
 **Updating the devices.** The gateway serves one client wheel at `/dist/rc_client-latest.whl` and
 reports it to the apps as `client` in `GET /api/config`: its version, its SHA-256 and its URL. Every
-device reports the build it was installed from, so a row in **Devices** whose build differs offers
-**Update**, which asks that device to fetch exactly that build, verify its hash, install it and
-restart its service. The row reads "Updating…" until the device reconnects on the new build, and
-"Update failed · <reason>" if it reports a failure or does not come back within five minutes. The gateway needs nothing beyond the wheel it already serves:
-rebuild after a `git pull` and every device can be brought forward from an app.
+device reports the build it was installed from, and the gateway asks one whose build differs to fetch
+exactly the served build, verify its hash, install it and restart its service. There is nothing to
+press for it: a row in **Devices** says nothing about a device that is merely behind. It reads
+"Updating…" from the moment the device takes the update until it reconnects on the new build, and
+"Update failed · <reason>" if the device reports a failure or does not come back within five minutes.
+Only then does its menu offer **Retry update**, which asks the device once more. The gateway needs
+nothing beyond the wheel it already serves: rebuild after a `git pull` and the devices follow.
+
+A message or a new session sent while its computer is asked to update, or updates, waits at the
+gateway and reaches the computer when it has refused or is back, 60 s later at the most (A86). A
+command, a take over or a new terminal waits 15 s at the most, and is then refused with "this device
+is updating; try again in a moment". The gateway logs each as `request waited for an update`, with
+the device id and how long it waited, and one it had no room for, which is refused at once, as
+`request refused: no room to wait for an update`. Neither line has anything of what was sent.
 
 `GET /api/config` omits `client` in exactly one case, a gateway run from a source checkout where no
-wheel has been built. The apps then offer no update, because there is no build to name. The image
-`docker compose build` produces always carries one.
+wheel has been built. No device is then asked to update and **Retry update** has nothing to ask for,
+because there is no build to name. The image `docker compose build` produces always carries one.
 
 ### What a restart looks like
 

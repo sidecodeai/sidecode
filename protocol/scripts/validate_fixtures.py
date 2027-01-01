@@ -114,6 +114,7 @@ DEVICE_FRAME_TYPES = (
     "session.event",
     "agents.updated",
     "update.failed",
+    "update.ready",
     "terminal.output",
     "terminal.exited",
     "ping",

@@ -4,16 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from rc_gateway.auto_update import UPDATE_PATIENCE_SECONDS, is_busy
+from rc_gateway.auto_update import (
+    UPDATE_PATIENCE_SECONDS,
+    UPDATE_SOON_SECONDS,
+    UpdatePace,
+    is_busy,
+)
 from rc_gateway.connections import Connection
 from rc_gateway.devices import UPDATE_FAILED, UPDATE_IDLE, UPDATE_RUNNING
+from rc_gateway.frames import REQUEST_TIMEOUT_SECONDS
 from rc_gateway.hub import UPDATE_TIMEOUT_MESSAGE
+from rc_gateway.state import GatewayState
 
 from .conftest import (
     SHORT_QUIET_SECONDS,
@@ -21,6 +29,7 @@ from .conftest import (
     device_hello,
     drain_until,
     enroll_device,
+    fake_device,
     frames_of,
     hub_rig,
     session_summary,
@@ -54,14 +63,18 @@ async def rig_with_wheel(
     update_retry: float = 30.0,
     update_timeout: float = 30.0,
     update_quiet: float = SHORT_QUIET_SECONDS,
+    update_soon: float = UPDATE_SOON_SECONDS,
     update_patience: float = UPDATE_PATIENCE_SECONDS,
+    request_timeout: float = REQUEST_TIMEOUT_SECONDS,
 ) -> tuple[HubRig, Served]:
     served = Served(build)
     rig = await hub_rig(
         tmp_path,
+        request_timeout=request_timeout,
         update_timeout=update_timeout,
         update_retry=update_retry,
         update_quiet=update_quiet,
+        update_soon=update_soon,
         update_patience=update_patience,
         served_build=served,
     )
@@ -78,6 +91,7 @@ async def test_a_device_behind_the_served_wheel_is_asked_on_its_own(tmp_path: Pa
     assert ask["build"] == SERVED_BUILD
     assert ask["from"] == "gateway"
     assert ask["device_id"] == rig.device_id
+    assert ask["notify"] is True
     await rig.hub.stop()
 
 
@@ -293,15 +307,44 @@ async def test_a_client_that_cannot_update_itself_is_asked_once(tmp_path: Path) 
     await rig.hub.stop()
 
 
+@pytest.mark.parametrize(
+    ("code", "message"),
+    [
+        ("conflict", "already on this build"),
+        ("agent_unavailable", "this device is updating; try again in a moment"),
+        ("internal", "something went wrong"),
+    ],
+)
 @pytest.mark.asyncio
-async def test_a_device_that_already_runs_the_build_is_not_asked_again(tmp_path: Path) -> None:
-    rig, _ = await rig_with_wheel(tmp_path, update_retry=0.05)
+async def test_whatever_a_device_refuses_with_it_is_asked_again_after_the_retry_period(
+    tmp_path: Path, code: str, message: str
+) -> None:
+    rig, _ = await rig_with_wheel(tmp_path, update_retry=0.5)
     await rig.hub.handle_device_hello(rig.device, device_hello(client_build=OLD_BUILD))
     ask = await next_ask(rig.device)
     assert ask is not None
 
-    await rig.hub.handle_device_frame(rig.device, refused(ask, "already on this build"))
-    assert await next_ask(rig.device, timeout=SETTLE_SECONDS) is None
+    refused_at = time.monotonic()
+    await rig.hub.handle_device_frame(rig.device, refused(ask, message, code=code))
+    assert await next_ask(rig.device) is not None
+    assert time.monotonic() - refused_at >= 0.5
+    await rig.hub.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_device_that_did_not_answer_is_asked_again_after_the_retry_period(
+    tmp_path: Path,
+) -> None:
+    """A computer that was too busy to answer once is not left alone until its link drops."""
+    rig, _ = await rig_with_wheel(tmp_path, request_timeout=0.2, update_retry=0.5)
+    await rig.hub.handle_device_hello(rig.device, device_hello(client_build=OLD_BUILD))
+    assert await next_ask(rig.device) is not None
+
+    asked_at = time.monotonic()
+    again = await next_ask(rig.device)
+    assert again is not None and again["build"] == SERVED_BUILD
+    # The retry period begins when the gateway gives the answer up.
+    assert time.monotonic() - asked_at >= 0.6
     await rig.hub.stop()
 
 
@@ -470,6 +513,299 @@ def test_the_automatic_update_runs_over_the_sockets(
             )
             updated = drain_until_update(app, UPDATE_RUNNING)
     assert updated["update_state"] == UPDATE_RUNNING
+
+
+# ---- a computer that always works (A86) ----
+
+
+@pytest.mark.asyncio
+async def test_a_busy_client_that_tells_is_asked_after_ten_minutes_whatever_it_is_doing(
+    tmp_path: Path,
+) -> None:
+    """Only it knows what its restart would cut short, so the gateway no longer waits for quiet."""
+    rig, _ = await rig_with_wheel(tmp_path, update_quiet=0.1, update_soon=0.5)
+    started = time.monotonic()
+    await rig.hub.handle_device_hello(rig.device, busy_hello(rig, update_notify=True))
+
+    ask = await next_ask(rig.device)
+
+    assert ask is not None and ask["build"] == SERVED_BUILD
+    assert ask["notify"] is True
+    assert time.monotonic() - started >= 0.5
+    await rig.hub.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_busy_client_that_tells_is_asked_again_after_the_retry_period(
+    tmp_path: Path,
+) -> None:
+    rig, _ = await rig_with_wheel(tmp_path, update_soon=0.05, update_retry=0.5)
+    await rig.hub.handle_device_hello(rig.device, busy_hello(rig, update_notify=True))
+    ask = await next_ask(rig.device)
+    assert ask is not None
+
+    refused_at = time.monotonic()
+    await rig.hub.handle_device_frame(rig.device, refused(ask, "1 session is running"))
+    again = await next_ask(rig.device)
+
+    assert again is not None and again["build"] == SERVED_BUILD
+    assert time.monotonic() - refused_at >= 0.5
+    await rig.hub.stop()
+
+
+@pytest.mark.parametrize("flag", [None, False, "yes"])
+@pytest.mark.asyncio
+async def test_a_busy_older_client_is_asked_at_its_first_free_instant_and_not_before(
+    tmp_path: Path, flag: object
+) -> None:
+    """It refuses while a session works, and the pause between two turns is all it offers."""
+    rig, _ = await rig_with_wheel(tmp_path, update_quiet=30.0, update_soon=0.2)
+    await rig.hub.handle_device_hello(rig.device, busy_hello(rig, update_notify=flag))
+    assert await next_ask(rig.device, timeout=0.5) is None
+
+    await change_session(rig, state="idle")
+    # The next turn begins right behind the last one: one instant has to be enough.
+    await change_session(rig, state="running")
+    ask = await next_ask(rig.device)
+
+    assert ask is not None and ask["build"] == SERVED_BUILD
+    await rig.hub.stop()
+
+
+@pytest.mark.asyncio
+async def test_an_older_client_that_falls_free_early_is_asked_when_the_ten_minutes_are_over(
+    tmp_path: Path,
+) -> None:
+    rig, _ = await rig_with_wheel(tmp_path, update_quiet=30.0, update_soon=0.6)
+    started = time.monotonic()
+    await rig.hub.handle_device_hello(rig.device, busy_hello(rig))
+    await asyncio.sleep(0.1)
+    await change_session(rig, state="idle")
+
+    assert await next_ask(rig.device) is not None
+    assert time.monotonic() - started >= 0.6
+    await rig.hub.stop()
+
+
+@pytest.mark.asyncio
+async def test_an_older_client_that_refused_is_asked_at_its_first_free_instant_after_the_retry(
+    tmp_path: Path,
+) -> None:
+    rig, _ = await rig_with_wheel(tmp_path, update_quiet=30.0, update_soon=0.05, update_retry=1.0)
+    await rig.hub.handle_device_hello(rig.device, device_hello(client_build=OLD_BUILD))
+    ask = await next_ask(rig.device)
+    assert ask is not None
+    refused_at = time.monotonic()
+    await change_session(rig, state="running")
+    await rig.hub.handle_device_frame(rig.device, refused(ask, "1 session is running"))
+
+    # A free instant inside the retry period is not one to ask in.
+    await change_session(rig, state="idle")
+    await change_session(rig, state="running")
+    assert await next_ask(rig.device, timeout=1.2) is None
+
+    await change_session(rig, state="idle")
+    await change_session(rig, state="running")
+    assert await next_ask(rig.device) is not None
+    assert time.monotonic() - refused_at >= 1.0
+    await rig.hub.stop()
+
+
+# ---- `update.ready` (A86) ----
+
+
+@pytest.mark.parametrize("build", [SERVED_BUILD, NEXT_BUILD])
+@pytest.mark.asyncio
+async def test_a_device_that_says_it_is_free_is_asked_at_once(tmp_path: Path, build: str) -> None:
+    """In spite of the retry period and the quiet clock, and whatever build it names."""
+    rig, _ = await rig_with_wheel(tmp_path, update_quiet=30.0, update_soon=0.05, update_retry=30.0)
+    await rig.hub.handle_device_hello(rig.device, busy_hello(rig, update_notify=True))
+    ask = await next_ask(rig.device)
+    assert ask is not None
+    await rig.hub.handle_device_frame(rig.device, refused(ask, "1 session is running"))
+    assert await next_ask(rig.device, timeout=SETTLE_SECONDS) is None
+
+    await rig.hub.handle_device_frame(rig.device, {"type": "update.ready", "build": build})
+    again = await next_ask(rig.device)
+
+    assert again is not None
+    assert again["build"] == SERVED_BUILD
+    assert again["notify"] is True
+    assert again["id"] != ask["id"]
+    await rig.hub.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_device_that_is_free_right_behind_its_refusal_is_asked_at_once(
+    tmp_path: Path,
+) -> None:
+    rig, _ = await rig_with_wheel(tmp_path, update_soon=0.05, update_retry=30.0)
+    await rig.hub.handle_device_hello(rig.device, busy_hello(rig, update_notify=True))
+    ask = await next_ask(rig.device)
+    assert ask is not None
+
+    await rig.hub.handle_device_frame(rig.device, refused(ask, "1 session is running"))
+    await rig.hub.handle_device_frame(rig.device, {"type": "update.ready", "build": SERVED_BUILD})
+
+    assert await next_ask(rig.device) is not None
+    await rig.hub.stop()
+
+
+@pytest.mark.asyncio
+async def test_one_notice_earns_one_request(tmp_path: Path) -> None:
+    """A device that is in use again when the request arrives says so, and is left alone."""
+    rig, _ = await rig_with_wheel(tmp_path, update_soon=0.05, update_retry=30.0)
+    await rig.hub.handle_device_hello(rig.device, busy_hello(rig, update_notify=True))
+    ask = await next_ask(rig.device)
+    assert ask is not None
+    await rig.hub.handle_device_frame(rig.device, refused(ask, "1 session is running"))
+    await rig.hub.handle_device_frame(rig.device, {"type": "update.ready", "build": SERVED_BUILD})
+    again = await next_ask(rig.device)
+    assert again is not None
+
+    await rig.hub.handle_device_frame(rig.device, refused(again, "1 session is running"))
+    assert await next_ask(rig.device, timeout=SETTLE_SECONDS) is None
+    await rig.hub.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_device_that_did_not_answer_and_says_it_is_free_is_asked_at_once(
+    tmp_path: Path,
+) -> None:
+    rig, _ = await rig_with_wheel(tmp_path, request_timeout=0.2, update_retry=30.0)
+    hello = device_hello(client_build=OLD_BUILD, update_notify=True)
+    await rig.hub.handle_device_hello(rig.device, hello)
+    assert await next_ask(rig.device) is not None
+    assert await next_ask(rig.device, timeout=0.5) is None
+
+    await rig.hub.handle_device_frame(rig.device, {"type": "update.ready", "build": SERVED_BUILD})
+    assert await next_ask(rig.device) is not None
+    await rig.hub.stop()
+
+
+async def runs_the_served_build(rig: HubRig) -> None:
+    await rig.hub.handle_device_hello(rig.device, device_hello(client_build=SERVED_BUILD))
+
+
+async def cannot_update_itself(rig: HubRig) -> None:
+    await rig.hub.handle_device_hello(rig.device, device_hello(client_build=OLD_BUILD))
+    ask = await next_ask(rig.device)
+    assert ask is not None
+    await rig.hub.handle_device_frame(
+        rig.device, refused(ask, "installed from source", code="unsupported")
+    )
+
+
+async def failed_on_the_build(rig: HubRig) -> None:
+    await drive_failure(rig, "uv is not installed")
+
+
+async def is_updating(rig: HubRig) -> None:
+    await rig.hub.handle_device_hello(rig.device, device_hello(client_build=OLD_BUILD))
+    ask = await next_ask(rig.device)
+    assert ask is not None
+    await rig.hub.handle_device_frame(rig.device, accepted(ask))
+
+
+async def said_no_hello(rig: HubRig) -> None:
+    """Nothing is known of its build."""
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        runs_the_served_build,
+        cannot_update_itself,
+        failed_on_the_build,
+        is_updating,
+        said_no_hello,
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_notice_nobody_waits_for_is_ignored(
+    tmp_path: Path, state: Callable[[HubRig], Awaitable[None]]
+) -> None:
+    rig, _ = await rig_with_wheel(tmp_path)
+    await state(rig)
+
+    await rig.hub.handle_device_frame(rig.device, {"type": "update.ready", "build": SERVED_BUILD})
+
+    assert await next_ask(rig.device, timeout=SETTLE_SECONDS) is None
+    await rig.hub.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_device_that_failed_meanwhile_is_not_asked_although_it_says_it_is_free(
+    tmp_path: Path,
+) -> None:
+    """The usual checks come first: a person's Retry failed on this build while it waited."""
+    rig, _ = await rig_with_wheel(tmp_path, update_soon=0.05, update_retry=30.0)
+    await rig.hub.handle_device_hello(rig.device, busy_hello(rig, update_notify=True))
+    ask = await next_ask(rig.device)
+    assert ask is not None
+    await rig.hub.handle_device_frame(rig.device, refused(ask, "1 session is running"))
+    await rig.devices.set_update(
+        rig.device_id, UPDATE_FAILED, "no space left", failed_build=SERVED_BUILD
+    )
+
+    await rig.hub.handle_device_frame(rig.device, {"type": "update.ready", "build": SERVED_BUILD})
+
+    assert await next_ask(rig.device, timeout=SETTLE_SECONDS) is None
+    await rig.hub.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_notice_from_a_replaced_connection_is_ignored(tmp_path: Path) -> None:
+    rig, _ = await rig_with_wheel(tmp_path, update_soon=0.05, update_retry=30.0)
+    older = rig.device
+    newer = fake_device(rig.device_id)
+    await rig.hub.attach_device(newer)
+    await rig.hub.handle_device_hello(newer, busy_hello(rig, update_notify=True))
+    ask = await next_ask(newer)
+    assert ask is not None
+    await rig.hub.handle_device_frame(newer, refused(ask, "1 session is running"))
+
+    await rig.hub.handle_device_frame(older, {"type": "update.ready", "build": SERVED_BUILD})
+    assert await next_ask(newer, timeout=SETTLE_SECONDS) is None
+
+    await rig.hub.handle_device_frame(newer, {"type": "update.ready", "build": SERVED_BUILD})
+    assert await next_ask(newer) is not None
+    await rig.hub.stop()
+
+
+def test_a_busy_device_is_asked_again_when_it_is_free_over_the_sockets(
+    tmp_path: Path, client: TestClient, auth: dict[str, str], state: GatewayState
+) -> None:
+    build = write_wheel(tmp_path, version="1.4.6", body=b"the newest wheel")
+    enrolled = enroll_device(client, auth)
+    device_id = enrolled["device_id"]
+    headers = {"Authorization": f"Bearer {enrolled['device_token']}"}
+    hello = device_hello(
+        client_build=OLD_BUILD, update_notify=True, sessions=[running_session(device_id)]
+    )
+    state.hub._auto_update._pace = UpdatePace(soon=0.05)
+    with client.websocket_connect("/ws/device", headers=headers) as device:
+        device.send_json(hello)
+        asked = drain_until(device, "device.update")
+        assert asked["notify"] is True
+        device.send_json(refused(asked, "1 session is running"))
+        device.send_json({"type": "update.ready", "build": build})
+        again = drain_until(device, "device.update")
+    assert again["build"] == build
+    assert again["id"] != asked["id"]
+
+
+def busy_hello(rig: HubRig, **overrides: Any) -> dict[str, Any]:
+    """The hello of a device that is behind and works. An ``update_notify`` of None is left out."""
+    if overrides.get("update_notify") is None:
+        overrides.pop("update_notify", None)
+    sessions = [running_session(rig.device_id)]
+    return device_hello(client_build=OLD_BUILD, sessions=sessions, **overrides)
+
+
+async def change_session(rig: HubRig, *, state: str) -> None:
+    summary = session_summary(SESSION_ID, rig.device_id, state=state)
+    await rig.hub.handle_device_frame(rig.device, {"type": "session.updated", "session": summary})
 
 
 async def drive_failure(rig: HubRig, message: str) -> None:

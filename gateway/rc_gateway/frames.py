@@ -121,6 +121,15 @@ FORWARDED_BY_DEVICE = frozenset(
     }
 )
 FORWARDED_TYPES = FORWARDED_BY_SESSION | FORWARDED_BY_DEVICE
+#: A86: the requests that start work on a device. The gateway holds them while the device is asked
+#: to update and while it does, because the restart that follows would cut short what they start.
+STARTS_WORK = frozenset(
+    {"session.create", "session.send", "session.command", "session.takeover", TERMINAL_OPEN}
+)
+#: Of those, the ones that are refused rather than sent on late: they would act after the app has
+#: told the person that they failed. A message only turns up late, and a copy of it sent again is
+#: known by its id.
+BRIEFLY_HELD = frozenset({"session.command", "session.takeover", TERMINAL_OPEN})
 
 #: A38: the two frames a device pushes for a terminal. Both name one app connection in ``to``,
 #: and the gateway delivers them to that connection alone (§7.3).
@@ -129,6 +138,8 @@ TERMINAL_PUSH_TYPES = frozenset({TERMINAL_OUTPUT, TERMINAL_EXITED})
 #: A22: an accepted reply to this puts the device into `updating` until it comes back.
 DEVICE_UPDATE = "device.update"
 DEVICE_UPDATE_FAILED = "update.failed"
+#: A86: a device that refused the gateway's own request because it was in use says that it is free.
+DEVICE_UPDATE_READY = "update.ready"
 
 #: Frames a device may send unsolicited.
 DEVICE_PUSH_TYPES = (
@@ -139,6 +150,7 @@ DEVICE_PUSH_TYPES = (
             "session.event",
             "agents.updated",
             DEVICE_UPDATE_FAILED,
+            DEVICE_UPDATE_READY,
         }
     )
     | TERMINAL_PUSH_TYPES

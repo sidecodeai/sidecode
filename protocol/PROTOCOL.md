@@ -86,7 +86,7 @@ by the requester and echoed in the reply:
 | `forbidden` | Authenticated, but not allowed to touch this resource. |
 | `not_found` | No such device, session, block, request or pairing code. |
 | `device_offline` | The owning device has no live socket. Produced by the gateway. |
-| `agent_unavailable` | The device has the session but the agent binary is missing or will not start; also right after a device restart, while its agents are still starting (nothing of the request was carried out). |
+| `agent_unavailable` | The device has the session but the agent binary is missing or will not start; also right after a device restart, while its agents are still starting, and while a device is asked to update, or updates (2.5, 7.4); nothing of the request was carried out. |
 | `conflict` | The action contradicts current state, for example sending to a session the terminal controls. |
 | `timeout` | No reply arrived in time. Produced by the gateway after 60 s. |
 | `internal` | Unexpected failure. |
@@ -104,7 +104,8 @@ The gateway forwards an app request to the owning device unchanged, except that 
 
 The device echoes `id` and `from` in its `reply`; the gateway delivers that reply only to the
 originating connection and strips `from` before doing so. If the device is offline the gateway
-answers `device_offline` itself. If no reply arrives within 60 s the gateway answers `timeout`.
+answers `device_offline` itself. A request that starts work waits while the device is asked to
+update, and while it does (2.5, A86). If no reply arrives within 60 s the gateway answers `timeout`.
 `session.create` and `session.history` may use the full 60 s; a `session.archive` that ends the CLI
 in a terminal waits up to 10 s for it to quit (A61), and a rename typed into a terminal up to 8 s
 for the transcript to confirm it (A55); every other request SHOULD reply in under 5 s. A request
@@ -140,6 +141,22 @@ each device that was online when it stopped (the record is made as it stops, and
 start within 120 s of it), so that restarting the gateway does not report every device offline
 (A56).
 
+An update restarts the device's client, so a request that starts work does not reach the device
+while the update is asked for or under way (A86). From the moment a `device.update` goes to a
+device, the gateway's own or an app's, the gateway holds new requests of five kinds for it:
+`session.create`, `session.send`, `session.command`, `session.takeover` and `terminal.open`. Every
+other request goes on as before, also behind a held one on the same socket. The hold ends when the
+device refuses the `device.update` or leaves it unanswered, when the update fails or times out, when
+the device is gone for good, and with its next `hello`, unless that says `updating` (7.4). What
+waited is then sent on in the order it came, behind the `hello_ack` and the `preferences` (7). A
+`session.create` or a `session.send` waits 60 s at most, the grace period above counted in it: past
+that it is sent on if the device is there, and answered `device_offline` if it is not. The others
+wait 15 s at most, because an app that has given one up must not see it carried out: past that they
+are answered `agent_unavailable`, "this device is updating; try again in a moment", and never sent. A
+request the gateway has no room for (2.6) gets that answer at once. A `session.archive` with
+`archived: true` takes the held requests of its session out: they are answered `conflict`, "the
+session was closed", and never sent. A stop takes nothing out.
+
 The close code says whether reconnecting is worth trying (amendment A4). It applies to `/ws/app` and
 `/ws/device` alike.
 
@@ -173,6 +190,7 @@ authoritative and clear stored credentials before returning to login.
 | `session.history` limit | 200 by default, 1000 maximum |
 | `tool_call` in a `session.history` page with `brief: true` | `input` 1 KiB of JSON, then `input_truncated: true`; no `output`, with `output_truncated: true` when there was any; no `diff.patch`, with `patch_truncated: true` when there was one (A60) |
 | Gateway replay buffer | 2 000 events or 4 MiB per session, whichever is smaller |
+| Requests the gateway holds for an update (2.5) | 64 for one device, 8 MiB for one account, 64 MiB in all (A86) |
 | Streaming delta flush | at most one flush per 80 ms per block |
 | Speech-to-text utterance | 120 s of audio, 4 MiB total |
 
@@ -2777,7 +2795,7 @@ because session-scoped grants are not available through that relay. `input` carr
 relay provides none. The dialog in the terminal stays open alongside the relayed request and
 whichever side answers first wins; when the terminal answers first the device resolves the block
 with `decision.by: "terminal"`. A pending approval becomes `expired` when the CLI exits or the
-attachment drops.
+attachment drops; a client that stops in order and comes back keeps it (7, A86).
 
 Through the Codex shared daemon the options mirror what the daemon offers for that particular
 prompt, so a `shared` Codex approval carries up to four of them:
@@ -4117,7 +4135,7 @@ The gateway forwards these to the owning device and returns the device's reply.
 | `terminal.attach` | `device_id`, `terminal_id` | `{terminal_id, cols, rows, scrollback}` — output goes to this app connection from now on; `scrollback` is base64 of the last 64 KiB the terminal produced (A38). `not_found` once the terminal is gone |
 | `terminal.close` | `device_id`, `terminal_id` | `{}` — ends the shell; idempotent (A38) |
 | `device.agents` | `device_id` | `{agents}` — the agents as `hello` reports them, with `accounts[].limits` read for this reply (A33) |
-| `device.update` | `device_id`, `build` | `{accepted: true, from}` — the device fetches the gateway's wheel, refuses it unless its SHA-256 is `build`, installs it, restarts its service and reconnects with the new `client_build` (A22). `conflict` when it already runs `build`, or when it is in use (A56): a session it drives is starting, running or waiting on the person; a session it drives or is attached to has queued messages; an attached terminal session has an open turn, a pending approval or question, or queued or undelivered steers; or a device terminal (A38) is open. `unsupported` when the client cannot update itself (installed from source). The gateway sends it on its own account, with `from: "gateway"`, whenever a device's build is not the served one and the device has been quiet for 120 s (A36, A56); the device's own answer is final, because the gateway cannot see steers or shells. An app sends it to retry a failed update. |
+| `device.update` | `device_id`, `build`, `notify?` | `{accepted: true, from}` — the device fetches the gateway's wheel, refuses it unless its SHA-256 is `build`, installs it, restarts its service and reconnects with the new `client_build` (A22). `conflict` when it already runs `build`, when an update is already running, when it is stopping, or when it is in use, which means that a restart of the client would cut something short (A86): a session the client drives or is attached to, and the next client could not take up (7), is starting, running or waiting on the person; a device terminal (A38) is open; or the client is, for a moment, in the middle of acting on a session (delivering a message, typing a command, answering the usage-limit menu) or of serving a request that starts work. The next client takes up a Claude Code in a terminal and Codex on a shared app-server that outlives the client, so their turns hold nothing back, and neither do messages in Up next and steers. An agent the client runs itself ends with it. A turn of Grok, or of a pi in a terminal, goes on without the client and holds the update back all the same, because the next one could not take it up. `unsupported` when the client cannot update itself (installed from source). The gateway sends it on its own account, with `from: "gateway"` and `notify: true`, to a device whose build is not the served one, when 7.4 says; the device's answer is final, because only the device knows what its restart would cut short. An app sends it to retry a failed update, and never with `notify`. |
 
 Every request carries `id`. `session.stop` is idempotent. `session.delete` removes the session from
 the device registry and does **not** delete the agent's own transcripts. `device.dirs` returns
@@ -5106,15 +5124,25 @@ accepts it and does not apply it (A50): a device keeps the `name` it enrolled wi
 `PATCH /api/devices/{device_id}` renames it, so neither a reconnect nor a gateway restart undoes a
 rename. The rest of what `hello` says about the machine is stored on every connection.
 
+A client that stops in order, for an update, a restart or a stop of its service, does not end a turn
+by it (A86). The next client takes up every session of a Claude Code in a terminal, and of Codex on a
+shared app-server that outlives the client: its `hello` says of it what the last one said, the same
+`state`, the same `turn` with its `turn_id`, the same `control` and the same `queued`. The cards of
+such a session (approvals, questions, plans, the usage-limit menu) keep their `request_id` and
+`block_id` and can be answered as before, steers keep their ids, and `seq` goes on. Messages in Up
+next keep theirs in every session. What did end in between is reported as the end it is. Of any
+other session, and after a stop that was not in order, a client says what it can tell.
+
 | Direction | Type | Payload |
 | --- | --- | --- |
-| device → gateway | `hello` | `protocol`, `client_version`, `client_build?`, `name`, `platform`, `hostname`, `arch`, `agents`, `sessions`, `terminal?` (A38), `files?` (A77), `uploads?` (A78) |
+| device → gateway | `hello` | `protocol`, `client_version`, `client_build?`, `name`, `platform`, `hostname`, `arch`, `agents`, `sessions`, `terminal?` (A38), `files?` (A77), `uploads?` (A78), `update_notify?` and `updating?` (7.4, A86) |
 | gateway → device | `hello_ack` | `device_id`, `server_time`, `config: {delta_flush_ms, max_event_bytes}` |
 | device → gateway | `session.updated` | `session` |
 | device → gateway | `session.removed` | `session_id` |
 | device → gateway | `session.event` | `session_id`, `event` |
 | device → gateway | `agents.updated` | `agents` |
 | device → gateway | `update.failed` | `message` — the update that was asked for did not complete; the old client is still running (A22, A36) |
+| device → gateway | `update.ready` | `build` — the build it was asked for and refused; nothing holds that update back any more (7.4, A86) |
 | device → gateway | `terminal.output` | `terminal_id`, `to`, `seq`, `data` — bytes the shell produced, base64, at most 16 KiB decoded, for the one app connection `to` names (7.3, A38) |
 | device → gateway | `terminal.exited` | `terminal_id`, `to`, `code` — the shell ended; the terminal is gone (A38) |
 | device → gateway | `pong` | – |
@@ -5516,6 +5544,61 @@ one app connection that asked. The gateway relays bytes and never reads them.
 
 `fixtures/device/terminal.output.json`, `fixtures/device/terminal.exited.json` and
 `fixtures/device/forwarded/terminal.detach.json` are the three frames.
+
+### 7.4 Updating the client
+
+The gateway brings every device to the wheel it serves (A36), and a person can ask for it again after
+a failure (A22). Both are the `device.update` of 6.3, which ends with a restart of the client. Only
+what that restart would cut short holds an update back, so a computer on which Claude Code or Codex
+works in terminals day and night is updated like any other (amendment A86).
+
+- **When the gateway asks.** It asks a device whose `hello` carried a `client_build` that is neither
+  null nor the served build, one request at a time. It does so at the first of these moments, counted
+  from that `hello` or from its last request:
+  - the device has been quiet for 120 s: no session with `control` `remote` or `shared` is `starting`,
+    `running`, `needs_approval` or `needs_input`, or has `queued` above 0. The clock starts over
+    whenever that changes (A56);
+  - 600 s have gone by. A device whose `hello` said `update_notify: true` is then asked whatever it is
+    doing, because only it can tell what its restart would cut short. Any other is asked at the first
+    instant it is not busy in the sense above, because it refuses while a terminal's session works,
+    and the instant between two turns is all that a busy computer offers;
+  - six hours have gone by.
+
+  After a `conflict`, any other error or no answer at all it asks again, 600 s after its last request
+  at the earliest, or at once on an `update.ready`. A build that failed on the device is not asked for
+  again until an app retries it or the gateway serves another, and a device that answers `unsupported`
+  is left alone until its next `hello`.
+- **`update.ready`.** The gateway's own request carries `notify: true`: if you are in use, tell me when
+  you are not. A device that answers it with `conflict` because it is in use sends `update.ready`, with
+  the `build` it was asked for, at the first moment nothing holds the update back. The gateway answers
+  with a new `device.update` at once, for the build it serves by then; it ignores the frame when it has
+  nothing to ask of the device. For at most 5 s after the frame the device starts no queued message of
+  a session whose agent it runs itself, so that the moment is still there when the request arrives; a
+  request from an app is served as always. When no `device.update` comes the device goes on, and says
+  it again at another such moment, 30 s later at the earliest. The wish belongs to the connection: it
+  ends with the link, with an accepted update, and when a request names another build.
+- **While it is asked, and while it installs.** The gateway holds new requests that start work (2.5).
+  A device that gets one while it installs all the same starts nothing and refuses it with
+  `agent_unavailable`, "this device is updating; try again in a moment", until the `update.failed` and
+  for 300 s at most, which is how long the gateway waits for an update. Then it goes on as before, but
+  refuses a second update until the first updater has ended. An updater that has done its part while
+  nothing restarts the client ends in an `update.failed` as well, 60 s later. When the link drops while
+  the device refuses new work, its next `hello` says `updating: true`: to the gateway the update goes on,
+  with what is left of its 300 s, or with all of them when it knows of no update because it has
+  restarted itself. A `hello` without it ends the update.
+
+The gateway keeps `update_notify` and `updating` for the connection alone and shows them to no app. One
+from before A86 sends no `notify`, so it never gets an `update.ready`; a device from before it ignores
+`notify` and answers `conflict` by its own, wider rule.
+
+`fixtures/device/update.ready.json`
+
+```json
+{
+  "type": "update.ready",
+  "build": "3f2b4a9c1d8e7f60a5b4c3d2e1f0918273645a5b6c7d8e9f0a1b2c3d4e5f6a7b"
+}
+```
 
 ---
 
@@ -6028,7 +6111,7 @@ with A65: the words carry `%@` for the gateway's name.
 - [ ] Reports the served wheel as `client` in `GET /api/config`, stores `client_build` from each
       `hello`, forwards `device.update`, marks the device `updating` on an accepted reply and
       `failed` with the message on `update.failed` or when no `hello` follows within five minutes,
-      and clears both on the next `hello` (A22).
+      and clears both on the next `hello` (A22) that does not say `updating` (A86).
 - [ ] Forwards `device.mkdir` to the device it names, as it forwards `device.dirs` (A37).
 - [ ] Forwards `device.sessions` and `session.open` to the device they name, for its owner alone, and
       keeps and logs nothing of what `device.sessions` answers (A81).
@@ -6045,13 +6128,26 @@ with A65: the words carry `%@` for the gateway's name.
       connection holds each terminal from the `open` and `attach` replies, and sends the device
       `terminal.detach` on its own account when that connection closes; stores `terminal` from
       `hello` on the `Device` (A38).
-- [ ] Sends `device.update {build}` itself, `from: "gateway"`, to a device whose `hello`
-      carries a `client_build` that is neither null nor the served build — once per served build
-      per device and once it has been quiet for 120 s (no session driven or attached has a turn in
-      progress or a message queued), or after six hours without it; retried at most every ten
-      minutes while the device answers `conflict`, never again after `update.failed` or a timeout
-      until an app retries or the served build changes; a device that answers `unsupported` is left
-      alone (A36, A56).
+- [ ] Sends `device.update {build, notify: true}` itself, `from: "gateway"`, to a device whose
+      `hello` carries a `client_build` that is neither null nor the served build, one request at a
+      time and at the first of 7.4's moments: once it has been quiet for 120 s; after ten minutes,
+      at once when its `hello` said `update_notify: true` and otherwise at its first instant without
+      work; after six hours. Asks again after a `conflict`, any other error or no answer, at the
+      earliest ten minutes after the last request, or at once on `update.ready`; never again after
+      `update.failed` or an accepted update that timed out until an app retries or the served build
+      changes; leaves a device that answers `unsupported` alone (A36, A56, A86).
+- [ ] Holds `session.create`, `session.send`, `session.command`, `session.takeover` and
+      `terminal.open` for a device from the moment a `device.update` goes to it until the device
+      refuses it, leaves it unanswered, fails, says `hello` without `updating` or is gone; sends them
+      on in the order they came and lets every other request pass. Counts from the arrival: sends a
+      `session.create` or `session.send` on after 60 s in any case, and after 15 s refuses the others
+      for good with `agent_unavailable`, as it does at once with what finds no room (2.6). Answers
+      those of a session that is being archived with `conflict`. Sends what an app asked for although
+      its socket has closed since, except a `terminal.open`, and a message confirmed by voice although
+      the call has ended; never sends what a connected app's tool has given up (2.5, A86).
+- [ ] Takes a `hello` with `updating: true` as part of an update the device accepted: shows `updating`,
+      goes on holding, lets the 300 s run on or begins them, gives the link the 60 s of grace and asks
+      for no update itself (7.4, A86).
 - [ ] Writes nothing to a device before its `hello_ack` and `preferences`, and answers `timeout` to
       a request written to a link that a newer connection replaced, if that connection has not
       answered it 10 s after its `hello_ack` (A56).
@@ -6369,8 +6465,22 @@ with A65: the words carry `%@` for the gateway's name.
       (A78).
 - [ ] Reports `client_build` in `hello`, answers `device.update` as 6.3 says, verifies the wheel's
       SHA-256 before installing, restarts itself only after a successful install, and sends
-      `update.failed` otherwise (A22). Answers `conflict` when it already runs the build or is in
-      use, as 6.3 says (A56).
+      `update.failed` otherwise (A22). Answers `conflict` when it already runs the build, when an
+      update is already running, when it is stopping, and when its restart would cut something short,
+      as 6.3 says, and never for a turn of a Claude Code in a terminal or of Codex on a shared
+      app-server that outlives the client, for Up next or for steers (A86).
+- [ ] Says `update_notify: true` in `hello`; after a `conflict` to a request with `notify: true`
+      sends `update.ready` at the first moment nothing holds the update back, 30 s after the last one
+      at the earliest, and for at most 5 s after it starts no queued message of a session whose agent
+      it runs itself (7.4, A86).
+- [ ] Refuses a request that starts work with `agent_unavailable` while it installs an update, for
+      300 s at most, and says `updating: true` in a `hello` it sends meanwhile; says `update.failed`
+      60 s after an updater that did its part while nothing restarts the client (7.4, A86).
+- [ ] Stops in order: keeps what it knows of the sessions of a Claude Code in a terminal and of Codex
+      on a shared app-server that outlives the client, and takes them up when it starts, so that
+      `hello` says the same `state`, `turn`, `control` and `queued`, cards can still be answered and
+      steers keep their ids; keeps the messages in Up next of every session; reports what ended in
+      between as the end it is (7, A86).
 - [ ] Advertises `speeds` from the agent's own catalogue, maps `session.set` / `session.create`
       `speed` to the agent's setting (Codex: `thread/settings/update {serviceTier}`), refuses a tier
       the session's model does not offer with `unsupported`, and reports the tier in `Session.speed`
@@ -6818,7 +6928,7 @@ with A65: the words carry `%@` for the gateway's name.
 | --- | --- |
 | `fixtures/app/` | One frame per app-socket type, in both directions, plus typed replies |
 | `fixtures/device/` | One frame per device-socket type |
-| `fixtures/device/forwarded/` | The forwarded requests as the device receives them, plus the A9 backfill, A43 re-queue, A55 rename and A60 brief history variants |
+| `fixtures/device/forwarded/` | The forwarded requests as the device receives them, plus the A9 backfill, A43 re-queue, A55 rename and A60 brief history variants, and the gateway's own update request (A86) |
 | `fixtures/events/` | One event per kind, and one `tool_call` per `tool_kind` |
 | `fixtures/objects/` | Bare `Session` and `AgentInfo` objects that no frame fixture carries, including the two attachable agents and the shared sessions, Antigravity as a `device.agents` reply carries it (A64), and the task board of A62 (`board.json`) |
 | `fixtures/app/board.*.json`, `fixtures/app/reply.board.*.json` | The task board's requests, replies and `board.updated` (A62) |
@@ -8155,3 +8265,30 @@ the amendment would hand such a line to the agent as words, so an app sends it n
 did; an app from before it shows a waiting command as any entry of the queue.
 `fixtures/app/session.send.command.json` and `fixtures/events/queue.command.json` are the worked examples. See
 4.2, 5.12, 6.3, 8 (rule 32) and 9.
+
+**2027-01-01 A86 — A busy computer takes an update too.** A computer whose terminal sessions work day and
+night never took an update: it refused one while any session it drove or was attached to worked, waited on
+the person or had messages waiting (A56), and there was no moment without one. Such a computer now comes
+to the gateway's build like any other, and the person sees nothing of it: a turn that runs in a terminal
+goes on in the app as the same turn, an approval or a question can still be answered, and Up next stays as
+it is. The agent in a terminal is not the client's child, so the client's restart does not touch it. What
+was lost was only what the client knew of it in memory; it now keeps that when it stops in order and takes
+it up again when it starts (7), for a Claude Code in a terminal and for Codex on a shared app-server that
+outlives the client. A turn of Grok, or of a pi in a terminal, goes on without the client as well, but the
+next one could not take it up, so it holds the update back as before. `conflict` therefore means only that
+the restart would cut something short (6.3). A device says that it follows this with `update_notify` in
+`hello`. The gateway asks it after ten minutes whatever it is doing, and a device from before the amendment
+at its first instant without work after those ten minutes; a quiet device is asked after 120 s and any
+device after six hours, as before. The gateway's own request carries `notify: true`, and a device that had
+to refuse it says `update.ready` at the first moment nothing holds the update back, upon which the gateway
+asks again at once; a device that gave no answer is asked again like one that refused (7.4). While a device
+is asked, and while it installs, requests that start work wait at the gateway, so a message sent at that
+moment is carried out behind the update instead of being refused or cut short: a message or a new session
+for 60 s at most, a command, a take over or a new terminal for 15 s, after which it is refused and never
+carried out (2.5). A device whose link drops while it installs says `updating` in its `hello`, and the
+gateway goes on waiting for the update (7.4). This replaces the rule of A56 for `conflict`, and for a client
+that stops in order the word of A63 that a restart expires the usage-limit menu's block. Nothing changes for
+an app, neither what it sends nor what it draws. A gateway and a device that do not both follow the amendment
+go on as they did, but for the ten minutes, the asking again and the hold, which are the gateway's alone.
+`fixtures/device/update.ready.json`, `fixtures/device/forwarded/device.update.notify.json` and
+`fixtures/device/hello.json` are the worked examples. See 2.2, 2.3, 2.5, 2.6, 5.7, 6.3, 7, 7.4, 9 and 10.

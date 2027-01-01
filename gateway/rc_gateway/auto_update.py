@@ -1,26 +1,32 @@
-"""Amendments A36 and A56: the gateway brings every device to the wheel it serves, when it is quiet.
+"""Amendments A36, A56 and A86: the gateway brings every device to the wheel it serves.
 
 Updating a client used to be a person's job — an app drew "Update available" on the row and
 somebody pressed Update, on every machine, after every release. The gateway does it itself now,
 and this module is the whole policy, so the hub keeps routing frames and one place decides who is
-asked, when, and how often. Nothing here touches the wire: the request, its replies and
-``Device.update_state`` are A22's.
+asked, when, and how often. Whether a restart would cut anything short is the device's to say, in
+its reply (A22): the gateway only chooses the moment.
 
-The rules, from A36 and §8 rule 18, as A56 amends them:
+The rules, from §8 rule 18:
 
-* A ``hello`` whose ``client_build`` is neither null nor the served build earns one
-  ``device.update``, sent on the gateway's own account (``from: "gateway"``), once the device has
-  been quiet for two minutes. An update restarts the device's service, which a session someone is
-  working in feels, so it waits for the machine to be left alone rather than interrupting it.
-* Quiet means that none of the device's sessions that is driven or attached (``control``
-  ``remote`` or ``shared``) has a turn in progress or a message queued. The clock starts over
-  whenever that changes, and the gateway follows the device's summaries to know.
-* A device that is never quiet is asked anyway after six hours, once: a client up to 1.18.1 does
-  not guard a session a terminal shares, and a gateway must not leave one on an old build for ever.
-* ``conflict`` means the device itself found it busy, by a rule of its own that is wider than the
-  gateway's. Wait for quiet again, and ask no more than once in ten minutes. The one conflict that
-  is not worth repeating is the device saying it already runs the build: its next ``hello``
-  carries that build anyway.
+* A ``hello`` whose ``client_build`` is neither null nor the served build earns one attempt: a
+  ``device.update`` sent on the gateway's own account (``from: "gateway"``, ``notify: true``), and
+  again until the device accepts it or cannot update itself.
+* The device is asked at the first of these moments, counted from that hello or from the last ask,
+  and never sooner than ten minutes after the last ask:
+
+  - It has been quiet for two minutes: none of its sessions that is driven or attached
+    (``control`` ``remote`` or ``shared``) has had a turn in progress or a message queued. The
+    clock starts over whenever that changes, and the device's summaries say so.
+  - Ten minutes have gone by. A client that follows A86 (``update_notify`` in its hello) is asked
+    whatever it is doing, because only it can tell what its restart would cut short. An older one
+    refuses while any session works, so it is asked at the first instant nothing in it is busy:
+    the pause between two turns is all that a computer which always works offers.
+  - Six hours have gone by: it is asked anyway.
+
+* ``update.ready`` is a device that was in use when it was asked saying that it is free. It is
+  asked at once, however long ago the last ask was.
+* ``conflict`` means that the device is in use. Any other error and no answer at all are read the
+  same way: a computer that was too busy to answer once is not left alone until its link drops.
 * ``unsupported`` means the client cannot update itself, having been installed from source. It is
   left alone for as long as the connection lasts.
 * A failure — ``update.failed``, or a device that never comes back — is a person's to look at. The
@@ -53,11 +59,13 @@ from .logging import logger
 
 log = logger("rc_gateway.auto_update")
 
-#: The least time between two asks of one device (A36, A56): a device that answers `conflict` is
-#: asked again once it is quiet, and no sooner than this after the last time.
+#: The least time between two asks of one device (A36, A56), unless it says that it is free (A86).
 UPDATE_RETRY_SECONDS = 600.0
 #: How long a device must have been left alone before it is asked (A56).
 UPDATE_QUIET_SECONDS = 120.0
+#: How long a device that is not left alone is waited for (A86). Then a client that tells when it is
+#: free is asked whatever it is doing, and an older one at the first instant nothing in it is busy.
+UPDATE_SOON_SECONDS = 600.0
 #: How long a device that is never quiet is waited for, before it is asked anyway (A56).
 UPDATE_PATIENCE_SECONDS = 6 * 60 * 60.0
 
@@ -66,11 +74,6 @@ UPDATE_PATIENCE_SECONDS = 6 * 60 * 60.0
 BUSY_STATES = frozenset({"starting", "running", "needs_approval", "needs_input"})
 #: The sessions a person can be working in: the device drives them or is attached.
 DRIVEN_CONTROLS = frozenset({"remote", "shared"})
-
-#: The client's words for "the build you are asking for is the one I run" (A22). Every other
-#: conflict is a device that is busy, and worth asking again; this one never is. Should the client
-#: ever reword it, the cost is one wasted retry, not a wrong state.
-ALREADY_ON_BUILD = "already on this build"
 
 _ACCEPTED = "accepted"
 _BUSY = "busy"
@@ -94,12 +97,14 @@ class DeviceUpdates:
 
 @dataclass(frozen=True)
 class UpdatePace:
-    """How soon, how patiently and how often a device is asked (A56)."""
+    """How soon, how patiently and how often a device is asked (A56, A86)."""
 
     #: The least time between two asks of one device.
     retry: float = UPDATE_RETRY_SECONDS
     #: How long a device must have been left alone before it is asked.
     quiet: float = UPDATE_QUIET_SECONDS
+    #: How long a device that is not left alone is waited for, before its first chance is taken.
+    soon: float = UPDATE_SOON_SECONDS
     #: How long a device that is never quiet is waited for, before it is asked anyway.
     patience: float = UPDATE_PATIENCE_SECONDS
 
@@ -111,11 +116,17 @@ class _Watch:
     #: The connection this belongs to. A replacement starts over, as A36's "while it stays
     #: connected" means this socket and not the machine.
     connection_id: str
+    #: Its hello said ``update_notify``: the client says itself when nothing holds an update back
+    #: any more, so it may be asked while it works (A86).
+    tells: bool = False
+    #: It said ``update.ready`` since it was last asked (A86).
+    ready: bool = False
     #: The sessions that keep the device from being updated: the hello's, then every summary since.
     busy: set[str] = field(default_factory=set)
     #: When the device last became quiet, or ``None`` while it is not. On the monotonic clock.
     quiet_since: float | None = None
-    #: Set whenever the device turns busy or quiet, so a parked attempt starts its wait over.
+    #: Set whenever the device turns busy or quiet or says that it is free, so that a parked
+    #: attempt looks again.
     changed: asyncio.Event = field(default_factory=asyncio.Event)
     #: The earliest the device may be asked again, once it has been asked.
     not_before: float = 0.0
@@ -162,13 +173,19 @@ class AutoUpdate:
         return self._build()
 
     def on_hello(
-        self, connection: DeviceConnection, client_build: str | None, summaries: list[Frame]
+        self,
+        connection: DeviceConnection,
+        client_build: str | None,
+        summaries: list[Frame],
+        *,
+        tells: bool = False,
     ) -> None:
         """A device announced itself: bring it to the served build unless it is already there.
 
         This runs on the device's read loop, so it only spawns the attempt: asking waits for the
         device's reply, and waiting here would hold the very loop that has to deliver it.
-        ``summaries`` are the sessions the hello listed, from which the device's quiet is known.
+        ``summaries`` are the sessions the hello listed, from which the device's quiet is known,
+        and ``tells`` is its ``update_notify`` (A86).
         """
         device_id = connection.device_id
         watch = self._watches.get(device_id)
@@ -187,6 +204,8 @@ class AutoUpdate:
         watch.replace(busy)
         # A hello after an attempt that ended is a new attempt, not a repeat of that one.
         watch.not_before = 0.0
+        watch.tells = tells
+        watch.ready = False
         watch.task = asyncio.create_task(self._pursue(connection))
 
     def on_session_change(self, device_id: str, summary: Frame) -> None:
@@ -199,6 +218,17 @@ class AutoUpdate:
         watch = self._watches.get(device_id)
         if watch is not None:
             watch.note(session_id, False)
+
+    def on_ready(self, connection: DeviceConnection) -> None:
+        """The device says that nothing holds an update back any more (``update.ready``, A86).
+
+        Kept until the next ask, so one that comes right behind the refusal is not lost while the
+        attempt is still reading that. It means nothing to a device that no attempt waits for.
+        """
+        watch = self._watches.get(connection.device_id)
+        if watch is not None and watch.connection_id == connection.id and _running(watch):
+            watch.ready = True
+            watch.changed.set()
 
     def forget(self, connection: DeviceConnection) -> None:
         """This connection is gone: drop what it earned, so the next one starts over.
@@ -220,7 +250,7 @@ class AutoUpdate:
             watch.task.cancel()
 
     async def _pursue(self, connection: DeviceConnection) -> None:
-        """Ask this device for the served build once it is quiet, and again while it is busy.
+        """Ask this device for the served build when its moment comes, and again while it is in use.
 
         The build is read again before every attempt rather than carried from the hello: a wheel
         deployed while this one was parked is the one the device should be brought to.
@@ -230,7 +260,7 @@ class AutoUpdate:
             watch = self._watches.get(device_id)
             if watch is None or watch.connection_id != connection.id:
                 return
-            await self._wait_for_quiet(watch)
+            await self._wait_for_moment(watch)
             build = self._build()
             if build is None or not await self._worth_asking(connection, build):
                 return
@@ -240,8 +270,11 @@ class AutoUpdate:
                 return
 
     async def _ask(self, connection: DeviceConnection, watch: _Watch, build: str) -> bool:
-        """Ask once. True when the device was busy, so that it is worth asking again."""
-        reply = await self._updates.ask(connection, {"type": DEVICE_UPDATE, "build": build})
+        """Ask once. True when it is worth asking again."""
+        watch.ready = False
+        reply = await self._updates.ask(
+            connection, {"type": DEVICE_UPDATE, "build": build, "notify": True}
+        )
         watch.not_before = time.monotonic() + self._pace.retry
         outcome = _outcome(reply)
         log.info(
@@ -252,25 +285,31 @@ class AutoUpdate:
         )
         if outcome == _UNSUPPORTED:
             watch.unsupported = True
-        return outcome == _BUSY
+        return outcome not in (_ACCEPTED, _UNSUPPORTED)
 
-    async def _wait_for_quiet(self, watch: _Watch) -> None:
-        """Park until the device has been quiet long enough, or patience runs out (A56).
-
-        Never before ``not_before``: a device that answered `conflict` is not asked again within
-        the retry period, however quiet it looks to the gateway.
-        """
-        give_up_at = time.monotonic() + self._pace.patience
-        while True:
+    async def _wait_for_moment(self, watch: _Watch) -> None:
+        """Park until the device is to be asked, or says itself that it is free (A56, A86)."""
+        since = time.monotonic()
+        while not watch.ready:
             watch.changed.clear()
-            ready_at = give_up_at
-            if watch.quiet_since is not None:
-                ready_at = min(ready_at, watch.quiet_since + self._pace.quiet)
-            wait = max(ready_at, watch.not_before) - time.monotonic()
+            wait = self._moment(watch, since) - time.monotonic()
             if wait <= 0:
                 return
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(watch.changed.wait(), timeout=wait)
+
+    def _moment(self, watch: _Watch, since: float) -> float:
+        """When to ask the device, as it is now. ``since`` is its hello, or the last ask.
+
+        Never before ``not_before``: a device that answered `conflict` is not asked again within
+        the retry period, however quiet it looks to the gateway.
+        """
+        moments = [since + self._pace.patience]
+        if watch.quiet_since is not None:
+            moments.append(watch.quiet_since + self._pace.quiet)
+        if watch.tells or watch.quiet_since is not None:
+            moments.append(since + self._pace.soon)
+        return max(min(moments), watch.not_before)
 
     async def _worth_asking(self, connection: DeviceConnection, build: str) -> bool:
         """Whether this device is still the one to ask, and still behind the served build."""
@@ -314,11 +353,9 @@ def _outcome(reply: Frame | None) -> str:
         return _UNANSWERED
     if reply.get("ok") is True:
         return _ACCEPTED
-    error = object_field(reply, "error") or {}
-    code = str(error.get("code") or "")
-    message = str(error.get("message") or "")
+    code = str((object_field(reply, "error") or {}).get("code") or "")
     if code == ERROR_UNSUPPORTED:
         return _UNSUPPORTED
-    if code == ERROR_CONFLICT and message != ALREADY_ON_BUILD:
+    if code == ERROR_CONFLICT:
         return _BUSY
     return code or "refused"

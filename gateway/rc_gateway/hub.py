@@ -25,6 +25,7 @@ from .auto_update import (
     UPDATE_PATIENCE_SECONDS,
     UPDATE_QUIET_SECONDS,
     UPDATE_RETRY_SECONDS,
+    UPDATE_SOON_SECONDS,
     AutoUpdate,
     DeviceUpdates,
     UpdatePace,
@@ -41,10 +42,11 @@ from .catchup import (
     CatchUpHost,
     CatchUps,
 )
-from .connections import AppConnection, DeviceConnection, SlowClientError, encode
+from .connections import AppConnection, DeviceConnection, SlowClientError, encode, queued_size
 from .devices import UPDATE_FAILED, UPDATE_RUNNING, DeviceStore, normalize_pairing_code
 from .frames import (
     BOARD_REQUESTS,
+    BRIEFLY_HELD,
     CLOSE_DEVICE_REPLACED,
     CLOSE_FORBIDDEN,
     CLOSE_SLOW_CLIENT,
@@ -53,8 +55,11 @@ from .frames import (
     DEVICE_PUSH_TYPES,
     DEVICE_UPDATE,
     DEVICE_UPDATE_FAILED,
+    DEVICE_UPDATE_READY,
     DEVICE_UPLOAD,
+    ERROR_AGENT_UNAVAILABLE,
     ERROR_BAD_REQUEST,
+    ERROR_CONFLICT,
     ERROR_DEVICE_OFFLINE,
     ERROR_INTERNAL,
     ERROR_NOT_FOUND,
@@ -62,6 +67,7 @@ from .frames import (
     ERROR_TOO_LARGE,
     ERROR_UNSUPPORTED,
     FORWARDED_BY_DEVICE,
+    FORWARDED_BY_SESSION,
     FORWARDED_TYPES,
     MAX_ATTACHMENT_BYTES,
     MAX_ATTACHMENTS,
@@ -74,6 +80,7 @@ from .frames import (
     SESSION_HISTORY,
     SESSION_RESULT_TYPES,
     SILENT_TIMEOUT_SECONDS,
+    STARTS_WORK,
     SUGGESTION_GET,
     TERMINAL_ATTACH,
     TERMINAL_CLOSE,
@@ -98,6 +105,13 @@ from .logging import logger
 from .replay import ReplayBuffer
 from .terminals import TerminalRoutes
 from .unseen import next_unseen, with_mark
+from .update_hold import (
+    BRIEF_HOLD_SECONDS,
+    HOLD_SECONDS,
+    UPDATING_MESSAGE,
+    HeldRequest,
+    UpdateHolds,
+)
 from .users import UserRecord
 from .views import device_view, has_available_agent, user_view
 
@@ -171,6 +185,12 @@ FORWARD_BUSY_MESSAGE = "the gateway is forwarding another large message; try aga
 #: A78: as many pieces of files are on their way as the gateway holds at once. The app waits a
 #: moment and asks how much of its file is there, so nothing is lost by it.
 PIECES_BUSY_MESSAGE = "too many pieces are on their way; try again in a moment"
+#: A86: what a request that waits for an update is refused with when its session is closed.
+SESSION_CLOSED_MESSAGE = "the session was closed"
+
+#: How much longer than the device has to answer a requester with no socket waits for the reply, so
+#: that the timeout it hears of is the one every request ends with.
+REPLY_SLACK_SECONDS = 5.0
 
 #: Session states that mean a turn is in progress (``needs_*`` are sub-states of running, §3).
 ACTIVE_STATES = frozenset({"running", "needs_approval", "needs_input"})
@@ -320,6 +340,29 @@ class _Origin:
     reply: Callable[[Frame], Awaitable[None]]
     #: Read under ``Hub._lock``, in the same block as the device slot, so the two agree.
     alive: Callable[[], bool]
+    #: Whether it may leave while its requests wait for an update: they are sent all the same (A86).
+    may_leave: bool = False
+
+
+@dataclass(frozen=True)
+class _Request:
+    """A request that passed its checks, and the device it is for."""
+
+    origin: _Origin
+    identifier: str
+    kind: str
+    device_id: str
+    frame: Frame
+    #: When it reached the gateway, on the monotonic clock.
+    arrived: float
+
+    @property
+    def outgoing(self) -> Frame:
+        """The frame as the device receives it."""
+        return {**self.frame, "device_id": self.device_id, "from": self.origin.id}
+
+    async def refuse(self, code: str, message: str) -> None:
+        await self.origin.reply(error_reply(self.identifier, code, message))
 
 
 @dataclass
@@ -363,7 +406,10 @@ class Hub:
         update_timeout: float = UPDATE_TIMEOUT_SECONDS,
         update_retry: float = UPDATE_RETRY_SECONDS,
         update_quiet: float = UPDATE_QUIET_SECONDS,
+        update_soon: float = UPDATE_SOON_SECONDS,
         update_patience: float = UPDATE_PATIENCE_SECONDS,
+        update_hold: float = HOLD_SECONDS,
+        update_brief_hold: float = BRIEF_HOLD_SECONDS,
         served_build: Callable[[], str | None] | None = None,
     ) -> None:
         #: The task board's hooks, when this gateway keeps boards (A62).
@@ -428,6 +474,10 @@ class Hub:
         self._orphan_links: dict[str, str] = {}
         self._grace: dict[str, _Grace] = {}
         self._updates: dict[str, asyncio.Task[None]] = {}
+        #: A86: what starts work waits here while its device is asked to update, or updates.
+        self._holds = UpdateHolds(update_hold, update_brief_hold)
+        #: Messages the person has confirmed by voice, which outlive the call (A86).
+        self._confirmed: set[asyncio.Task[InternalReply]] = set()
         self._pairings: dict[str, _Pairing] = {}
         #: A38: which app connection each open terminal streams to.
         self._terminals = TerminalRoutes()
@@ -445,7 +495,12 @@ class Hub:
                 record=self.device_store.get,
             ),
             served_build=served_build if served_build is not None else lambda: None,
-            pace=UpdatePace(retry=update_retry, quiet=update_quiet, patience=update_patience),
+            pace=UpdatePace(
+                retry=update_retry,
+                quiet=update_quiet,
+                soon=update_soon,
+                patience=update_patience,
+            ),
         )
 
     # ---- lifecycle ----
@@ -476,6 +531,9 @@ class Hub:
         for device_id in list(self._updates):
             self._cancel_update_timer(device_id)
         self._auto_update.stop()
+        self._holds.stop()
+        for sending in self._confirmed:
+            sending.cancel()
         await self._drain_notifications()
         for waiting in self._gateway_pending.values():
             waiting.waiter.cancel()
@@ -535,8 +593,11 @@ class Hub:
 
     # ---- device side ----
 
-    async def attach_device(self, connection: DeviceConnection) -> None:
-        """Claim the device's single slot, closing any previous connection."""
+    async def attach_device(self, connection: DeviceConnection, *, updating: bool = False) -> None:
+        """Claim the device's single slot, closing any previous connection.
+
+        ``updating`` is what its hello says: it is in the middle of an update it accepted (A86).
+        """
         await self.device_owner(connection.device_id)
         async with self._send_lock, self._lock:
             previous = self._devices.get(connection.device_id)
@@ -544,6 +605,12 @@ class Hub:
         # A13: a replacement inside the grace period ends it without a word to the apps, which
         # never saw the device leave, and releases whatever requests were parked waiting for it.
         reconnected = self._end_grace(connection.device_id)
+        # A86: so is what an update held back, all of it behind the `hello_ack`. While the update
+        # goes on it waits on, and what was parked and starts work joins it.
+        if updating:
+            self._holds.begin_install(connection.device_id)
+        else:
+            self._holds.end(connection.device_id)
         self._fail_orphans_later(connection)
         if previous is not None and previous is not connection:
             # What it was asked for will never arrive, and must not hold up the new connection's.
@@ -591,9 +658,7 @@ class Hub:
                 del self._orphan_links[connection.device_id]
 
     async def _fail_orphan(self, key: tuple[str, str], pending: _Pending) -> None:
-        del self._pending[key]
-        if pending.timer is not None:
-            pending.timer.cancel()
+        self._close_pending(key)
         log.info(
             "request orphaned by a device reconnect",
             device_id=pending.device_id,
@@ -622,6 +687,7 @@ class Hub:
         if code in IMMEDIATE_OFFLINE_CLOSES:
             await self._report_offline(connection.device_id)
             return
+        self._holds.lose_link(connection.device_id)
         self._begin_grace(connection.device_id, self._grace_seconds(connection.device_id))
 
     def _grace_seconds(self, device_id: str) -> float:
@@ -649,6 +715,8 @@ class Hub:
         seconds = self.restart_grace
         if record is not None and record.update_state == UPDATE_RUNNING:
             seconds = max(seconds, self.update_grace)
+            # A86: what starts work waits for it, as it did before this gateway restarted.
+            self._holds.begin_install(device_id)
         self._begin_grace(device_id, seconds)
 
     def _begin_grace(self, device_id: str, seconds: float) -> None:
@@ -683,6 +751,7 @@ class Hub:
         await self._report_offline(device_id)
 
     async def _report_offline(self, device_id: str) -> None:
+        self._holds.end(device_id)
         await self._fail_pending_for_device(device_id, ERROR_DEVICE_OFFLINE)
         record = await self.device_store.get(device_id)
         if record is not None:
@@ -719,14 +788,15 @@ class Hub:
         treat the close as a reason to re-enrol, so that one closes with 4403 (A24).
         """
         # An explicit removal is not a transient drop: end any grace so nothing later reports
-        # this device as merely offline, and release requests parked on it (A13).
+        # this device as merely offline, and release requests parked on it (A13) or held for its
+        # update (A86).
         self._end_grace(device_id)
         async with self._lock:
             connection = self._devices.get(device_id)
-        if connection is None:
-            return False
-        await connection.stop(code=code, reason=reason)
-        return True
+        if connection is not None:
+            await connection.stop(code=code, reason=reason)
+        self._holds.end(device_id)
+        return connection is not None
 
     async def handle_device_hello(self, connection: DeviceConnection, frame: Frame) -> bool:
         """Apply a device hello. Returns False when the frame is unusable."""
@@ -750,10 +820,15 @@ class Hub:
             uploads=bool_field(frame, "uploads"),
         )
         # A22: the device that comes back is the outcome of any update it was asked for, so the
-        # build it announces lands before the apps are told anything about it.
-        self._cancel_update_timer(connection.device_id)
+        # build it announces lands before the apps are told anything about it. One that came back in
+        # the middle of its update says so (A86), and the update goes on.
+        updating = bool_field(frame, "updating") is True
+        if not updating:
+            self._cancel_update_timer(connection.device_id)
         client_build = text_field(frame, "client_build") or None
         await self.device_store.record_build(connection.device_id, client_build)
+        if updating:
+            await self._continue_update(connection.device_id)
         await self.device_store.touch(connection.device_id)
         sessions = frame.get("sessions")
         summaries = (
@@ -768,7 +843,12 @@ class Hub:
                 known[text_field(summary, "session_id")] = before
         await self._announce_device(connection)
         # A36: a device behind the served wheel is brought to it without anyone pressing Update.
-        self._auto_update.on_hello(connection, client_build, summaries)
+        self._auto_update.on_hello(
+            connection,
+            client_build,
+            summaries,
+            tells=bool_field(frame, "update_notify") is True,
+        )
         self._catchups.start(connection, summaries, known)
         self.activity.on_device_hello(
             summaries, fetching=lambda session_id: self._catchups.held(session_id) is not None
@@ -819,6 +899,8 @@ class Hub:
         try:
             async with self._send_lock:
                 await connection.send(frame)
+                if kind == DEVICE_UPDATE:
+                    self._holds.begin_ask(connection.device_id, (GATEWAY_ORIGIN_ID, identifier))
             return await asyncio.wait_for(
                 waiter, timeout=self.request_timeout if timeout is None else timeout
             )
@@ -841,6 +923,8 @@ class Hub:
             return None
         finally:
             self._gateway_pending.pop(identifier, None)
+            if kind == DEVICE_UPDATE:
+                self._holds.end_ask(connection.device_id, (GATEWAY_ORIGIN_ID, identifier))
 
     async def handle_device_frame(
         self, connection: DeviceConnection, frame: Frame, *, size: int = 0
@@ -878,6 +962,8 @@ class Hub:
             await self._fail_update(
                 connection.device_id, text_field(frame, "message") or "the update did not complete"
             )
+        elif kind == DEVICE_UPDATE_READY:
+            self._auto_update.on_ready(connection)
 
     # ---- client updates (A22, A36) ----
 
@@ -887,12 +973,23 @@ class Hub:
         Whoever asked — the gateway itself or an app's Retry — an update that starts clears the
         build remembered from the last one that failed, so a wheel is worth trying again (A36).
         """
+        self._holds.begin_install(device_id)
         await self.device_store.set_update(device_id, UPDATE_RUNNING)
         await self._announce_stored_device(device_id)
         self._arm_update_timer(device_id)
 
+    async def _continue_update(self, device_id: str) -> None:
+        """The device's link dropped while it installs, and it is back before it is done (A86).
+
+        The update keeps the time it has left. To a gateway that has restarted it begins here.
+        """
+        await self.device_store.set_update(device_id, UPDATE_RUNNING)
+        if device_id not in self._updates:
+            self._arm_update_timer(device_id)
+
     async def _fail_update(self, device_id: str, message: str) -> None:
         self._cancel_update_timer(device_id)
+        self._holds.end_install(device_id)
         await self.device_store.set_update(
             device_id, UPDATE_FAILED, message, failed_build=self._auto_update.served_build()
         )
@@ -913,6 +1010,7 @@ class Hub:
         except asyncio.CancelledError:
             return
         self._updates.pop(device_id, None)
+        self._holds.end_install(device_id)
         record = await self.device_store.get(device_id)
         if record is None or record.update_state != UPDATE_RUNNING:
             return
@@ -1038,15 +1136,14 @@ class Hub:
         if self.suggestions is not None:
             self.suggestions.on_app_detached(connection)
         # A close the device is still working on outlives the socket that asked for it: it is what
-        # keeps the last words of the session from marking it (A39), whoever is listening.
+        # keeps the last words of the session from marking it (A39), whoever is listening. So does
+        # an update it was asked for, whose answer says whether the device goes away (A86).
         for key in [
             key
             for key, item in self._pending.items()
-            if key[0] == connection.id and not item.closing
+            if key[0] == connection.id and not item.closing and item.kind != DEVICE_UPDATE
         ]:
-            pending = self._pending.pop(key, None)
-            if pending is not None and pending.timer is not None:
-                pending.timer.cancel()
+            self._close_pending(key)
         await self._detach_terminals_of(connection)
 
     async def app_hello_payload(
@@ -1207,13 +1304,18 @@ class Hub:
         """Send ``text`` to a session as the account's own app would, and return the reply.
 
         An app's ``session.send`` with mode ``auto``, through ``request_as``. Used by the live
-        assistant.
+        assistant for a message the person has confirmed, so it goes out even if the call ends
+        while the message waits for the device (A86).
         """
-        answer = await self.request_as(
-            username,
-            {"type": "session.send", "session_id": session_id, "text": text, "mode": "auto"},
+        sending = asyncio.create_task(
+            self.request_as(
+                username,
+                {"type": "session.send", "session_id": session_id, "text": text, "mode": "auto"},
+            )
         )
-        return answer.frame
+        self._confirmed.add(sending)
+        sending.add_done_callback(self._confirmed.discard)
+        return (await asyncio.shield(sending)).frame
 
     async def request_as(self, username: str, request: Frame) -> InternalReply:
         """Forward one request as the account's own app would, and return the reply.
@@ -1225,6 +1327,8 @@ class Hub:
         wrote the reply or the gateway made it (a refusal, ``device_offline``, a timeout), which the
         MCP connector needs to tell the computer's own words from the gateway's (A71). Used by the
         live assistant and the MCP connector.
+
+        A caller that is cancelled has given up: a request that still waits then is never sent.
         """
         if frame_type(request) not in FORWARDED_TYPES:
             raise ValueError(f"not a forwarded request: {frame_type(request)!r}")
@@ -1241,17 +1345,21 @@ class Hub:
 
         self._sinks[origin_id] = reply
         frame: Frame = {**request, "id": identifier}
+        origin = _Origin(origin_id, username, refuse, lambda: origin_id in self._sinks)
         try:
-            await self._forward_from(_Origin(origin_id, username, refuse, lambda: True), frame)
-            return await asyncio.wait_for(waiter, timeout=self.request_timeout + 5)
+            held = await self._forward_from(origin, frame)
+            if held is not None:
+                # The device's time to answer begins when it has the request (A86).
+                await held.over.wait()
+            return await asyncio.wait_for(
+                waiter, timeout=self.request_timeout + REPLY_SLACK_SECONDS
+            )
         except TimeoutError:
             made = error_reply(identifier, ERROR_TIMEOUT, "device did not reply in time")
             return InternalReply(made, False)
         finally:
             self._sinks.pop(origin_id, None)
-            pending = self._pending.pop((origin_id, identifier), None)
-            if pending is not None and pending.timer is not None:
-                pending.timer.cancel()
+            self._close_pending((origin_id, identifier))
 
     def session_tail(self, session_id: str, limit: int) -> list[Frame]:
         """The newest ``limit`` buffered events of a session, oldest first (no ownership check)."""
@@ -1336,29 +1444,39 @@ class Hub:
             connection.username,
             partial(self._send_app, connection),
             lambda: self._apps.get(connection.id) is connection,
+            may_leave=True,
         )
 
-    async def _forward_from(self, origin: _Origin, frame: Frame) -> None:
+    async def _forward_from(self, origin: _Origin, frame: Frame) -> HeldRequest | None:
+        """Check one request and send it to the device it is for, or answer it.
+
+        One that has to wait for its device's update (A86) is returned.
+        """
+        request = await self._addressed(origin, frame)
+        return None if request is None else await self._send_request(request)
+
+    async def _addressed(self, origin: _Origin, frame: Frame) -> _Request | None:
+        """The request and its device once it passed every check, or ``None``: it is answered."""
+        arrived = time.monotonic()
         identifier = request_id(frame)
         if not identifier:
             log.debug("forwardable frame without id dropped", kind=frame_type(frame))
-            return
+            return None
         kind = frame_type(frame)
         oversized = _piece_over_limit(frame) or _attachments_over_limit(frame)
         if oversized is not None:
             await origin.reply(error_reply(identifier, ERROR_TOO_LARGE, oversized))
-            return
-        outgoing = dict(frame)
+            return None
         if kind in FORWARDED_BY_DEVICE:
             device_id = text_field(frame, "device_id")
             if not device_id:
                 await origin.reply(
                     error_reply(identifier, ERROR_BAD_REQUEST, "device_id is required")
                 )
-                return
+                return None
             if await self.device_owner(device_id) != origin.username:
                 await origin.reply(error_reply(identifier, ERROR_NOT_FOUND, "unknown device"))
-                return
+                return None
         else:
             session_id = text_field(frame, "session_id")
             # Only the owning device is needed to route, and that is in memory: reading the whole
@@ -1366,57 +1484,110 @@ class Hub:
             owner = await self._owner_of(session_id) if session_id else None
             if owner is None or await self.device_owner(owner) != origin.username:
                 await origin.reply(error_reply(identifier, ERROR_NOT_FOUND, "unknown session"))
-                return
+                return None
             device_id = owner
-            outgoing["device_id"] = device_id
-        outgoing["from"] = origin.id
+        return _Request(origin, identifier, kind, device_id, frame, arrived)
 
+    async def _send_request(self, request: _Request) -> HeldRequest | None:
+        """Send a request to its device, answer it, or let it wait for the device's update (A86)."""
         # Outside the send lock: a device inside its grace period is waited for, and holding the
         # lock across that would stall every other device's forwarding for the whole period. A piece
         # of a file is not: the app asks for it again by itself (A78), and what the person does
-        # meanwhile on the same socket would wait behind it.
-        if kind != DEVICE_UPLOAD:
-            await self._await_device(device_id)
-        payload = _payload_bytes(frame)
+        # meanwhile on the same socket would wait behind it. What an update holds back waits for the
+        # link in its line.
+        if request.kind != DEVICE_UPLOAD and not self._is_held(request):
+            await self._await_device(request.device_id)
         async with self._send_lock:
-            async with self._lock:
-                device = self._devices.get(device_id)
-                still_connected = origin.alive()
+            device, still_connected = await self._ends_of(request)
             if not still_connected:
-                return
-            if device is None:
-                await origin.reply(
-                    error_reply(identifier, ERROR_DEVICE_OFFLINE, "device is not connected")
-                )
-                return
-            release = self._claim_room(device, kind, payload)
-            if release is None:
-                await origin.reply(_no_room(identifier, kind))
-                return
-            try:
-                # The connection owns the release from here: it gives the budget back when the
-                # frame is written, dropped with the queue, or refused for want of room.
-                await device.send(outgoing, release=release)
-            except (SlowClientError, ConnectionError) as exc:
-                log.warning("forward to device failed", device_id=device_id, error=str(exc))
-                await self._drop_device(device)
-                await origin.reply(
-                    error_reply(identifier, ERROR_DEVICE_OFFLINE, "device link broken")
-                )
-                return
+                return None
+            # Under the lock an update is asked for too, so nothing slips in behind the question.
+            if self._is_held(request):
+                return await self._hold(request)
+            await self._pass_on(device, request)
+        return None
+
+    def _is_held(self, request: _Request) -> bool:
+        return request.kind in STARTS_WORK and self._holds.keeps(request.device_id)
+
+    async def _ends_of(self, request: _Request) -> tuple[DeviceConnection | None, bool]:
+        """The device a request is for, and whether whoever asked is still there."""
+        async with self._lock:
+            return self._devices.get(request.device_id), request.origin.alive()
+
+    async def _hold(self, request: _Request) -> HeldRequest | None:
+        """Put a request in line to wait for its device's update, if there is room (A86)."""
+        frame = request.frame
+        held = HeldRequest(
+            account=request.origin.username,
+            size=queued_size(encode(frame)),
+            session_id=(
+                text_field(frame, "session_id") if request.kind in FORWARDED_BY_SESSION else ""
+            ),
+            arrived=request.arrived,
+            brief=request.kind in BRIEFLY_HELD,
+            send=partial(self._send_held, request),
+            refuse=request.refuse,
+        )
+        if self._holds.add(request.device_id, held):
+            return held
+        await request.refuse(ERROR_AGENT_UNAVAILABLE, UPDATING_MESSAGE)
+        return None
+
+    async def _send_held(self, request: _Request, held: HeldRequest) -> bool:
+        """Send on what waited for its device's update (A86). False when it has to wait on."""
+        async with self._send_lock:
+            device, still_connected = await self._ends_of(request)
+            # The person sent it, and no app sends anything again by itself, so it goes out although
+            # its app has left since. A terminal is for the app that opens it and for nobody else.
+            wanted = still_connected or (request.origin.may_leave and request.kind != TERMINAL_OPEN)
+            if held.over.is_set() or not wanted:
+                return True
+            if self._holds.blocks(request.device_id, held):
+                return False
+            await self._pass_on(device, request)
+        return True
+
+    async def _pass_on(self, device: DeviceConnection | None, request: _Request) -> None:
+        """Queue a request for its device, or answer that it cannot be. Under the send lock."""
+        kind, frame = request.kind, request.frame
+        if device is None:
+            await request.refuse(ERROR_DEVICE_OFFLINE, "device is not connected")
+            return
+        release = self._claim_room(device, kind, _payload_bytes(frame))
+        if release is None:
+            await request.origin.reply(_no_room(request.identifier, kind))
+            return
+        try:
+            # The connection owns the release from here: it gives the budget back when the
+            # frame is written, dropped with the queue, or refused for want of room.
+            await device.send(request.outgoing, release=release)
+        except (SlowClientError, ConnectionError) as exc:
+            log.warning("forward to device failed", device_id=request.device_id, error=str(exc))
+            await self._drop_device(device)
+            await request.refuse(ERROR_DEVICE_OFFLINE, "device link broken")
+            return
+        closing = _session_being_closed(frame)
         self._track_pending(
-            identifier,
+            request.identifier,
             _Pending(
-                device_id=device_id,
-                connection_id=origin.id,
+                device_id=request.device_id,
+                connection_id=request.origin.id,
                 kind=kind,
                 terminal_id=text_field(frame, "terminal_id"),
-                closing=_session_being_closed(frame),
+                closing=closing,
                 device_connection_id=device.id,
                 session_id=text_field(frame, "session_id"),
                 brief=frame.get("brief") is True,
             ),
         )
+        if closing:
+            await self._refuse_held(request.device_id, closing)
+
+    async def _refuse_held(self, device_id: str, session_id: str) -> None:
+        """A session is being closed: what an update holds back for it is never sent (A86)."""
+        for held in self._holds.take(device_id, session_id):
+            await held.refuse(ERROR_CONFLICT, SESSION_CLOSED_MESSAGE)
 
     def _claim_room(
         self, device: DeviceConnection, kind: str, payload: int
@@ -1436,18 +1607,33 @@ class Hub:
 
     def _track_pending(self, identifier: str, pending: _Pending) -> None:
         key = (pending.connection_id, identifier)
-        existing = self._pending.get(key)
-        if existing is not None and existing.timer is not None:
-            existing.timer.cancel()
+        self._close_pending(key)
         self._pending[key] = pending
         pending.timer = asyncio.create_task(self._expire_pending(key, identifier))
+        if pending.kind == DEVICE_UPDATE:
+            self._holds.begin_ask(pending.device_id, key)
+
+    def _close_pending(self, key: tuple[str, str]) -> _Pending | None:
+        """Stop waiting for a reply, however it ended: answered, given up, or gone with its device.
+
+        Every request leaves through here, so the part a ``device.update`` has in the hold (A86)
+        ends with it.
+        """
+        pending = self._pending.pop(key, None)
+        if pending is None:
+            return None
+        if pending.timer is not None and pending.timer is not asyncio.current_task():
+            pending.timer.cancel()
+        if pending.kind == DEVICE_UPDATE:
+            self._holds.end_ask(pending.device_id, key)
+        return pending
 
     async def _expire_pending(self, key: tuple[str, str], identifier: str) -> None:
         try:
             await asyncio.sleep(self.request_timeout)
         except asyncio.CancelledError:
             return
-        if self._pending.pop(key, None) is None:
+        if self._close_pending(key) is None:
             return
         await self._deliver(
             key[0], error_reply(identifier, ERROR_TIMEOUT, "device did not reply in time")
@@ -1482,9 +1668,7 @@ class Hub:
             # timeout still fires if it never does.
             log.warning("reply from the wrong device dropped", device_id=device.device_id)
             return
-        del self._pending[key]
-        if pending.timer is not None:
-            pending.timer.cancel()
+        self._close_pending(key)
         if pending.kind == SESSION_HISTORY:
             _log_history(device.device_id, pending, frame, size)
         if pending.kind == DEVICE_UPDATE and frame.get("ok") is True:
@@ -1523,12 +1707,8 @@ class Hub:
 
     async def _fail_pending_for_device(self, device_id: str, code: str) -> None:
         for key in [key for key, item in self._pending.items() if item.device_id == device_id]:
-            pending = self._pending.pop(key, None)
-            if pending is None:
-                continue
-            if pending.timer is not None:
-                pending.timer.cancel()
-            await self._deliver(key[0], error_reply(key[1], code, "device is not connected"))
+            if self._close_pending(key) is not None:
+                await self._deliver(key[0], error_reply(key[1], code, "device is not connected"))
 
     # ---- subscriptions and events ----
 
@@ -2166,6 +2346,7 @@ class Hub:
         async with self._lock:
             if self._devices.get(connection.device_id) is connection:
                 del self._devices[connection.device_id]
+                self._holds.end(connection.device_id)
         await connection.stop(code=CLOSE_SLOW_CLIENT, reason="slow client")
 
     async def _heartbeat_loop(self) -> None:

@@ -63,11 +63,12 @@ are on their way at once. And an app or a computer from before A78 has its files
 §5 lets one `session.send` carry eight of 6 MiB, which base64 inflates to a 64 MiB frame. Forwarding
 one was measured at 128 MiB of live allocation — the parsed payload and the string queued for the
 device — with a 142 MiB peak. So the bounds are chosen as a budget rather than one at a time
-(`rc_gateway/budget.py` adds them up to 920 MiB):
+(`rc_gateway/budget.py` adds them up to 984 MiB):
 
 | Bound | Figure | Why |
 | --- | --- | --- |
 | Pieces of files on their way to devices (A78) | 8 MiB for one device, 256 MiB for all | A slow computer fills its own room and no other's, and never the queue its link is closed for. A piece beyond it is answered `timeout`, and the app asks again a moment later: the upload is slower, not over |
+| Requests that wait while a device updates (A86) | 64 for one device, 8 MiB for one account, 64 MiB for all | They wait apart from the socket they came over, so a Stop behind one goes out at once. One account fills its own room and no other's. A request beyond it is refused at once with the device's own words for an update, and the person sends it again a moment later |
 | Messages that carry their files | one maximal frame, 72 MiB of payload | A sender beyond it gets a `too_large` reply, not an OOM kill that takes every link with it |
 | Replay buffers kept at once | 16, so 64 MiB at the §6 per-session maximum | The map is bounded because each buffer is; evicting the coldest costs the next subscriber a `resync: true` |
 | `queue` snapshots and session owners kept at once | 512 and 8192 | Both are keyed by a session id a device chose, and both fall back cheaply: a snapshot is simply absent, an owner is re-read from the index |
@@ -1091,25 +1092,58 @@ shell needs on a bar above the keyboard.
 
 ## Devices keep themselves current
 
-The gateway serves one client wheel and knows the build every device runs from its `hello`; when
-the two differ it asks the device to update itself, on its own account, and nobody presses anything
+The gateway serves one client wheel and knows the build every device runs from its `hello`; when the
+two differ it asks the device to update itself, on its own account, and nobody presses anything
 (A36). `rc_gateway/auto_update.py` is the whole policy, so the hub keeps routing frames and one
-place decides who is asked and when: one `device.update {build}` per hello that is behind, sent once
-the device has been quiet for 120 s (A56) — none of its sessions that is driven or attached
-(`control` `remote` or `shared`) has a turn in progress or a message queued, which the gateway
-follows from the device's summaries and starts the clock over whenever it changes — or, for a
-device that is never quiet, once after six hours, because a client up to 1.18.1 does not guard a
-session a terminal shares; a device that answers `conflict`, by its own wider rule, is asked again
-when it is quiet and at most every ten minutes, for as long as it stays connected; `unsupported` (a
-client installed from source) is left alone for the life of the connection; and a failure — `update.failed`
-or a device that never comes back within five minutes — is remembered on the device row
-(`update_failed_build`, an additive column) so the gateway never hammers a machine: it tries that
-build again only when an app retries or a newer wheel arrives, and a device that reconnects still
-behind is shown `failed` with its reason rather than cleared. An accepted gateway request moves the
-device to `updating` on the same path an app's does, so the timer, the announcement and the failure
-handling are one code path whoever asked. A gateway restart needs no state of its own: every device
-re-says `hello`, and the policy runs again from there. The apps show no client version anywhere;
-they draw "Updating…", "Update failed · <reason>" and a Retry, and nothing else about the client.
+place decides who is asked and when: one `device.update {build, notify: true}` per hello that is
+behind, sent at the first of three moments. A device that has been quiet for 120 s is asked (A56):
+none of its sessions that is driven or attached (`control` `remote` or `shared`) has a turn in
+progress or a message queued, which the gateway follows from the device's summaries, starting the
+clock over whenever it changes. After ten minutes a busy device is asked too (A86), since a computer
+whose terminals work day and night is never quiet: at once when its hello said `update_notify`,
+because only the device can tell what its restart would cut short, and otherwise at the first
+instant nothing in it works, because an older client refuses while a terminal's session does. After
+six hours any device is asked. One that answers `conflict`, any other error or nothing at all is
+asked again ten minutes later at the earliest, or at once when it says with `update.ready` that it
+is free, for as long as it stays connected: a computer that was too busy to answer once must not be
+left alone. `unsupported` (a client installed from source) is left alone for the life of the
+connection; and a failure — `update.failed` or a device that never comes back within five minutes —
+is remembered on the device row (`update_failed_build`, an additive column) so the gateway never
+hammers a machine: it tries that build again only when an app retries or a newer wheel arrives, and
+a device that reconnects still behind is shown `failed` with its reason rather than cleared. An
+accepted gateway request moves the device to `updating` on the same path an app's does, so the
+timer, the announcement and the failure handling are one code path whoever asked. A gateway restart
+needs no state of its own: every device re-says `hello`, and the policy runs again from there. The
+apps show no client version anywhere; they draw "Updating…", "Update failed · <reason>" and a Retry,
+and nothing else about the client.
+
+An update ends with a restart of the client, so a request that starts work must not reach the device
+between the question and the restart (A86). `rc_gateway/update_hold.py` holds such a request — a
+session created, sent to, given a command or taken over, a terminal opened (`frames.STARTS_WORK`) —
+from the moment a `device.update` is queued for the device, the gateway's own or an app's, until the
+device refuses it, leaves it unanswered, fails to install, says hello again or is gone. The hub
+reports each of these steps there and asks it before it sends, and it does both under the lock that
+orders what goes to a device, so nothing slips in behind the question. What waited goes out in the
+order it came, behind the `hello_ack` when the device has come back. A hello that says `updating` is
+not the end of it: the link dropped while the device installs, so the hold, the five minutes and the
+longer grace go on.
+
+How long a request may wait follows from when the apps give one up, counted from its arrival and
+with the device's grace period in it. The web app waits 65 s for any answer. The native apps wait
+65 s for a new session or a page of history and 20 s for everything else. A new session or a message
+is sent on after 60 s whatever the device does. A native app then shows the message as unconfirmed,
+which its arrival clears, and the device knows a second copy by its id. A command, a take over or a
+new terminal would act after the person was told that it failed, and a terminal nobody sees would
+hold the next update back, so these are refused after 15 s with the device's own words for an update
+and never sent.
+
+A close takes what waits for its session with it, as it discards what waits in Up next; a Stop does
+not. A message whose app has left meanwhile goes out all the same, since no app sends one again by
+itself, and so does one the person has confirmed in a call that ended since. A terminal, which is for
+the app that opens it alone, does not, nor does a request of the MCP connector whose tool gave it up.
+Every other request passes, a Stop and an approval above all. Nothing of this is stored: a gateway
+that stops lets go of what waits, and the app's socket closes with the request unanswered, as for any
+other request.
 
 ## Account preferences
 
@@ -1320,7 +1354,7 @@ deliberately absent: a device is one person's machine.
 
 ## The contract
 
-`protocol/PROTOCOL.md` is normative. Its amendments (A1…A85, dated at the end of it) are all part of
+`protocol/PROTOCOL.md` is normative. Its amendments (A1…A86, dated at the end of it) are all part of
 the frozen contract; the first eleven, which shaped the architecture above, are:
 
 | Amendment | Ruling |

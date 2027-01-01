@@ -292,7 +292,9 @@ Without an event to react to, the gateway listens for itself:
   after 3 minutes, at most 2 000 characters, at most 5 sent per call; a failed send restores the
   draft, unless it was cancelled meanwhile or a newer one has replaced it, and is not counted).
   Sending goes through `Hub.send_session_as`: the same checks and side effects as an app's
-  `session.send` (mode `auto`) under the caller's account, with no app connection attached.
+  `session.send` (mode `auto`) under the caller's account, with no app connection attached. A
+  message that has to wait for the computer, because its client updates (A86), goes out although the
+  call has ended meanwhile: the person has confirmed it.
 - **`confirm_send` is a soft gate** (`live/gate.py`), built only from what the gateway itself
   observes, in this order, for the draft in question: (1) the model has been handed the draft; (2)
   at least 2 s of the assistant's voice then arrives (the read-back), summed from the draft being
