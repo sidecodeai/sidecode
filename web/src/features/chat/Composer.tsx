@@ -22,6 +22,7 @@ import { draftOf as answerDraftOf, useAnswers } from '../../stores/answers';
 import { takesAnyFile, useDevices } from '../../stores/devices';
 import { draftOf, filesThatGo, useDrafts } from '../../stores/drafts';
 import { showsPastInput } from '../../stores/inputHistory';
+import { hasFilesOnTheWay, useOutbox } from '../../stores/outbox';
 import { letIn } from '../../stores/returning';
 import { sessionKey } from '../../stores/sessions';
 import { SessionRenameDialog } from '../sessions/SessionRenameDialog';
@@ -182,8 +183,11 @@ export function Composer({
   // A7: the composer is gated on `control`, never on `state` — a mirrored
   // session reports `running` while the terminal drives the turn.
   const disabled = inTerminal || !deviceOnline;
-  const running = inTurn(session);
   const queues = queuesCommands(agent);
+  // A78: a message whose files are on their way has its turn before a command that is sent now, so that one waits
+  // as it does while a turn runs.
+  const hasTurnAhead = useOutbox(hasFilesOnTheWay(key)) && queues;
+  const running = inTurn(session) || hasTurnAhead;
 
   // A20: while a question is pending the field is that question's free-text
   // answer, so nothing is sent and nothing is queued behind it. A43: a queued

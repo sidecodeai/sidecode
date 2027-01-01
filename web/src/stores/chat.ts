@@ -53,7 +53,7 @@ import {
 } from './timeline';
 import { useCommands } from './commands';
 import { useSessions, sessionKey, type SessionKey } from './sessions';
-import { unanswered, useOutbox, type PendingSend, type SentFile } from './outbox';
+import { unanswered, useOutbox, waitsForFiles, type PendingSend, type SentFile } from './outbox';
 import { bringFiles, letGo, useUploads } from './uploads';
 
 const HISTORY_PAGE = 200;
@@ -587,6 +587,14 @@ export const useChat = create<ChatState>((set, get) => ({
     };
     useOutbox.getState().add(message);
     const sentIn = epoch;
+    const above = isForTheLine(message) ? filesAbove(message) : null;
+    if (above) {
+      useOutbox.getState().add({ ...message, behind: true });
+      await above;
+      if (sentIn !== epoch) return;
+      // Its answer is waited for from now on.
+      useOutbox.getState().add({ ...message, at: Date.now() });
+    }
     try {
       await deliver(set, message);
     } catch (err) {
@@ -814,6 +822,27 @@ const post = (send: PendingSend): Promise<SendResult> =>
     },
     { id: send.id },
   );
+
+/** What goes to the end of the queue: a slash command that waits its turn (A85). An edited entry has its place. */
+const isForTheLine = ({ mode, queueTs }: PendingSend): boolean => mode === 'queue' && queueTs === undefined;
+
+/**
+ * A78: the messages above this one whose files are still on their way, or null where there is none. Resolves once
+ * each of them has left, or has come back.
+ */
+function filesAbove({ id, sessionKey: key }: PendingSend): Promise<void> | null {
+  const { forSession } = useOutbox.getState();
+  const above = forSession(key).filter((send) => send.id !== id && waitsForFiles(send));
+  if (above.length === 0) return null;
+  return new Promise((resolve) => {
+    const stop = useOutbox.subscribe(({ pending }) => {
+      const waits = (at: string): boolean => pending[at] !== undefined && waitsForFiles(pending[at]);
+      if (above.some((send) => waits(send.id))) return;
+      stop();
+      resolve();
+    });
+  });
+}
 
 /**
  * A78: the message goes once its files are on the computer. One that lost them

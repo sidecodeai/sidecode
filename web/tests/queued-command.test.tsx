@@ -311,6 +311,54 @@ describe('a command sent while a turn runs', () => {
   });
 });
 
+/** A78: the message has its turn first, though none is under way yet. */
+describe('a command behind a message whose files are on their way', () => {
+  const film = { name: 'film.mp4', mime: 'video/mp4', size: 4, file: new File(['film'], 'film.mp4'), upload_id: 'f'.repeat(32) };
+  /** Sends one, whose file the computer does not take before `arrive` is called. */
+  async function behindOne(opened: Opened = {}) {
+    hold([]);
+    let arrive = (): void => undefined;
+    const there = new Promise((resolve) => (arrive = () => resolve({ received: film.size })));
+    answers(() => Promise.resolve(TAKEN), 'session.send', { 'device.upload': () => there });
+    open({ ...opened, state: 'idle' });
+    act(() => void useDrafts.getState().addAttachments(KEY, [film]));
+    write('Cut the first minute');
+    await press(strings.compose.send);
+    expect(asked('device.upload')).toHaveLength(1);
+    return { arrive: () => act(async () => arrive()) };
+  }
+
+  it('stands under it, leaves behind it and waits in Up next', async () => {
+    const { arrive } = await behindOne();
+    write('/comp');
+    expect(screen.getByText(strings.commands.atTurnEnd)).toBeInTheDocument();
+    write('/compact keep the plan');
+    await press(strings.compose.send);
+    expect(inConversation()).toEqual(['Cut the first minutefilm.mp44 B', '/compact keep the plan']);
+    expect(screen.getByText(strings.chat.sending)).toBeInTheDocument();
+    expect(field()).toHaveValue('');
+    expect(asked('session.send')).toEqual([]);
+
+    await arrive();
+    await waitFor(() => expect(asked('session.send')).toHaveLength(2));
+    expect(asked('session.send')).toMatchObject([{ text: 'Cut the first minute' }, line('/compact keep the plan')]);
+    expect(asked('session.command')).toEqual([]);
+    expect(inConversation()).toEqual([]);
+    expect(upNext(2)).toBeInTheDocument();
+  });
+
+  it.each([
+    { where: 'the device answers it itself', text: '/status', name: 'status', opened: {} },
+    { where: 'the device cannot hold it', text: '/compact', name: 'compact', opened: { agent: older } },
+  ])('runs at once where $where', async ({ text, name, opened }) => {
+    await behindOne(opened);
+    write(text);
+    await press(strings.compose.send);
+    expect(asked('session.command')).toEqual([{ session_id: session.session_id, name }]);
+    expect(asked('session.send')).toEqual([]);
+  });
+});
+
 /** Between turns it runs at once. The device shows that before it answers, which can take it longer than anybody waits. */
 describe('a command that stands in the conversation before it is answered', () => {
   async function runs() {

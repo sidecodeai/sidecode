@@ -255,6 +255,78 @@ describe('what ends it', () => {
   });
 });
 
+describe('a command for the queue', () => {
+  const inLine = (text: string, rest: object = {}) =>
+    useChat.getState().send(KEY, { text, mode: 'queue', ...rest });
+  /** What left for the computer, in order. */
+  const left = () => computer.send.mock.calls.map(([params]) => (params as { text: string }).text);
+  const row = (text: string) => Object.values(useOutbox.getState().pending).find((send) => send.text === text);
+  /** Sends a message whose second piece is not answered before `go` says so. */
+  async function onItsWay() {
+    let go = (): void => undefined;
+    const held = new Promise<undefined>((resolve) => (go = () => resolve(undefined)));
+    computer.instead = [() => undefined, () => held.then(() => ({ received: 2 * KIB * KIB }))];
+    const sent = send(atHand(fileOf(2 * KIB * KIB))).catch((err: unknown) => err);
+    await vi.waitFor(() => expect(shown()?.received).toBeGreaterThan(0));
+    return { sent, go };
+  }
+
+  it('goes behind the messages above it whose files are still on their way, in the order they were sent', async () => {
+    const { sent, go } = await onItsWay();
+    const commands = [inLine('/compact'), inLine('/review')];
+    await new Promise((resolve) => realTimeout(resolve, 20));
+    expect(left()).toEqual([]);
+    expect(row('/compact')).toMatchObject({ behind: true, error: null });
+
+    go();
+    await goesOn(Promise.all([sent, ...commands]).then(() => undefined));
+    expect(left()).toEqual(['cut the first minute', '/compact', '/review']);
+    expect(useOutbox.getState().pending).toEqual({});
+  });
+
+  it('goes all the same when the message above comes back', async () => {
+    const { sent } = await onItsWay();
+    const command = inLine('/compact');
+    useUploads.getState().cancel(outId());
+    await Promise.all([sent, command]);
+    expect(left()).toEqual(['/compact']);
+  });
+
+  it('is waited for from when it leaves, and can be sent again then', async () => {
+    const { sent, go } = await onItsWay();
+    computer.send.mockResolvedValueOnce({ accepted: 'sent' });
+    computer.send.mockRejectedValueOnce(new RequestError({ code: 'timeout', message: '' }));
+    const command = inLine('/compact');
+    const before = row('/compact')!.at;
+    vi.spyOn(Date, 'now').mockReturnValue(before + 90_000);
+    go();
+    await goesOn(Promise.all([sent, command]).then(() => undefined));
+    expect(row('/compact')).toMatchObject({ at: before + 90_000, error: '' });
+    expect(row('/compact')).not.toHaveProperty('behind');
+    vi.restoreAllMocks();
+  });
+
+  it('does not go once the person has signed out', async () => {
+    const { sent } = await onItsWay();
+    const command = inLine('/compact');
+    signOut();
+    await Promise.all([sent, command]);
+    expect(left()).toEqual([]);
+    expect(useOutbox.getState().pending).toEqual({});
+  });
+
+  it.each([
+    { what: 'a message of another conversation', go: () => useChat.getState().send('dev-1/ses-2', { text: 'x', mode: 'queue' }) },
+    { what: 'a message that goes at once', go: () => useChat.getState().send(KEY, { text: 'x', mode: 'auto' }) },
+    { what: 'what stops the turn', go: () => useChat.getState().send(KEY, { text: 'x', mode: 'interrupt' }) },
+    { what: 'an entry that goes back to its place', go: () => inLine('x', { queueTs: 1_000 }) },
+  ])('is the only one that waits, not $what', async ({ go }) => {
+    await onItsWay();
+    await go();
+    expect(left()).toEqual(['x']);
+  });
+});
+
 describe('a message whose files are there', () => {
   it('is sent again without them when nobody can say whether it arrived', async () => {
     computer.send.mockRejectedValueOnce(new RequestError({ code: 'timeout', message: '' }));

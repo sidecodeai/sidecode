@@ -2344,6 +2344,9 @@ A turn can begin before the page hears of it. The device then refuses the `sessi
 into the queue. Only a refusal of that one comes back into the field. In an attached Claude Code, where
 the device types the command into the terminal, every `conflict` does (`queuesRefused` in
 `composerState.ts`): it is for whoever sits there, and comes too where the command may have run.
+A message whose files are still on their way (A78) has its turn first as well, so a command sent behind
+it goes the same way (`hasFilesOnTheWay` in `stores/outbox.ts`): its row stands under the message as
+"Sending…", and it leaves for the queue once the message has left, or has come back into the field.
 No row of the list dims, and the panel grows the footer "Runs when the turn ends" while one of them
 would wait. Where the agent does not list it nothing is sent: the rows that would wait dim, the footer
 is "Available when the turn finishes", and Send answers with that same sentence over the field rather

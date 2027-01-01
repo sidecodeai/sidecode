@@ -3,7 +3,7 @@
  * so this only remembers enough for the user to press Retry with the same id.
  */
 import { create } from 'zustand';
-import type { FileAtHand } from '../features/chat/attachments';
+import { isAtHand, type FileAtHand } from '../features/chat/attachments';
 import { RequestError } from '../lib/ws';
 import type { CarriedAttachment, QueuedMessage, SessionEvent } from '../protocol/types';
 import type { SendMode } from '../protocol/frames';
@@ -19,6 +19,8 @@ export interface PendingSend {
   attachments: readonly SentFile[];
   /** A78: the files that travel ahead of it have all arrived, so it can go. */
   brought?: true;
+  /** It is for the queue, and has not left: the files of a message above it are still on their way. */
+  behind?: true;
   mode: SendMode;
   /** A43: where an edited queued message goes back into the line; a Retry keeps it. */
   queueTs?: number;
@@ -36,6 +38,16 @@ export interface PendingSend {
 export const unanswered = (err: unknown): boolean =>
   err instanceof RequestError &&
   (err.code === 'timeout' || (err.code === 'internal' && err.message === ''));
+
+/** A78: whether a message has not left, as its own files are still on their way to the computer. */
+export const waitsForFiles = ({ attachments, brought, error }: PendingSend): boolean =>
+  !brought && error === null && attachments.some(isAtHand);
+
+/** Whether one of this conversation does. */
+export const hasFilesOnTheWay =
+  (key: string) =>
+  ({ pending }: Pick<OutboxState, 'pending'>): boolean =>
+    Object.values(pending).some((send) => send.sessionKey === key && waitsForFiles(send));
 
 interface OutboxState {
   pending: Record<string, PendingSend>;

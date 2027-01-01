@@ -63,11 +63,13 @@ function PendingChip({ block }: { block: OptimisticBlock }) {
 /**
  * A14: a steered message is accepted at once but only reaches the agent at its
  * next step, so it says so instead of counting the seconds towards a delivery
- * problem it does not have. Any other is unconfirmed as soon as the page offers
+ * problem it does not have. A command behind a message whose files are on their
+ * way has not left either (A78). Any other is unconfirmed as soon as the page offers
  * its Retry, and once it has waited a minute for an answer. A Retry starts over.
  */
 function pendingLabel(block: OptimisticBlock, send: PendingSend | undefined, now: number): string {
   if (block.accepted === 'steered') return strings.chat.steering;
+  if (send?.behind) return strings.chat.sending;
   const offered = send !== undefined && send.error !== null;
   if (offered || isUnconfirmed({ ...block, at: send?.at ?? block.at }, now)) {
     return strings.composer.deliveryUnconfirmed;

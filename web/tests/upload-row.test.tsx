@@ -10,6 +10,7 @@ import { MAX_CARRIED, MAX_FILES, isAtHand } from '../src/features/chat/attachmen
 import { useAttach } from '../src/features/chat/useAttach';
 import type { UserMessageEvent } from '../src/protocol/types';
 import { useDrafts } from '../src/stores/drafts';
+import { useOutbox } from '../src/stores/outbox';
 import { useUploads } from '../src/stores/uploads';
 import { strings } from '../src/strings';
 
@@ -31,6 +32,7 @@ const row = () =>
 
 beforeEach(() => {
   useDrafts.getState().reset();
+  useOutbox.getState().reset();
   useUploads.getState().reset();
 });
 
@@ -66,6 +68,19 @@ describe('the row of a message whose files are on their way', () => {
     row();
     await userEvent.click(screen.getByRole('button', { name: strings.compose.cancelUpload }));
     expect(cancel).toHaveBeenCalledExactlyOnceWith('req-1');
+  });
+});
+
+describe('the row of a command behind a message whose files are on their way', () => {
+  const send = { id: 'req-1', sessionKey: KEY, sessionId: 'ses-1', text: '/compact', attachments: [], mode: 'queue', at: 1, error: null } as const;
+
+  it('says that it is being sent, however long that takes, until it has left', () => {
+    useOutbox.setState({ pending: { 'req-1': { ...send, behind: true } } });
+    row();
+    expect(screen.getByText(strings.chat.sending)).toBeInTheDocument();
+
+    act(() => useOutbox.setState({ pending: { 'req-1': send } }));
+    expect(screen.getByText(strings.composer.deliveryUnconfirmed)).toBeInTheDocument();
   });
 });
 
