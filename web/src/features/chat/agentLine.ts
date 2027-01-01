@@ -15,9 +15,10 @@ export function lineGoes(text: string, commands: readonly Command[]): Destinatio
 
 /**
  * Why a command was refused, in the device's own words: it may have to type it into a terminal, and only it
- * knows what was in the way there (A40).
+ * knows what was in the way there (A40). Null where it was taken back before it left.
  */
-export const commandRefusal = (err: unknown): string => refusalText(err, strings.commands.failed);
+export const commandRefusal = (err: unknown): string | null =>
+  sendRefusal(err) === null ? null : refusalText(err, strings.commands.failed);
 
 /** Why a line was refused. One that brings files is a message, whatever it says. */
 export function lineRefusal(
