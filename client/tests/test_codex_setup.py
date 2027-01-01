@@ -272,6 +272,12 @@ def test_the_systemd_unit_nudges_the_idempotent_start_command() -> None:
     assert "--remote-control" not in unit
 
 
+def test_the_systemd_unit_leaves_the_app_server_it_has_started() -> None:
+    """`daemon start` has returned by then, and systemd takes that for the end of the service."""
+    service = supervision.render_unit("/opt/codex").partition("[Service]\n")[2]
+    assert "KillMode=process" in service.partition("\n\n")[0].splitlines()
+
+
 def test_the_linger_hint_is_linux_only() -> None:
     assert (supervision.post_install_hint() is None) is supervision.IS_MACOS
 

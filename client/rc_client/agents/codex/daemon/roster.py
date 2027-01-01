@@ -104,6 +104,13 @@ class CodexRoster:
     def summary(self) -> dict[str, Any] | None:
         return summary_of(self._known.values())
 
+    def agents(self) -> list[Subagent]:
+        """All it knows, the earliest first, for the next client to go on from (A86)."""
+        return list(self._known.values())
+
+    def take_up(self, agents: list[Subagent]) -> None:
+        self._known = {agent.id: agent for agent in agents}
+
     def _agent(self, child_id: str) -> Subagent:
         known = self._known.get(child_id)
         if known is not None:

@@ -35,6 +35,14 @@ def test_agent_message_delta_streams_into_a_block() -> None:
     assert emits[0].fields == {"block_id": "msg_1", "delta": "Hel"}
 
 
+def test_a_message_met_in_the_middle_begins_with_what_it_has() -> None:
+    translator = CodexTranslator()
+    item = {"type": "agentMessage", "id": "msg_1", "text": "Hel"}
+    (begun,) = translator.notification("item/started", {"item": item})
+    assert begun.delta and begun.fields == {"block_id": "msg_1", "delta": "Hel"}
+    assert translator.notification("item/started", {"item": dict(item, id="msg_2", text="")}) == []
+
+
 def test_reasoning_deltas_become_thinking() -> None:
     translator = CodexTranslator()
     for method in ("item/reasoning/summaryTextDelta", "item/reasoning/textDelta"):
@@ -191,6 +199,16 @@ def test_command_output_deltas_republish_the_block_with_more_output() -> None:
     assert first[0].fields["output"] == "a"
     assert second[0].fields["output"] == "ab"
     assert second[0].fields["status"] == "running"
+
+
+def test_a_command_met_in_the_middle_prints_on_behind_what_it_has() -> None:
+    translator = CodexTranslator()
+    command = {"type": "commandExecution", "id": "exec-2", "command": "ls", "aggregatedOutput": "a"}
+    (begun,) = translator.notification("item/started", {"item": command})
+    (more,) = translator.notification(
+        "item/commandExecution/outputDelta", {"itemId": "exec-2", "delta": "b"}
+    )
+    assert (begun.fields["output"], more.fields["output"]) == ("a", "ab")
 
 
 def test_file_change_items_carry_a_diff_from_either_payload_shape() -> None:

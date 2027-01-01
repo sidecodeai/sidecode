@@ -7,7 +7,9 @@ so a single mapping table covers live sessions and mirrored terminal ones.
 
 from __future__ import annotations
 
+import json
 import re
+from dataclasses import dataclass
 from typing import Any
 
 from ...models import now_ms
@@ -20,6 +22,11 @@ from .reads import files_read
 _SNAKE = re.compile(r"_([a-z0-9])")
 MAX_OUTPUT_CHARS = 200_000
 MAX_ERROR_CHARS = 2000
+# How much of the end of a known output is looked for in a later look at it.
+OUTPUT_PROBE = 200
+# The longest item, as JSON, that is left to the next client while it is under way. A patch can hold
+# whole files; it comes whole with its end.
+MAX_LEFT_CHARS = 64 * 1024
 
 _TOOL_KIND_BY_ITEM = {
     "commandExecution": "shell",
@@ -116,6 +123,30 @@ def _reason(holder: dict[str, Any]) -> str:
     return str(error.get("message") or "")[:MAX_ERROR_CHARS] if isinstance(error, dict) else ""
 
 
+@dataclass(slots=True)
+class Begun:
+    """What has been told of an item that is under way."""
+
+    started_at: int
+    # The item as it stood last, unless it is not known or too long to keep.
+    item: dict[str, Any] | None = None
+    output: str = ""
+    # How many characters of its text have gone out.
+    said: int = 0
+
+
+def _beyond(known: str, latest: str) -> str:
+    """What a later look at an output has after the part that is known.
+
+    A long output is given by its last characters alone, which may begin within the known part.
+    """
+    if latest.startswith(known):
+        return latest[len(known) :]
+    probe = known[-OUTPUT_PROBE:]
+    found = latest.rfind(probe)
+    return latest[found + len(probe) :] if found >= 0 else latest
+
+
 class CodexTranslator:
     """Stateful per-thread mapping from Codex events to protocol events."""
 
@@ -133,13 +164,36 @@ class CodexTranslator:
         # A review runs as a turn of its own on this thread, and the brief the
         # reviewer is given arrives as a `userMessage` item. Nobody typed it, so
         # it is not a bubble (A27).
-        self._reviewing = False
+        self.reviewing = False
         # The failure last told and the turn it was of, which the end of that
         # turn carries once more.
-        self._told: tuple[str, str] | None = None
+        self.told: tuple[str, str] | None = None
         self._started_at: dict[str, int] = {}
         self._items: dict[str, dict[str, Any]] = {}
         self._output: dict[str, str] = {}
+        # How many characters of a streamed item have gone out.
+        self._said: dict[str, int] = {}
+
+    def begun(self, item_id: str) -> Begun:
+        """How far an item that is under way has been told, which the next client goes on from."""
+        item = self._items.get(item_id)
+        if item is not None and len(json.dumps(item)) > MAX_LEFT_CHARS:
+            item = None
+        return Begun(
+            started_at=self._started_at.get(item_id) or now_ms(),
+            item=item,
+            output=self._output.get(item_id, ""),
+            said=self._said.get(item_id, 0),
+        )
+
+    def go_on_with(self, item_id: str, begun: Begun) -> None:
+        """Take an item up where the last client's translator left it (A86)."""
+        self._started_at[item_id] = begun.started_at
+        self._said[item_id] = begun.said
+        if begun.item is not None:
+            self._items[item_id] = begun.item
+        if begun.output:
+            self._output[item_id] = begun.output
 
     def pending_change(self, item_id: str) -> dict[str, Any]:
         """What a patch that was streamed gives its approval, a `title` and a `diff`, or nothing."""
@@ -182,6 +236,7 @@ class CodexTranslator:
         item_id = str(data.get("itemId") or "")
         if not delta or not item_id:
             return []
+        self._said[item_id] = self._said.get(item_id, 0) + len(delta)
         return [Emit(kind, {"block_id": item_id, "delta": delta}, delta=True)]
 
     def _output_delta(self, data: dict[str, Any]) -> list[Emit]:
@@ -214,7 +269,7 @@ class CodexTranslator:
         if data.get("willRetry"):
             return []
         reason = _reason(data) or "codex error"
-        self._told = (str(data.get("turnId") or self.turn_id or ""), reason)
+        self.told = (str(data.get("turnId") or self.turn_id or ""), reason)
         return [Emit("error", {"message": reason})]
 
     def _turn_completed(self, turn: dict[str, Any]) -> list[Emit]:
@@ -237,9 +292,10 @@ class CodexTranslator:
             fields["usage"] = dict(self.usage)
         self.turn_id = None
         emits = [Emit("turn_completed", fields)]
-        reason = _reason(turn)
-        if reason and (str(turn.get("id") or ""), reason) != self._told:
-            emits.insert(0, Emit("error", {"message": reason}))
+        failure = (str(turn.get("id") or ""), _reason(turn))
+        if failure[1] and failure != self.told:
+            self.told = failure
+            emits.insert(0, Emit("error", {"message": failure[1]}))
         return emits
 
     def _token_usage(self, usage: dict[str, Any]) -> list[Emit]:
@@ -260,6 +316,31 @@ class CodexTranslator:
 
     # ------------------------------------------------------------ item feed
 
+    def again(self, raw: dict[str, Any]) -> list[Emit]:
+        """An item that is under way, told of once more as if it began.
+
+        Codex does that for a client that comes back to a thread, and gives the text or the output
+        the item has come to. What of it has not gone out goes out now, as the deltas that were
+        missed; nothing else in it is news.
+        """
+        item = normalise(raw)
+        item_id, kind = str(item.get("id") or ""), item_type(item)
+        if kind == "agentMessage":
+            return self._unsaid(item_id, item)
+        if kind in _TOOL_KIND_BY_ITEM:
+            # One that was too long to be left is here again, whole.
+            self._items.setdefault(item_id, item)
+        if kind != "commandExecution":
+            return []
+        latest = str(item.get("aggregatedOutput") or "")
+        missed = _beyond(self._output.get(item_id, ""), latest)
+        return self._output_delta({"itemId": item_id, "delta": missed})
+
+    def _unsaid(self, item_id: str, item: dict[str, Any]) -> list[Emit]:
+        """What has not gone out of a message under way: nothing, unless it is met in the middle."""
+        rest = str(item.get("text") or "")[self._said.get(item_id, 0) :]
+        return self._delta("assistant_text", {"itemId": item_id, "delta": rest})
+
     def item(
         self, raw: dict[str, Any], completed: bool, timestamp: int | None = None
     ) -> list[Emit]:
@@ -268,25 +349,32 @@ class CodexTranslator:
         item_id = str(item.get("id") or "")
         if not item_id:
             return []
-        started_at = self._started_at.setdefault(item_id, int(timestamp or now_ms()))
+        # One that is met at its end says itself when it began.
+        began = item.get("startedAtMs") or timestamp or now_ms()
+        started_at = self._started_at.setdefault(item_id, int(began))
+        if completed:
+            self._said.pop(item_id, None)
         if kind in _TOOL_KIND_BY_ITEM:
             self._items[item_id] = item
             if completed:
                 self._output.pop(item_id, None)
-            elif self._output.get(item_id) and not item.get("aggregatedOutput"):
+            elif item.get("aggregatedOutput"):
+                # One that is met in the middle, whose output goes on behind this.
+                self._output[item_id] = str(item["aggregatedOutput"])[-MAX_OUTPUT_CHARS:]
+            elif self._output.get(item_id):
                 item = dict(item, aggregatedOutput=self._output[item_id])
 
         if kind in _NOTICES:
             if kind == "enteredReviewMode":
-                self._reviewing = True
+                self.reviewing = True
             elif kind == "exitedReviewMode":
-                self._reviewing = False
+                self.reviewing = False
             # The item arrives twice, and a `notice` owns no block to replace,
             # so only the completion of it is published.
             return [Emit("notice", {"level": "info", "text": _NOTICES[kind]})] if completed else []
 
         if kind == "userMessage":
-            if not self._mirror_user_messages or self._reviewing:
+            if not self._mirror_user_messages or self.reviewing:
                 return []
             text = text_of(item.get("content"))
             if not text:
@@ -299,7 +387,7 @@ class CodexTranslator:
             ]
         if kind == "agentMessage":
             if not completed:
-                return []
+                return self._unsaid(item_id, item)
             text = str(item.get("text") or "") or text_of(item.get("content"))
             if not text:
                 return []

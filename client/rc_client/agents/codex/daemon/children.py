@@ -10,6 +10,7 @@ parent's timeline gives for them when it does not.
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass, field
 from typing import Any
 
 from ..translate import item_type
@@ -130,6 +131,19 @@ def _text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+@dataclass(slots=True)
+class HeldTurn:
+    """A parent turn that ended while the subagents it started were still working.
+
+    Working means all of it: the turn is not over, so none of what its end
+    would carry is published until the last child has finished.
+    """
+
+    stop_reason: str
+    usage: dict[str, Any] = field(default_factory=dict)
+    limit: Any = None
+
+
 class ChildWatch:
     """The children of one session that are still working."""
 
@@ -163,6 +177,16 @@ class ChildWatch:
 
     def forget(self) -> None:
         self._seen.clear()
+
+    def ages(self) -> dict[str, float]:
+        """How many seconds ago each was last heard at work, for the next client (A86)."""
+        now = time.monotonic()
+        return {child_id: now - seen for child_id, seen in self._seen.items()}
+
+    def take_up(self, ages: dict[str, float]) -> None:
+        """Watch those the last client did; the time without one is no silence of theirs."""
+        now = time.monotonic()
+        self._seen = {child_id: now - age for child_id, age in ages.items()}
 
     def _drop_stale(self) -> None:
         cutoff = time.monotonic() - self._stale_after

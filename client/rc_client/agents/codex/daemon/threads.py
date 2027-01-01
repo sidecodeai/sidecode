@@ -47,6 +47,15 @@ def is_unloaded(status: Any) -> bool:
     return isinstance(status, dict) and status.get("type") == "notLoaded"
 
 
+def root_turn(turn: dict[str, Any]) -> str:
+    """The id of the turn this one is a part of, which is its own unless it is a review's.
+
+    A review is asked for in one turn and runs in another inside it. That one begins, and has the
+    work. What was found is the first one's again, and so is the end.
+    """
+    return str(turn.get("rootTurnId") or turn.get("id") or "")
+
+
 def parent_of(thread: dict[str, Any]) -> str | None:
     """The thread that spawned this one, when a subagent runs in it.
 

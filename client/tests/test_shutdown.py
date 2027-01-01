@@ -39,6 +39,7 @@ PARTS = [
     "hub.resumes.stop",
     "hub.come_to_rest",
     "mirror.stop",
+    "codex.quiesce",
     "attach.stop",
     "_write_down",
     "codex.stop",

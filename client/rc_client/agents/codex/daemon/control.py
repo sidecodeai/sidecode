@@ -19,10 +19,13 @@ from typing import Any
 
 from ....helper_process import run_helper
 from ....logging_setup import logger
+from .server_process import in_a_user_service
 
 log = logger("rc_client.codex.daemon.control")
 
 COMMAND_TIMEOUT = 60.0
+# Has the user's systemd run the command that follows in a scope of its own.
+IN_A_SCOPE = ("systemd-run", "--user", "--scope", "--quiet", "--")
 
 
 @dataclass(slots=True)
@@ -49,10 +52,11 @@ class DaemonVersion:
         return bool(self.app_server and self.managed and self.app_server != self.managed)
 
 
-async def run(binary: str, subcommand: str) -> tuple[bool, str]:
+async def run(binary: str, subcommand: str, *, through: tuple[str, ...] = ()) -> tuple[bool, str]:
     """One `codex app-server daemon <subcommand>`, with its output."""
     try:
         done = await run_helper(
+            *through,
             binary,
             "app-server",
             "daemon",
@@ -64,6 +68,21 @@ async def run(binary: str, subcommand: str) -> tuple[bool, str]:
         return False, f"could not run `codex app-server daemon {subcommand}`: {exc}"
     text = done.out.decode("utf-8", "replace").strip()
     return done.code == 0, text[-2000:]
+
+
+async def _launch(binary: str, subcommand: str) -> tuple[bool, str]:
+    """A subcommand that starts an app-server, which is to outlive the service this client is (A86).
+
+    Left in the control group of the service it would end, and so would the turns in it, each time
+    the client restarts. Where the user's systemd gives it no scope it is started there all the
+    same, and an update waits for its turns.
+    """
+    if in_a_user_service():
+        ok, text = await run(binary, subcommand, through=IN_A_SCOPE)
+        if ok:
+            return ok, text
+        log.debug("no scope for the codex daemon", subcommand=subcommand, error=text[:200])
+    return await run(binary, subcommand)
 
 
 def parse(text: str) -> dict[str, Any]:
@@ -106,7 +125,7 @@ async def bootstrap(binary: str) -> tuple[bool, str]:
 
 async def start(binary: str) -> tuple[bool, str]:
     """`daemon start`: brings the daemon up, or says it was already running."""
-    ok, text = await run(binary, "start")
+    ok, text = await _launch(binary, "start")
     if not ok:
         return False, text
     return True, str(parse(text).get("status") or "started")
@@ -114,7 +133,7 @@ async def start(binary: str) -> tuple[bool, str]:
 
 async def restart(binary: str) -> tuple[bool, str]:
     """`daemon restart`: the only command that clears a version drift."""
-    ok, text = await run(binary, "restart")
+    ok, text = await _launch(binary, "restart")
     if not ok:
         return False, text
     return True, str(parse(text).get("status") or "restarted")

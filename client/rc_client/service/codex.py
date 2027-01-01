@@ -48,6 +48,8 @@ PLIST_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 """
 
+# `KillMode=process`, because `daemon start` returns at once and leaves the app-server running.
+# systemd takes that for the end of the service, and would end the app-server with it.
 UNIT_TEMPLATE = """[Unit]
 Description=Shared Codex app-server daemon for SideCode
 After=default.target
@@ -55,6 +57,7 @@ After=default.target
 [Service]
 Type=simple
 ExecStart={executable} app-server daemon start
+KillMode=process
 Restart=always
 RestartSec={interval}
 

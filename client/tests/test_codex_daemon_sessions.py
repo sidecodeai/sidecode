@@ -13,6 +13,7 @@ import pytest
 
 from rc_client.agents.codex import provenance
 from rc_client.agents.codex.daemon import approvals, children, terminals, threads
+from rc_client.agents.codex.daemon import service as service_module
 from rc_client.agents.codex.daemon.repair import DaemonRepair, SafetyCheck
 from rc_client.agents.codex.daemon.service import CodexDaemonService, thread_config
 from rc_client.agents.codex.daemon.session import CodexDaemonSession
@@ -1196,6 +1197,44 @@ async def test_a_daemon_bootstrapped_later_switches_the_mode_without_a_restart(
         registry.close()
 
 
+async def test_the_apps_hear_of_a_daemon_that_the_last_look_missed(
+    tmp_path: Path, socket_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The installer restarts it a moment after the device has reached it, and a look at the
+    agents may fall in between."""
+    socket = socket_dir / "missed.sock"
+    monkeypatch.setenv("RC_CODEX_DAEMON_SOCKET", str(socket))
+    [codex] = agents()
+    found: list[AgentInfo] = []
+    looks: list[bool] = []
+
+    async def publish(frame: dict[str, Any]) -> None:
+        return None
+
+    async def look() -> None:
+        looks.append(service.ready)
+        found[:] = [replace(codex, attach_ready=service.ready)]
+
+    registry = Registry(tmp_path / "state.sqlite3")
+    server = FakeDaemon(socket)
+    service = CodexDaemonService(SessionHub(registry, publish, "dev-1", lambda: found), "0", look)
+    try:
+        await server.start()
+        await service.tick("/bin/codex")
+        # As it is found, and as it is before anybody has looked.
+        for known in (list(found), []):
+            found[:] = known
+            await service.tick("/bin/codex")
+        assert looks == [True]
+        found[:] = [replace(codex, attach_ready=False)]
+        await service.tick("/bin/codex")
+        assert (looks, found[0].attach_ready) == ([True, True], True)
+    finally:
+        await service.stop()
+        await server.stop()
+        registry.close()
+
+
 async def test_an_option_the_block_never_offered_is_a_bad_request(harness: Harness) -> None:
     """PROTOCOL 6.3: `elsewhere` and anything else unoffered is rejected, not obeyed."""
     await started(harness, loaded=[THREAD])
@@ -1711,6 +1750,22 @@ async def test_the_scan_starts_the_daemon_before_it_tries_to_connect(
     finally:
         await service.stop()
         registry.close()
+
+
+async def test_a_daemon_that_ended_is_started_again(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The client that lost it only dials, and nobody else starts one; a restart is waited for."""
+    monkeypatch.setattr(service_module, "RECONNECT_GRACE", 0.3)
+    healer = harness.service._repair = RecordingRepair()
+    await started(harness, loaded=[THREAD])
+    await harness.daemon.stop()
+    await settle(lambda: not harness.service.ready)
+    await harness.service.tick("/bin/codex")
+    assert healer.ensured == 0
+    await asyncio.sleep(0.35)
+    await harness.service.tick("/bin/codex")
+    assert healer.ensured == 1
 
 
 async def test_a_connected_device_looks_for_a_version_drift_on_the_scan(

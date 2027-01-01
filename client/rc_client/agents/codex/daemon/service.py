@@ -15,6 +15,7 @@ import os
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterator
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from ....errors import RcError
@@ -28,12 +29,14 @@ from ..holding import terminal_holding
 from ..models import ModelCatalog, catalog_cache
 from . import dialogs, terminals, threads
 from .children import ChildIndex, started_child
+from .joining import Joinings
 from .repair import DaemonRepair
 from .rpc import DaemonClient, NoReply, is_a_joining
 from .session import CodexDaemonSession
 from .transport import socket_exists
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
+    from ....sessions.carried import Carried
     from ....sessions.hub import SessionEntry, SessionHub
 
 log = logger("rc_client.codex.daemon.service")
@@ -72,6 +75,9 @@ ATTEMPT_BACKOFF = (25.0, 60.0, 120.0, 300.0)
 RECONNECT_GRACE = 15.0
 # How often a wait for a reconnecting client looks again.
 SETTLE_POLL = 0.1
+# How long what Codex has said may take to be dealt with as the client stops (A86).
+REST_WITHIN = 2.0
+REST_POLL = 0.02
 
 
 def thread_config() -> dict[str, Any] | None:
@@ -196,6 +202,8 @@ class CodexDaemonService:
         # Whether the index has been read since the daemon answered, so that the
         # threads it serves are known before the mirror reads their rollouts.
         self._read_index = False
+        # The sessions of the last client that are catching up with their threads (A86).
+        self._joinings = Joinings()
 
     # ------------------------------------------------------------- lifecycle
 
@@ -235,8 +243,12 @@ class CodexDaemonService:
         return True
 
     def knows(self, thread_id: str) -> bool:
-        """Whether this thread is the daemon's, so the rollout mirror leaves it alone."""
-        return thread_id in self._known
+        """Whether this thread is the daemon's, so the rollout mirror leaves it alone.
+
+        One the last client followed there is, before this one has reached the daemon (A86).
+        """
+        entry = self.hub.entries.get(thread_id)
+        return thread_id in self._known or (entry is not None and entry.carried is not None)
 
     def has_loaded(self, thread_id: str) -> bool:
         """Whether the thread runs in the daemon, by its last word, and not only in its index."""
@@ -383,15 +395,97 @@ class CodexDaemonService:
         self._client = client
         self._unanswered = 0
         self._retry_at = 0.0
+        self._go_on()
         return True
 
+    async def quiesce(self) -> None:
+        """Take in nothing more, once what Codex has said so far is dealt with (A86).
+
+        The client is stopping. What Codex says from here on is for the next one, which goes on
+        from where the sessions are when this returns.
+        """
+        await self._stop_reaching()
+        client = self._client
+        if client is None:
+            return
+        client.stop_listening()
+        followed = [
+            (entry.channel, entry.runner)
+            for entry in self.hub.entries.values()
+            if isinstance(entry.runner, CodexDaemonSession)
+        ]
+        for _, runner in followed:
+            runner.stop_serving()
+        deadline = time.monotonic() + REST_WITHIN
+        while (client.handling or self._reading) and time.monotonic() < deadline:
+            await asyncio.sleep(REST_POLL)
+        reading = list(self._reading.values())
+        for task in reading:
+            task.cancel()
+        await asyncio.gather(client.cut_off(), *reading, return_exceptions=True)
+        for channel, _ in followed:
+            await channel.flush_all()
+
     async def stop(self) -> None:
-        attempt, self._attempt = self._attempt, None
-        if attempt is not None:
-            attempt.cancel()
+        """Let go of the daemon, and of every session in the way that `hub.written_down` tells."""
+        await self._stop_reaching()
+        for entry in list(self.hub.entries.values()):
+            runner = entry.runner
+            if isinstance(runner, CodexDaemonSession) and not self.hub.written_down(entry):
+                await runner.expire_cards()
         client, self._client = self._client, None
         if client is not None:
             await client.close()
+
+    async def _stop_reaching(self) -> None:
+        attempt, self._attempt = self._attempt, None
+        if attempt is not None:
+            attempt.cancel()
+        await self._joinings.stop()
+
+    # ---------------------------------------- what the last client left (A86)
+
+    def _go_on(self) -> None:
+        """Give the sessions whose turn went on without a client their runners again.
+
+        The daemon has just been reached, and nothing it says has been heard yet. One that cannot
+        be taken up spoils no other: the hub lets it go in the end.
+        """
+        for thread_id, entry in list(self.hub.entries.items()):
+            carried = entry.carried
+            if carried is None or entry.session.agent != "codex":
+                continue
+            try:
+                runner = self.session_for(entry, resume=thread_id)
+                runner.take_up(carried.runner)
+            except Exception:
+                log.exception("a codex session the last client left could not be taken up")
+                continue
+            entry.runner, entry.carried = runner, None
+            self._know(thread_id)
+            self._loaded.add(thread_id)
+            for child_id in runner.subagents:
+                self._children.remember(child_id, thread_id)
+            self._joinings.begin(runner, partial(self._let_go, entry, runner, carried))
+
+    async def _let_go(
+        self, entry: SessionEntry, runner: CodexDaemonSession, carried: Carried
+    ) -> None:
+        """Codex does not have the thread any more, so the session is given back to the hub."""
+        if entry.runner is not runner:
+            return
+        await runner.close()
+        entry.runner, entry.carried = None, carried
+        self._forget(entry.session.session_id)
+        await self.hub.let_carried_go(entry)
+
+    def _is_joining(self, thread_id: str) -> bool:
+        """Whether a session has still to catch up, and finds out itself what became of its thread.
+
+        What Codex says of the thread until then changes nothing.
+        """
+        session = self._session(thread_id)
+        return session is not None and session.behind
 
     async def tick(self, binary: str | None) -> None:
         """Keep the daemon, the mode and the thread index current, on the scan interval.
@@ -408,10 +502,14 @@ class CodexDaemonService:
                 await asyncio.shield(attempt)
         if self.ready:
             await self.refresh()
+            await self._look_again()
             await self._repair.check_drift(self._restart_safe)
             return
         if self._client is not None:
-            # The client is reconnecting on its own backoff.
+            # The client is reconnecting on its own backoff, and finds a daemon that is started
+            # meanwhile: one that has not come back by itself has ended.
+            if not self.attempting:
+                await self._repair.ensure_running()
             return
         if time.monotonic() < self._retry_at:
             # Its socket was there and nothing answered on it: left alone for a while.
@@ -428,6 +526,21 @@ class CodexDaemonService:
         if self._on_mode_change is not None:
             await self._on_mode_change()
 
+    async def _look_again(self) -> None:
+        """Have the agents looked at again when the last look at them missed the daemon.
+
+        The installer restarts it a moment after the device has reached it, for one, and a look
+        that falls in between has the apps say that Codex must be set up on the device first. The
+        next one is a quarter of an hour away.
+        """
+        try:
+            missed = not self.hub.agent_info("codex").attach_ready
+        except RcError:
+            # Nobody has looked yet.
+            return
+        if missed and self._on_mode_change is not None:
+            await self._on_mode_change()
+
     async def _restart_safe(self) -> bool:
         """Whether restarting the daemon right now would interrupt somebody.
 
@@ -440,6 +553,9 @@ class CodexDaemonService:
         for entry in list(self.hub.entries.values()):
             runner = entry.runner
             if isinstance(runner, CodexDaemonSession) and (runner.busy or runner.terminal_holds):
+                return False
+            if entry.carried is not None:
+                # The last client left a turn that nobody has come back to (A86).
                 return False
         scan = await self._scan_terminals()
         return scan.complete and not scan.cwds
@@ -619,7 +735,7 @@ class CodexDaemonService:
         seen = {summary.thread_id for summary in page}
         cutoff = None if complete else min(summary.updated_at for summary in page)
         for thread_id in sorted(set(self._known) - seen - live):
-            if self._known.get(thread_id, listed_at) >= listed_at:
+            if self._known.get(thread_id, listed_at) >= listed_at or self._is_joining(thread_id):
                 continue
             entry = self.hub.entries.get(thread_id)
             if entry is None:
@@ -1019,6 +1135,9 @@ class CodexDaemonService:
         if entry.ending:
             # A close from an app is ending the terminal's TUI (A61); it says what happened.
             return
+        if entry.carried is not None or self._is_joining(entry.session.session_id):
+            # It is the last client's word until the thread has been heard (A86).
+            return
         runner = entry.runner if isinstance(entry.runner, CodexDaemonSession) else None
         loaded = entry.session.session_id in self._loaded or (
             runner is not None and runner.subscribed
@@ -1197,6 +1316,8 @@ class CodexDaemonService:
         record stays where it is — closed here, it is the row in the Archive —
         and a message sent to it later unarchives the thread and resumes it.
         """
+        if self._is_joining(thread_id):
+            return
         closed_here = self.is_closing(thread_id)
         self._forget(thread_id)
         entry = self.hub.entries.get(thread_id)
@@ -1222,6 +1343,8 @@ class CodexDaemonService:
         self._quiet.pop(thread_id, None)
 
     async def _thread_closed(self, thread_id: str) -> None:
+        if self._is_joining(thread_id):
+            return
         self._loaded.discard(thread_id)
         self._quiet.pop(thread_id, None)
         closed_here = self._closing.pop(thread_id, None) is not None
@@ -1257,7 +1380,7 @@ class CodexDaemonService:
         """Re-resume everything we were following and backfill what we missed."""
         for entry in list(self.hub.entries.values()):
             runner = entry.runner
-            if not isinstance(runner, CodexDaemonSession):
+            if not isinstance(runner, CodexDaemonSession) or runner.behind:
                 continue
             try:
                 await runner.resubscribe()

@@ -4,6 +4,12 @@ Approvals and questions arrive as JSON-RPC *requests* that stay open until
 somebody answers, and they fan out to every client subscribed to the thread, so
 the terminal may answer one before we do. Keeping that waiting in its own object
 keeps the turn stream in `session.py` free of it.
+
+A card outlives the client that shows it (A86). The client leaves the request
+unanswered as it stops, and Codex sends it again to the next one that resumes
+the thread. That one has the card already, and knows by the item it is about
+that it is the same: the apps see nothing of it, and an answer to the card that
+came first is given then.
 """
 
 from __future__ import annotations
@@ -11,7 +17,8 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Callable
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from ....errors import RcError
 from ....events import approval_reason, fits_input
@@ -28,9 +35,19 @@ QUESTION_METHOD = "item/tool/requestUserInput"
 # An MCP server asking for a person's word, which Codex 0.163 also uses for the
 # approval of an MCP tool call. Only a terminal can answer one today.
 ELICITATION_METHOD = "mcpServer/elicitation/request"
+# How often a wait for Codex to ask again looks at the cards.
+POLL = 0.05
 
 ChangeLookup = Callable[[str], dict[str, Any]]
 BusyCheck = Callable[[], bool]
+Kind = Literal["approval", "question"]
+# What a session with an open card waits for.
+WAITS: dict[Kind, Literal["needs_approval", "needs_input"]] = {
+    "approval": "needs_approval",
+    "question": "needs_input",
+}
+# What a request is given in place of an answer when it is left to the next client.
+LEFT: dict[str, Any] = {"left": True}
 
 
 def presents(method: str) -> bool:
@@ -100,6 +117,47 @@ def fallback_decisions(method: str) -> tuple[str, ...]:
     return (approvals.ACCEPT, approvals.CANCEL)
 
 
+def subject_of(params: dict[str, Any]) -> tuple[str, str]:
+    """What a request is about: the item, and the part of it that is approved by itself."""
+    return str(params.get("itemId") or ""), str(params.get("approvalId") or "")
+
+
+@dataclass(slots=True)
+class Card:
+    """One request a person is asked to decide, and the block that shows it."""
+
+    method: str
+    subject: tuple[str, str]
+    block: dict[str, Any]
+    daemon_id: Any
+    reply: asyncio.Future[dict[str, Any]]
+    # Whether Codex waits for this client's answer. For a card that the last
+    # client left it does not before it has asked this one.
+    raised: bool = True
+
+    @property
+    def request_id(self) -> str:
+        return str(self.block["request_id"])
+
+    @property
+    def kind(self) -> Kind:
+        return "question" if self.method == QUESTION_METHOD else "approval"
+
+    def is_about(self, daemon_id: Any, method: str, subject: tuple[str, str]) -> bool:
+        """Whether a request is the one this card shows, asked again.
+
+        Codex counts its requests anew when it starts, so the number says it
+        only where a request names no item.
+        """
+        if self.method != method or self.subject != subject:
+            return False
+        return bool(subject[0]) or self.daemon_id == daemon_id
+
+
+def _future() -> asyncio.Future[dict[str, Any]]:
+    return asyncio.get_running_loop().create_future()
+
+
 class DialogDesk:
     """The open approvals and questions of one thread, and how they end."""
 
@@ -115,9 +173,9 @@ class DialogDesk:
         self._cwd = cwd
         self._busy = busy
         self._pending_change = pending_change
-        self._waiting: dict[str, asyncio.Future[dict[str, Any]]] = {}
-        self._daemon_ids: dict[str, Any] = {}
-        self._offers: dict[str, approvals.ApprovalOptions] = {}
+        self._cards: dict[str, Card] = {}
+        # Whether the requests have been left to the next client (A86).
+        self._left = False
 
     # ------------------------------------------------------------- inbound
 
@@ -126,147 +184,257 @@ class DialogDesk:
             # Whatever else the daemon asks was meant for another client, and an
             # error from here would answer it for them.
             raise NoReply(f"the apps cannot answer {method}")
-        if method == QUESTION_METHOD:
-            return await self._question(daemon_id, params)
-        return await self._approval(daemon_id, method, params)
+        if self._left:
+            raise NoReply("left to the next client")
+        card = self._asked_before(daemon_id, method, params)
+        known = card is not None
+        if card is None:
+            card = self._card(daemon_id, method, params)
+        card.daemon_id, card.raised = daemon_id, True
+        try:
+            if not known:
+                await self._show(card)
+            outcome = await self._outcome(card)
+            conclude = self._answered if card.kind == "question" else self._decided
+            result = await conclude(card, params, outcome)
+        except BaseException:
+            if not self._left:
+                self._cards.pop(card.request_id, None)
+            raise
+        self._cards.pop(card.request_id, None)
+        return result
 
     async def resolved_elsewhere(self, daemon_id: Any) -> None:
         """`serverRequest/resolved`: somebody else answered this prompt first."""
-        for request_id, known in list(self._daemon_ids.items()):
-            if known != daemon_id:
-                continue
-            future = self._waiting.get(request_id)
-            if future is not None and not future.done():
-                future.set_result({"elsewhere": True})
-            return
+        for card in self._cards.values():
+            if card.raised and card.daemon_id == daemon_id and not card.reply.done():
+                card.reply.set_result({"elsewhere": True})
+                return
 
     # ------------------------------------------------------------ outbound
 
     async def approve(self, request_id: str, option_id: str, message: str | None) -> bool:
-        future = self._waiting.get(request_id)
-        if future is None or future.done():
+        card = self._open(request_id, "approval")
+        if card is None:
             return False
-        offered = self._offers.get(request_id)
-        if offered is not None and not offered.offers(option_id):
+        if option_id not in {option["id"] for option in card.block["options"]}:
             # PROTOCOL 6.3: an id the block never offered, `elsewhere` included,
             # is a bad request rather than a quiet refusal of the tool call.
             raise RcError("bad_request", f"this approval does not offer {option_id}")
-        future.set_result({"option_id": option_id, "message": message})
+        card.reply.set_result({"option_id": option_id, "message": message})
         return True
 
     async def answer(self, request_id: str, answers: dict[str, Any]) -> bool:
-        future = self._waiting.get(request_id)
-        if future is None or future.done():
+        card = self._open(request_id, "question")
+        if card is None:
             return False
-        future.set_result({"answers": answers})
+        card.reply.set_result({"answers": answers})
         return True
 
     def deny_all(self) -> None:
         """Stop waiting on every prompt, refusing each: the turn is being stopped."""
-        for request_id, future in list(self._waiting.items()):
-            if not future.done():
-                future.set_result({"option_id": approvals.DENY, "answers": None})
-            self._waiting.pop(request_id, None)
+        for card in self._cards.values():
+            if not card.reply.done():
+                card.reply.set_result({"option_id": approvals.DENY, "answers": None})
 
     def cancel_all(self) -> None:
-        for future in self._waiting.values():
-            if not future.done():
-                future.cancel()
-        self._waiting.clear()
-        self._daemon_ids.clear()
-        self._offers.clear()
+        for card in self._cards.values():
+            card.reply.cancel()
+        self._cards.clear()
+
+    def _open(self, request_id: str, kind: Kind) -> Card | None:
+        card = self._cards.get(request_id)
+        return card if card is not None and card.kind == kind and not card.reply.done() else None
+
+    # ----------------------------------------------- from client to client
+
+    def leave(self) -> None:
+        """Stop waiting, and answer nothing: every request is the next client's (A86)."""
+        self._left = True
+        for card in self._cards.values():
+            if card.reply.done():
+                continue
+            waiting, card.reply, card.raised = card.reply, _future(), False
+            waiting.set_result(LEFT)
+
+    def left(self) -> list[dict[str, Any]]:
+        """The open cards as JSON values, each with the answer that Codex has still to get."""
+        return [
+            {
+                "method": card.method,
+                "subject": list(card.subject),
+                "block": card.block,
+                "daemon_id": card.daemon_id,
+                "answer": _given(card.reply),
+            }
+            for card in self._cards.values()
+        ]
+
+    def take_up(self, cards: list[dict[str, Any]]) -> None:
+        """Have the cards the last client left; Codex asks about each of them again.
+
+        One that cannot be read is no card: the apps show it until the turn ends.
+        """
+        for packed in cards:
+            try:
+                item, part = packed["subject"]
+                card = Card(
+                    method=str(packed["method"]),
+                    subject=(str(item), str(part)),
+                    block=dict(packed["block"]),
+                    daemon_id=packed.get("daemon_id"),
+                    reply=_future(),
+                    raised=False,
+                )
+                request_id = card.request_id
+            except (KeyError, TypeError, ValueError):
+                log.warning("a card the last client left could not be read")
+                continue
+            if packed.get("answer"):
+                card.reply.set_result(dict(packed["answer"]))
+            self._cards[request_id] = card
+
+    def shows(self, daemon_id: Any, method: str, params: dict[str, Any]) -> bool:
+        """Whether the apps have the card for this request from the last client."""
+        return self._asked_before(daemon_id, method, params) is not None
+
+    async def hear_again(self, within: float) -> None:
+        """Give Codex so long to ask again about what the last client left; the rest is over."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + within
+        while loop.time() < deadline and not all(card.raised for card in self._cards.values()):
+            await asyncio.sleep(POLL)
+        await self.expire_unasked()
+
+    async def expire_unasked(self) -> None:
+        """Say of the cards nobody waits with any more that they are over."""
+        over = [card for card in self._cards.values() if not card.raised]
+        for card in over:
+            del self._cards[card.request_id]
+            await self._channel.emit(card.kind, status="expired", **card.block)
+        if over:
+            await self.settle()
+
+    def _asked_before(self, daemon_id: Any, method: str, params: dict[str, Any]) -> Card | None:
+        subject = subject_of(params)
+        return next(
+            (
+                card
+                for card in self._cards.values()
+                if not card.raised and card.is_about(daemon_id, method, subject)
+            ),
+            None,
+        )
 
     # -------------------------------------------------------------- waiting
 
-    async def _wait(self, request_id: str, daemon_id: Any) -> dict[str, Any] | None:
-        future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
-        self._waiting[request_id] = future
-        self._daemon_ids[request_id] = daemon_id
+    def _card(self, daemon_id: Any, method: str, params: dict[str, Any]) -> Card:
+        """The card for a request nobody has been shown."""
+        request_id = str(uuid.uuid4())
+        block: dict[str, Any]
+        if method == QUESTION_METHOD:
+            block = {
+                "block_id": f"question:{request_id}",
+                "request_id": request_id,
+                "questions": question_blocks(params),
+            }
+        else:
+            block = {
+                "block_id": f"approval:{request_id}",
+                "request_id": request_id,
+                **approval_block(method, params, self._cwd),
+                "options": _options(method, params).wire(),
+            }
+            if method == approvals.FILE_CHANGE_METHOD:
+                block.update(self._pending_change(str(params.get("itemId") or "")))
+            block.update(approval_reason(params.get("reason"), block["title"]))
+        card = Card(method, subject_of(params), block, daemon_id, _future())
+        self._cards[request_id] = card
+        return card
+
+    async def _show(self, card: Card) -> None:
+        await self._channel.emit(card.kind, status="pending", **card.block)
+        await self._channel.set_state(WAITS[card.kind])
+
+    async def _outcome(self, card: Card) -> dict[str, Any] | None:
+        """What the person decided; None when nobody did in time, or the connection went."""
+        if self._left:
+            raise NoReply("left to the next client")
+        reply, outcome = card.reply, None
         try:
-            return await asyncio.wait_for(future, timeout=APPROVAL_TIMEOUT)
+            outcome = await asyncio.wait_for(reply, timeout=APPROVAL_TIMEOUT)
         except TimeoutError:
             return None
         except asyncio.CancelledError:
-            if future.cancelled():
-                return None
-            raise
-        finally:
-            self._waiting.pop(request_id, None)
-            self._daemon_ids.pop(request_id, None)
-            self._offers.pop(request_id, None)
+            if not reply.cancelled():
+                raise
+        if outcome is LEFT:
+            raise NoReply("left to the next client")
+        return outcome
 
-    async def _settle(self) -> None:
+    async def settle(self) -> None:
+        """What the session does now that a card is decided: it may wait for another one."""
+        waiting = next((card for card in self._cards.values() if not card.reply.done()), None)
+        if waiting is not None:
+            await self._channel.set_state(WAITS[waiting.kind])
+            return
         await self._channel.set_state("running" if self._busy() else "idle")
 
     # ------------------------------------------------------------ approvals
 
-    async def _approval(
-        self, daemon_id: Any, method: str, params: dict[str, Any]
+    async def _decided(
+        self, card: Card, params: dict[str, Any], outcome: dict[str, Any] | None
     ) -> dict[str, Any]:
-        request_id = str(uuid.uuid4())
-        options = approvals.build_options(
-            params.get("availableDecisions"), fallback_decisions(method)
-        )
-        base: dict[str, Any] = {
-            "block_id": f"approval:{request_id}",
-            "request_id": request_id,
-            **approval_block(method, params, self._cwd),
-            "options": options.wire(),
-        }
-        self._offers[request_id] = options
-        if method == approvals.FILE_CHANGE_METHOD:
-            base.update(self._pending_change(str(params.get("itemId") or "")))
-        base.update(approval_reason(params.get("reason"), base["title"]))
-        await self._channel.emit("approval", status="pending", **base)
-        await self._channel.set_state("needs_approval")
-        outcome = await self._wait(request_id, daemon_id)
+        """Show what became of an approval, and say it to Codex."""
         if outcome is not None and outcome.get("elsewhere"):
-            await self._resolve(base, approvals.ELSEWHERE, "terminal")
+            await self._resolve(card, approvals.ELSEWHERE, "terminal")
             # Our answer would be discarded silently anyway; say nothing useful.
             return {}
+        options = _options(card.method, params)
         option_id = str(outcome.get("option_id")) if outcome else approvals.DENY
         if not options.offers(option_id):
-            log.warning("unknown codex approval option; denying", method=method)
+            log.warning("unknown codex approval option; denying", method=card.method)
             option_id = approvals.DENY
-        await self._resolve(base, option_id, "remote", resolved=outcome is not None)
-        if method == approvals.PERMISSIONS_METHOD:
+        await self._resolve(card, option_id, "remote", resolved=outcome is not None)
+        if card.method == approvals.PERMISSIONS_METHOD:
             return approvals.permission_reply(option_id, params)
         return approvals.command_reply(options.decisions[option_id])
 
-    async def _resolve(
-        self, base: dict[str, Any], option_id: str, by: str, resolved: bool = True
-    ) -> None:
+    async def _resolve(self, card: Card, option_id: str, by: str, resolved: bool = True) -> None:
         await self._channel.emit(
             "approval",
             status="resolved" if resolved else "expired",
             **({"decision": {"option_id": option_id, "by": by}} if resolved else {}),
-            **base,
+            **card.block,
         )
-        await self._settle()
+        await self.settle()
 
     # ------------------------------------------------------------ questions
 
-    async def _question(self, daemon_id: Any, params: dict[str, Any]) -> dict[str, Any]:
-        request_id = str(uuid.uuid4())
-        questions = question_blocks(params)
-        base = {
-            "block_id": f"question:{request_id}",
-            "request_id": request_id,
-            "questions": questions,
-        }
-        await self._channel.emit("question", status="pending", **base)
-        await self._channel.set_state("needs_input")
-        reply = await self._wait(request_id, daemon_id)
-        if reply is not None and reply.get("elsewhere"):
-            await self._channel.emit("question", status="expired", **base)
-            await self._settle()
+    async def _answered(
+        self, card: Card, params: dict[str, Any], outcome: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """Show what became of a question, and give Codex the answers."""
+        if outcome is not None and outcome.get("elsewhere"):
+            await self._channel.emit("question", status="expired", **card.block)
+            await self.settle()
             return {}
-        answers = (reply or {}).get("answers") or {}
+        questions = card.block["questions"]
+        answers = (outcome or {}).get("answers") or {}
         await self._channel.emit(
             "question",
-            status="resolved" if reply else "expired",
-            **({"answers": shown_answers(questions, answers)} if reply else {}),
-            **base,
+            status="resolved" if outcome else "expired",
+            **({"answers": shown_answers(questions, answers)} if outcome else {}),
+            **card.block,
         )
-        await self._settle()
+        await self.settle()
         return {"answers": answers_payload(questions, answers)}
+
+
+def _options(method: str, params: dict[str, Any]) -> approvals.ApprovalOptions:
+    return approvals.build_options(params.get("availableDecisions"), fallback_decisions(method))
+
+
+def _given(reply: asyncio.Future[dict[str, Any]]) -> dict[str, Any] | None:
+    """The answer a card has got, when Codex may not have it yet."""
+    return reply.result() if reply.done() and not reply.cancelled() else None

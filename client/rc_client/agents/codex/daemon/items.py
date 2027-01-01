@@ -18,12 +18,17 @@ def items_of(answer: dict[str, Any]) -> list[dict[str, Any]]:
     return [entry if isinstance(entry.get("item"), dict) else {"item": entry} for entry in entries]
 
 
-def written_at(entry: dict[str, Any]) -> int | None:
-    """When an entry's item was written, in milliseconds; None when nothing in it says."""
+def stamped_at(entry: dict[str, Any]) -> int | None:
+    """The time an entry gives for its item, its end rather than its beginning, in milliseconds."""
     for holder in (entry, entry["item"]):
         for key in ("completedAtMs", "startedAtMs"):
             stamp = holder.get(key)
             if isinstance(stamp, int) and stamp > 0:
                 return stamp
+    return None
+
+
+def written_at(entry: dict[str, Any]) -> int | None:
+    """When an entry's item was written, in milliseconds; None when nothing in it says."""
     # A turn's id begins with the time the turn did.
-    return opened_at(str(entry.get("turnId") or ""))
+    return stamped_at(entry) or opened_at(str(entry.get("turnId") or ""))

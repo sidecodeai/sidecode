@@ -14,7 +14,6 @@ import time
 import uuid
 from collections import deque
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
 from typing import Any
 
 from ....attachments import (
@@ -39,10 +38,13 @@ from ..errors import CodexError
 from ..models import ModelCatalog, tier_id
 from ..reports import ThreadFacts
 from ..translate import CodexTranslator, item_type, normalise, text_of
-from .children import ChildWatch, child_states
+from . import left, missed
+from .children import ChildWatch, HeldTurn, child_states
 from .dialogs import DialogDesk
 from .roster import CodexRoster
-from .rpc import DaemonClient
+from .rpc import DaemonClient, NoReply
+from .standing import Standing
+from .threads import root_turn
 
 log = logger("rc_client.codex.daemon.session")
 
@@ -61,6 +63,10 @@ COMPLETED_TURNS = 128
 # Notifications that mean something has moved on this thread, so a resume the
 # daemon refused before may be accepted now.
 TURN_BOUNDARIES = frozenset({"turn/started", "turn/completed", "thread/status/changed"})
+# What stands for the id of a turn that was met under way.
+UNHEARD = "unknown:"
+# How long Codex has, once the thread is joined, to ask again about the cards the last client left.
+ASKED_AGAIN = 3.0
 
 
 ControlCallback = Callable[[], Awaitable[None]]
@@ -78,19 +84,6 @@ def archived_refusal(message: str) -> bool:
     unresumable young thread gets.
     """
     return "archived" in message.lower()
-
-
-@dataclass(slots=True)
-class HeldTurn:
-    """A parent turn that ended while the subagents it started were still working.
-
-    Working means all of it: the turn is not over, so none of what its end
-    would carry is published until the last child has finished.
-    """
-
-    stop_reason: str
-    usage: dict[str, Any] = field(default_factory=dict)
-    limit: Any = None
 
 
 class CodexDaemonSession:
@@ -136,6 +129,8 @@ class CodexDaemonSession:
         self._starting = starting
         self._translator = CodexTranslator(cwd=cwd, mirror_user_messages=True)
         self._turn_id: str | None = None
+        # The turn that the one under way is a part of: another one for a review.
+        self._root_turn_id: str | None = None
         self._completed_turn_ids: deque[str] = deque(maxlen=COMPLETED_TURNS)
         self._turn_started_at = 0
         self._interrupting = False
@@ -161,6 +156,14 @@ class CodexDaemonSession:
         self._last_output_flush: dict[str, float] = {}
         self._echoes = EchoLog()
         self._last_item_id: str | None = None
+        self._standing = Standing()
+        # Whether this runner is where the thread is. It is not when the thread
+        # has gone on since the last client stopped, until it has caught up with
+        # it. Then when Codex was last heard, and the task that catches up (A86).
+        self._caught_up = asyncio.Event()
+        self._caught_up.set()
+        self._heard_until: int | None = None
+        self.joining: asyncio.Task[None] | None = None
         self._subscribed = False
         # Whether a resume has already been refused for this thread. A thread
         # with no rollout refuses every time, and asking again on each message
@@ -202,8 +205,13 @@ class CodexDaemonSession:
 
     @property
     def busy(self) -> bool:
-        """Whether this session is working: its own turn, or a subagent's."""
-        return self._turn_id is not None or self._held is not None or self._start_requests > 0
+        """Whether this session is working: its own turn, or a subagent's.
+
+        It counts as working until it has caught up with the thread (A86), so
+        that a message joins the turn there, or waits, and starts no second one.
+        """
+        working = self._turn_id is not None or self._held is not None
+        return working or self._start_requests > 0 or self.behind
 
     @property
     def activity_epoch(self) -> int:
@@ -338,12 +346,7 @@ class CodexDaemonSession:
         thread_id = self._thread_id
         if thread_id is None:
             return False
-        params: dict[str, Any] = {"threadId": thread_id, "excludeTurns": True}
-        if self._thread_config and self._created_here:
-            # Never rewrite the configuration of a thread somebody else started:
-            # a `config` on resume applies to the thread, not to our view of it.
-            params["config"] = self._thread_config
-        result = await self._resume_thread(thread_id, params)
+        result = await self._resume_thread(thread_id, self._resume_params(thread_id))
         if result is None:
             self._subscribed = False
             self._resume_refused = True
@@ -353,6 +356,14 @@ class CodexDaemonSession:
         self._adopt_settings(result)
         await self.backfill()
         return True
+
+    def _resume_params(self, thread_id: str) -> dict[str, Any]:
+        params: dict[str, Any] = {"threadId": thread_id, "excludeTurns": True}
+        if self._thread_config and self._created_here:
+            # Never rewrite the configuration of a thread somebody else started:
+            # a `config` on resume applies to the thread, not to our view of it.
+            params["config"] = self._thread_config
+        return params
 
     async def _resume_thread(self, thread_id: str, params: dict[str, Any]) -> dict[str, Any] | None:
         """`thread/resume`, unarchiving the thread first when that is what it wants.
@@ -407,6 +418,10 @@ class CodexDaemonSession:
 
     async def close(self) -> None:
         """Let go of the thread without unloading it: the terminal may still be there."""
+        joining = self.joining
+        if joining is not None and joining is not asyncio.current_task():
+            joining.cancel()
+            await asyncio.gather(joining, return_exceptions=True)
         self._dialogs.cancel_all()
         thread_id = self._thread_id
         if thread_id is not None and self._subscribed and self._client.connected:
@@ -437,6 +452,133 @@ class CodexDaemonSession:
             except RcError as exc:
                 log.warning("codex refused to archive a closed thread", error=exc.message[:200])
         await self.close()
+
+    # ------------------------------------------------- from client to client
+
+    @property
+    def outlives_client(self) -> bool:
+        """Whether Codex goes on with the thread when this client stops (A86)."""
+        return self._client.outlives_us
+
+    @property
+    def behind(self) -> bool:
+        """Whether this runner has still to catch up with what the last client left (A86)."""
+        return not self._caught_up.is_set()
+
+    @property
+    def subagents(self) -> frozenset[str]:
+        """The threads of this session's subagents that are at work."""
+        return self._children.ids
+
+    def stop_serving(self) -> None:
+        """Leave what Codex asks to the next client, and take in nothing more (A86)."""
+        if not self.behind:
+            self._heard_until = now_ms()
+        self._dialogs.leave()
+
+    async def expire_cards(self) -> None:
+        """No client comes after this one that could answer the cards it leaves."""
+        await self._dialogs.expire_unasked()
+
+    def carried(self) -> dict[str, Any]:
+        """Where the thread is, for the next client's runner to go on from (A86)."""
+        translator, standing = self._translator, self._standing
+        leaves = left.Left(
+            **{name: getattr(self, f"_{name}") for name in left.PLAIN},
+            turns_over=list(self._completed_turn_ids),
+            usage=dict(translator.usage),
+            reviewing=translator.reviewing,
+            told=translator.told,
+            children=self._children.ages(),
+            subagents=self._roster.agents(),
+            cards=self._dialogs.left(),
+            items_over=list(standing.ended),
+            items={item_id: translator.begun(item_id) for item_id in standing.under_way},
+        )
+        open_still = self.channel.session.turn is not None and self._held is None
+        if open_still and self._turn_id is None and leaves.turns_over:
+            # Codex has ended it, and this client stops before it has said so.
+            leaves.turn_id = leaves.turns_over.pop()
+        return left.pack(leaves)
+
+    def take_up(self, carried: dict[str, Any]) -> None:
+        """Be where the last client's runner was. `catch_up` brings it to where the thread is."""
+        found = left.unpack(carried)
+        for name in left.PLAIN:
+            setattr(self, f"_{name}", getattr(found, name))
+        self._completed_turn_ids.extend(found.turns_over)
+        self._translator.usage.update(found.usage)
+        self._translator.reviewing, self._translator.told = found.reviewing, found.told
+        for item_id, begun in found.items.items():
+            self._translator.go_on_with(item_id, begun)
+        self._standing.take_up(found.items_over, found.items)
+        self._children.take_up(found.children)
+        self._roster.take_up(found.subagents)
+        self._dialogs.take_up(found.cards)
+        self._take_up_turn()
+        self._caught_up.clear()
+
+    def _take_up_turn(self) -> None:
+        """Have the turn the apps are shown, which the session's own record tells."""
+        turn = self.channel.session.turn
+        if turn is None:
+            self._turn_id = self._held = None
+            return
+        if self._turn_id is None and self._held is None:
+            self._turn_id = f"{UNHEARD}{uuid.uuid4()}"
+        self._translator.turn_id = self._turn_id
+        self._turn_started_at = self._turn_started_at or int(turn.get("started_at") or now_ms())
+        self._turn_done.clear()
+
+    async def catch_up(self) -> None:
+        """Join the thread the last client followed, and tell what it did meanwhile (A86).
+
+        What Codex says of the thread by itself waits for the lock, or is part
+        of what is read here and then not told again. Raises `RcError` while
+        Codex does not let the client in.
+        """
+        thread_id = self._thread_id
+        if thread_id is None:
+            return
+        async with self._notification_lock:
+            connection = self._client.connections
+            answer = await self._client.request("thread/resume", self._resume_params(thread_id))
+            status = missed.status_of(answer)
+            notices = await missed.read(self._client, thread_id, self._told(thread_id), status)
+            self._subscribed, self._resume_refused = True, False
+            self._adopt_settings(answer)
+            for method, params in notices:
+                try:
+                    await self._notification(method, params)
+                except Exception:
+                    log.exception("a codex notice that was missed could not be taken in")
+            # Nobody says again of a subagent that it is done, one begun meanwhile included.
+            for child_id in await missed.at_rest(self._client, self._children.ids):
+                await self._child_activity(child_id, False)
+            if self._client.connections != connection:
+                # Nobody else has the new one subscribed to this thread.
+                raise RcError("agent_unavailable", "the connection to codex was made anew")
+            self._standing.came_back()
+            self._caught_up.set()
+        await self.publish_settings()
+        if self.busy:
+            await self._control_changed()
+        else:
+            await self._after_turn_end()
+        await self._dialogs.hear_again(ASKED_AGAIN if status == "active" else 0.0)
+
+    def _told(self, thread_id: str) -> missed.Told:
+        """How much of the thread the apps have."""
+        turn_id = self._turn_id
+        mark = item_mark.read(self.channel.registry, thread_id)
+        over = (*self._standing.ended, self._last_item_id, mark)
+        return missed.Told(
+            turn="" if turn_id is not None and turn_id.startswith(UNHEARD) else turn_id,
+            turns_over=frozenset(self._completed_turn_ids),
+            items_over=frozenset(item_id for item_id in over if item_id),
+            items_under_way=frozenset(self._standing.under_way),
+            until=self._heard_until,
+        )
 
     # -------------------------------------------------------------- backfill
 
@@ -481,7 +623,12 @@ class CodexDaemonSession:
 
     async def notification(self, method: str, params: dict[str, Any]) -> None:
         self._activity_epoch += 1
+        was_behind = self.behind
         async with self._notification_lock:
+            if self.behind or (was_behind and method == "thread/status/changed"):
+                # What is read to catch up tells of it (A86). A status is older
+                # than that, and names no turn to know it by.
+                return
             settled, idle = await self._notification(method, params)
             epoch = self._activity_epoch
         if settled:
@@ -500,17 +647,15 @@ class CodexDaemonSession:
             # line up.
             await self.try_resume()
         if method == "turn/started":
-            await self._turn_started(params)
+            if (params.get("turn") or {}).get("id") not in self._completed_turn_ids:
+                await self._turn_started(params)
             return False, False
         if method == "turn/completed":
             return await self._turn_completed(params), False
         if method in {"item/started", "item/completed"}:
-            completed = method == "item/completed"
             item = params.get("item")
             if isinstance(item, dict):
-                stamp = params.get("completedAtMs" if completed else "startedAtMs")
-                await self._publish_item(item, completed, stamp)
-                return await self._note_children(item, completed), False
+                return await self._item(item, method == "item/completed", params), False
             return False, False
         if method == "thread/settings/updated":
             await self._settings_updated(params)
@@ -520,18 +665,37 @@ class CodexDaemonSession:
             if isinstance(status, dict) and status.get("type") == "active":
                 await self._status_changed(True)
             return False, isinstance(status, dict) and status.get("type") == "idle"
+        if self._standing.has_ended(str(params.get("itemId") or "")):
+            return False, False
         for emit in self._translator.notification(method, params):
             await self._apply(emit)
         return False, False
 
+    async def _item(self, item: dict[str, Any], completed: bool, params: dict[str, Any]) -> bool:
+        """An item begins or ends; whether that ended a turn its subagents held open."""
+        item_id = str(item.get("id") or "")
+        if self._standing.has_ended(item_id):
+            return False
+        if not completed and self._standing.is_told_again(item_id):
+            for emit in self._translator.again(item):
+                await self._apply(emit)
+            return False
+        stamp = params.get("completedAtMs" if completed else "startedAtMs")
+        await self._publish_item(item, completed, stamp)
+        if completed or item_type(item) == "userMessage":
+            self._standing.ends(item_id)
+        else:
+            self._standing.begins(item_id)
+        return await self._note_children(item, completed)
+
     async def _turn_started(self, params: dict[str, Any]) -> None:
         turn = params.get("turn") or {}
         turn_id = str(turn.get("id") or "")
-        if not turn_id or self._turn_id == turn_id:
+        if not turn_id or turn_id in (self._turn_id, self._root_turn_id):
             return
         self._translator.turn_id = turn_id
-        already_started = self._turn_id is not None and self._turn_id.startswith("unknown:")
-        self._turn_id = turn_id
+        already_started = self._turn_id is not None and self._turn_id.startswith(UNHEARD)
+        self._turn_id, self._root_turn_id = turn_id, root_turn(turn)
         self.turn_began.set()
         if already_started:
             return
@@ -553,8 +717,8 @@ class CodexDaemonSession:
         if (
             completed_id
             and self._turn_id is not None
-            and not self._turn_id.startswith("unknown:")
-            and self._turn_id != completed_id
+            and not self._turn_id.startswith(UNHEARD)
+            and completed_id not in (self._turn_id, self._root_turn_id)
         ):
             return False
         if completed_id:
@@ -570,7 +734,7 @@ class CodexDaemonSession:
         reported = str(completion.get("stop_reason") or "completed")
         stop_reason = "interrupted" if self._interrupting else reported
         self._interrupting = False
-        self._turn_id = None
+        self._turn_id = self._root_turn_id = None
         usage = dict(completion.get("usage") or self._translator.usage)
         held = self._held
         if stop_reason != "interrupted" and self._children.working:
@@ -613,7 +777,7 @@ class CodexDaemonSession:
 
     async def child_activity(self, child_id: str, active: bool, epoch: int | None = None) -> None:
         """A thread this session spawned started or finished its work."""
-        if not child_id:
+        if not child_id or self.behind:
             return
         async with self._notification_lock:
             if epoch is not None and epoch != self._activity_epoch:
@@ -633,12 +797,16 @@ class CodexDaemonSession:
 
     async def child_introduced(self, child_id: str, thread: dict[str, Any]) -> None:
         """A thread this session spawned says who it is (A76)."""
+        if self.behind:
+            return
         async with self._notification_lock:
             self._roster.introduce(child_id, thread)
             await self.channel.publish_subagents(self._roster.summary())
 
     async def check_children(self) -> None:
         """Let go of subagents that have gone silent, on the scan interval."""
+        if self.behind:
+            return
         async with self._notification_lock:
             settled = False
             working = self._children.working
@@ -708,7 +876,7 @@ class CodexDaemonSession:
     async def _status_changed(self, active: bool) -> None:
         """Catch a turn that was already running when we resumed the thread."""
         if active and self._turn_id is None:
-            self._turn_id = f"unknown:{uuid.uuid4()}"
+            self._turn_id = f"{UNHEARD}{uuid.uuid4()}"
             self.turn_began.set()
             if self._held is not None:
                 # The subagents have kept this turn open; the thread going
@@ -720,6 +888,8 @@ class CodexDaemonSession:
 
     async def reconcile_status(self, active: bool, epoch: int) -> None:
         """Recover a lost boundary without applying an index read older than live work."""
+        if self.behind:
+            return
         if not active:
             if self._turn_id is None:
                 return
@@ -730,7 +900,7 @@ class CodexDaemonSession:
             if active:
                 await self._status_changed(True)
                 return
-            turn_id = self._turn_id
+            turn_id, root = self._turn_id, self._root_turn_id
         if turn_id is None or self._thread_id is None:
             return
         try:
@@ -750,7 +920,7 @@ class CodexDaemonSession:
             turn
             for turn in turns
             if isinstance(turn, dict)
-            and (turn_id.startswith("unknown:") or turn.get("id") == turn_id)
+            and (turn_id.startswith(UNHEARD) or turn.get("id") in (turn_id, root))
         ]
         if not candidates or candidates[-1].get("status") not in {
             "completed",
@@ -967,7 +1137,7 @@ class CodexDaemonSession:
         """
         thread_id = self._thread_id
         turn_id = self._turn_id
-        if thread_id is None or turn_id is None or turn_id.startswith("unknown:"):
+        if thread_id is None or turn_id is None or turn_id.startswith(UNHEARD):
             return False
         written = materialise(self.channel.session.session_id, attachments) if attachments else []
         inputs = self._inputs(text, written)
@@ -995,6 +1165,8 @@ class CodexDaemonSession:
 
     async def interrupt(self) -> bool:
         thread_id = self._thread_id
+        if self.behind and self._turn_id is not None and self._turn_id.startswith(UNHEARD):
+            await self._hear_which_turn()
         turn_id = self._turn_id
         if thread_id is None:
             return False
@@ -1003,7 +1175,7 @@ class CodexDaemonSession:
         self._interrupting = True
         await self.channel.set_state("running", "interrupting")
         self._dialogs.deny_all()
-        if not turn_id.startswith("unknown:"):
+        if not turn_id.startswith(UNHEARD):
             try:
                 await self._client.request(
                     "turn/interrupt", {"threadId": thread_id, "turnId": turn_id}
@@ -1013,6 +1185,17 @@ class CodexDaemonSession:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._turn_done.wait(), timeout=DRAIN_TIMEOUT)
         return True
+
+    async def _hear_which_turn(self) -> None:
+        """Wait to catch up with the thread, which alone tells which turn is under way (A86).
+
+        Until then there is nothing that Codex could be told to stop, so a Stop that has waited
+        for long enough has not been carried out, and says so.
+        """
+        try:
+            await asyncio.wait_for(self._caught_up.wait(), CLOSE_DRAIN_TIMEOUT)
+        except TimeoutError:
+            raise RcError("timeout", "codex has not answered yet; try again in a moment") from None
 
     async def _interrupt_held(self) -> bool:
         """Stop a turn its subagents were holding open.
@@ -1087,9 +1270,17 @@ class CodexDaemonSession:
     # ------------------------------------------------------- prompts to user
 
     async def server_request(self, request_id: Any, method: str, params: dict[str, Any]) -> Any:
+        if not self._dialogs.shows(request_id, method, params):
+            # A new card goes below everything that was said before it, which has the lock first.
+            async with self._notification_lock:
+                if self.behind:
+                    raise NoReply("the thread was never caught up with")
         return await self._dialogs.request(request_id, method, params)
 
     async def resolved_elsewhere(self, request_id: Any) -> None:
+        async with self._notification_lock:
+            # The card it is about may wait for the lock too, and was first.
+            pass
         await self._dialogs.resolved_elsewhere(request_id)
 
     async def approve(self, request_id: str, option_id: str, message: str | None) -> bool:

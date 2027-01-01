@@ -25,6 +25,7 @@ from ....jsontext import loads
 from ....logging_setup import logger
 from ..errors import CodexError
 from ..provenance import DAEMON_CLIENT_NAME
+from .server_process import goes_on_without_us
 from .transport import open_connection
 
 log = logger("rc_client.codex.daemon")
@@ -96,9 +97,14 @@ class DaemonClient:
         self._supervisor: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[None]] = set()
         self._stopping = asyncio.Event()
+        self._listening = True
         self._ready = asyncio.Event()
+        # Whether the server last reached runs on when this client's own service stops (A86).
+        self.outlives_us = False
         # When the connection went down, on the monotonic clock, while it is down.
         self.down_since: float | None = None
+        # How many connections there have been. What one was subscribed to, the next one is not.
+        self.connections = 0
 
     # ------------------------------------------------------------- lifecycle
 
@@ -116,6 +122,27 @@ class DaemonClient:
         self._supervisor = asyncio.create_task(self._supervise())
         return info
 
+    def stop_listening(self) -> None:
+        """Take in nothing more that the daemon says by itself, and dial no other one (A86).
+
+        The client is stopping. What was asked is still answered, and what the daemon says from
+        here on is for the next client to fetch.
+        """
+        self._listening = False
+        self._stopping.set()
+
+    @property
+    def handling(self) -> bool:
+        """Whether something the daemon said is still being worked on."""
+        return bool(self._tasks)
+
+    async def cut_off(self) -> None:
+        """End the work on what the daemon said, as far as it has come."""
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
     async def close(self) -> None:
         self._stopping.set()
         if self._supervisor is not None:
@@ -127,7 +154,9 @@ class DaemonClient:
 
     async def _connect(self) -> dict[str, Any]:
         connection = await open_connection(self._socket)
+        self.outlives_us = goes_on_without_us(connection)
         self._connection = connection
+        self.connections += 1
         self._ready.set()
         self._reader = asyncio.create_task(self._read_loop(connection))
         try:
@@ -175,6 +204,8 @@ class DaemonClient:
                 return
             await self._teardown()
             await asyncio.sleep(delay)
+            if self._stopping.is_set():
+                return
             try:
                 await self._connect()
             except Exception as exc:
@@ -182,7 +213,7 @@ class DaemonClient:
                 log.warning("codex daemon reconnect failed", error=str(exc)[:200])
                 continue
             delay = RECONNECT_MIN
-            if self._on_connected is not None:
+            if self._on_connected is not None and self._listening:
                 self._spawn(self._on_connected())
 
     # ---------------------------------------------------------------- frames
@@ -279,6 +310,8 @@ class DaemonClient:
         message_id = message.get("id")
         if method is None:
             self._resolve(message_id, message)
+            return
+        if not self._listening:
             return
         params = message.get("params")
         params = params if isinstance(params, dict) else {}

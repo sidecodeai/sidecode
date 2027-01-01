@@ -393,6 +393,7 @@ class Daemon:
             ("resume-scheduler", self.hub.resumes.stop),
             ("requests", self.hub.come_to_rest),
             ("terminal-mirror", self.mirror.stop),
+            ("codex-events", self.codex.quiesce),
             ("channel-socket", self.attach.stop),
         ):
             await self._stop_part(name, stop)

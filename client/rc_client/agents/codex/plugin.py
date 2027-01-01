@@ -113,10 +113,11 @@ async def build_runner(spec: RunnerSpec) -> SessionRunner:
     if (
         daemon is not None
         and not daemon.ready
-        and not await daemon.settled(budget.left(ATTEMPT_WAIT))
+        and (spec.entry.carried is not None or not await daemon.settled(budget.left(ATTEMPT_WAIT)))
     ):
-        # The daemon is being reached, and may be serving this thread: an app-server of the
-        # device's own beside it would be a second writer of the same rollout.
+        # The daemon is being reached, and may be serving this thread, or has a turn in it that the
+        # last client left (A86): an app-server of the device's own beside it would be a second
+        # writer of the same rollout.
         raise AgentStarting("codex")
     if daemon is not None and daemon.ready:
         return daemon.session_for(spec.entry, spec.resume)

@@ -22,7 +22,7 @@ from typing import Any
 from ...errors import RcError
 from ..registry import RenameSpec
 from .adapter import CodexRunner
-from .errors import CodexError
+from .errors import INVALID_REQUEST, METHOD_NOT_FOUND, CodexError
 
 METHOD = "thread/name/set"
 # How long a rename waits for the app-server. The hub holds the session's lock
@@ -30,12 +30,6 @@ METHOD = "thread/name/set"
 # answers the app `timeout` after 60 seconds: waiting as long as the transports
 # do by default would keep the lock after the app has given up.
 TIMEOUT = 15.0
-
-# JSON-RPC codes the app-server answers with. The first is what it says of a
-# thread it cannot name — archived, deleted, ephemeral — and the second of a
-# method it does not have, as an app-server older than 0.145 does not.
-INVALID_REQUEST = -32600
-METHOD_NOT_FOUND = -32601
 
 Call = Callable[[str, dict[str, Any], float], Awaitable[dict[str, Any]]]
 
@@ -66,7 +60,9 @@ def _connection(spec: RenameSpec) -> Call:
 def _refusal(error: CodexError) -> RcError:
     """What the app-server's answer means for a rename, said in words of our own.
 
-    Its own words name the thread, and for a failure inside it a path.
+    Its own words name the thread, and for a failure inside it a path. A thread
+    it cannot name is archived, deleted or ephemeral, and an app-server older
+    than 0.145 does not have the method.
     """
     if error.rpc_code == INVALID_REQUEST:
         return RcError("unsupported", "the codex thread is archived or no longer exists")

@@ -11,12 +11,13 @@ import asyncio
 import contextlib
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from websockets.asyncio.server import ServerConnection, unix_serve
+from websockets.protocol import State
 
 from rc_client.agents.codex.daemon.terminals import TerminalScan
 
@@ -72,6 +73,8 @@ class FakeDaemon:
         # it has just changed, to every client, the one that asked included.
         self.after: dict[str, list[tuple[str, dict[str, Any]]]] = {}
         self.before: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+        # What happens in Codex right behind the next answer to a method.
+        self.then: dict[str, Callable[[], Awaitable[None]]] = {}
         self.answers: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.connections = 0
         # What the real daemon stamps on the echo of a prompt. `None` is what it
@@ -81,6 +84,11 @@ class FakeDaemon:
         self.echoes = 0
         self._server: Any = None
         self._live: ServerConnection | None = None
+
+    @property
+    def followed(self) -> bool:
+        """Whether a client is connected, to hear what the daemon says."""
+        return self._live is not None and self._live.state is State.OPEN
 
     async def start(self) -> None:
         self._server = await unix_serve(self._serve, path=str(self.path), compression=None)
@@ -139,12 +147,14 @@ class FakeDaemon:
             await connection.send(
                 json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result})
             )
-            if method == "thread/resume":
-                # Every client hears of the thread's goal, right behind the answer.
-                await self.notify("thread/goal/cleared", {"threadId": params.get("threadId")})
-                await self._replay()
             for name, announced in self.after.get(method, []):
                 await self.notify(name, announced)
+            if method == "thread/resume":
+                # Every client hears of the thread's goal, and then the one that came is asked.
+                await self.notify("thread/goal/cleared", {"threadId": params.get("threadId")})
+                await self._replay()
+            if method in self.then:
+                await self.then.pop(method)()
             return
         await self.answers.put(message)
 
