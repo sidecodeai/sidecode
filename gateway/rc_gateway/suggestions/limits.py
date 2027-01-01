@@ -6,9 +6,13 @@ is given, so a change here is a change to both.
 
 from __future__ import annotations
 
-#: The one page read of a session's history: events and seconds.
+#: A page of a session's history, in events, and the seconds the newest one may take.
 HISTORY_EVENTS = 200
 HISTORY_SECONDS = 5
+#: Pages read at most, older ones only until one has a message of the person's, and the seconds each
+#: of those may take. All of it and the model's answer stay under the 20 s an app waits for a reply.
+HISTORY_PAGES = 3
+OLDER_SECONDS = 2
 #: Rounds the model reads, the newest, and the characters of them all together.
 ROUNDS = 4
 WINDOW_MAX_CHARS = 8000
@@ -25,7 +29,7 @@ TEXT_CHARS = 100
 MODEL_TIMEOUT_SECONDS = 10
 MAX_OUTPUT_TOKENS = 1000
 #: Model calls made for one account in a minute. One is counted before the device is asked for the
-#: history, whatever comes of it, so no more histories are read either.
+#: history, whatever comes of it, so no more conversations are read either.
 CALLS_PER_MINUTE = 10
 MINUTE_MS = 60 * 1000
 #: Requests one app's socket has waiting; any over them are answered `rate_limited` at once. An app

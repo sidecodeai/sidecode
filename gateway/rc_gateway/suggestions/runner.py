@@ -1,19 +1,19 @@
 """One suggestion, from the account's permission to the answer that is held (A83).
 
 In order, stopping at the first step that says no: the account's permission; its calls of the last
-minute; the policy, before the device is read; the device; one page of the session's newest
-history; whether that waits for the person at all; whether it is what the held answer was made
-from. Only then is the model asked, and its answer held, "nothing to suggest" as well, and one with
-nothing to read in it, which was paid for like any other. A call that failed is not held: the next
-request tries again.
+minute; the policy, before the device is read; the device; the newest part of the session's history
+(``reading.py``); whether that waits for the person at all; whether it is what the held answer was
+made from. Only then is the model asked, and its answer held, "nothing to suggest" as well, and one
+with nothing to read in it, which was paid for like any other. A call that failed is not held: the
+next request tries again.
 
 The wait for a device can last over a minute, and a plan may end in it. So what the gateway holds
 of the policy itself is asked again when the wait is over, before the device is read, and once more
 before anything is made of what was read. A call the model already has may finish.
 
 The call is counted before the history is asked for, and not given back when none is made after
-all, so the limit on calls holds for what a device has to read as well. Each device is asked for
-two at a time, and one that is slow or reconnects holds up no other.
+all, so the limit on calls holds for what a device has to read as well. Each device is read for two
+at a time, and one that is slow or reconnects holds up no other.
 
 Each one writes one log line, `suggestion run`, with ids and counts and never anything a person or
 an agent wrote, nor the model's answer.
@@ -30,7 +30,6 @@ from functools import partial
 from ..board.admission import Admissions
 from ..board.asking import while_allowed
 from ..board.context import BoardHost, PreferenceLookup
-from ..board.history import read_page
 from ..board.llm import BoardModel, Completion, ModelFailure, complete_within
 from ..board.pacing import RecentCalls
 from ..board.policy import BoardRefusal
@@ -40,8 +39,6 @@ from .answer import InvalidAnswer, read_answer
 from .held import HeldAnswers, Wanted
 from .limits import (
     CALLS_PER_MINUTE,
-    HISTORY_EVENTS,
-    HISTORY_SECONDS,
     MINUTE_MS,
     MODEL_TIMEOUT_SECONDS,
     READS_PER_DEVICE,
@@ -59,6 +56,7 @@ from .outcome import (
     without,
 )
 from .prompt import messages
+from .reading import read_newest
 
 log = logger("rc_gateway.suggestions")
 
@@ -204,19 +202,15 @@ class Runner:
         self._calls.record(username, self._now_ms())
         reads = self._reads.setdefault((username, device_id), asyncio.Semaphore(READS_PER_DEVICE))
         async with reads:
-            page = await read_page(
+            newest = await read_newest(
                 while_allowed(self._host, partial(self._admissions.recheck, username)),
                 device_id,
                 wanted.session_id,
-                {},
-                limit=HISTORY_EVENTS,
-                seconds=HISTORY_SECONDS,
             )
-        if page is None:
+        if newest is None:
             online = self._host.device_online(device_id)
             raise _Stop(HISTORY_UNAVAILABLE if online else DEVICE_OFFLINE)
-        events, has_more = page
-        return events, not has_more
+        return newest
 
     async def _ask(self, username: str, model: BoardModel, moment: Moment) -> Completion:
         try:

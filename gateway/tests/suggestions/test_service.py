@@ -28,6 +28,7 @@ from ..board.fakes import (
     person,
     reply,
     settle,
+    tool,
     until,
 )
 from ..conftest import fake_app
@@ -65,6 +66,17 @@ async def test_a_session_that_waits_gets_the_models_reply() -> None:
         "brief": True,
     }
     assert "AGENT: Fixed. Should I run the full suite?" in rig.model.conversation()
+
+
+async def test_the_model_is_told_what_the_person_wanted_however_long_the_agent_worked() -> None:
+    rig = make_rig()
+    last = HISTORY_EVENTS + 50
+    steps = [tool(seq, f"step {seq}") for seq in range(2, last)]
+    rig.host.history[SESSION] = [person(1, "Fix it"), *steps, reply(last, "Fixed. Commit?")]
+    rig.sessions.put(last_seq=last)
+    assert await rig.get() == SUGGESTED
+    assert [asked.get("before_seq") for asked in rig.host.asks] == [None, last - HISTORY_EVENTS + 1]
+    assert "USER: Fix it" in rig.model.conversation()
 
 
 async def test_a_model_that_names_none_suggests_nothing() -> None:

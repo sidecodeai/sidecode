@@ -1991,9 +1991,10 @@ keyboard as ever and leaves the suggestion where it is. Nothing is sent by it: S
 the words were taken, and they can be changed first. The first letter typed hides it, and it is back
 when the field is empty again. It never takes the place of a card that waits for a decision, stands
 beside a file, over a dictation or under an edit, and never appears while the agent works. It comes
-without a movement or a sound, and where there is nothing plain to say there is nothing to see: no
-spinner, no "no suggestion", no error. It is off until it is turned on in Settings › General ›
-Reading, on a page that says what is sent. When it is asked for is PROTOCOL.md rule 29's.
+without a movement or a sound, and it is a guess, which the gateway makes nearly every time a turn
+ends as it should; where none comes back there is nothing to see: no spinner, no "no suggestion", no
+error. It is off until it is turned on in Settings › General › Reading, on a page that says what is
+sent. When it is asked for is PROTOCOL.md rule 29's.
 
 **A message may be files alone.** Send takes a draft that has files and no words, and the message then
 shows its files and nothing else. An answer to a question takes no files and a command carries none,

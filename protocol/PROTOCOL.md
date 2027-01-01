@@ -3760,18 +3760,23 @@ session is `not_found`, as an unknown one is, a gateway whose `suggestions.enabl
 
 | `reason` | Meaning |
 | --- | --- |
-| `none` | Nothing is to be suggested here: the agent asked for nothing the conversation answers, or the model was not sure |
+| `none` | Nothing is to be suggested here: the agent waits for a value only the person can know, or what the model named is no line they could send |
 | `not_waiting` | The session is not at rest after an answer of its agent: a turn runs or waits for the person, something is queued, the last round ended in an error or was stopped, or no round has ended yet |
 | `off` | The account's `suggestions` is off (3.2) |
 | `subscription_required`, `quota_exceeded`, `billing_not_configured`, `unsupported` | The deployment's policy, as the `unavailable` reasons of 4.12 |
 | `device_offline`, `history_unavailable`, `model_failed`, `rate_limited` | It cannot be told now |
 
 An app draws all of them alike, as no suggestion, and reads an unknown one so. The gateway reads the
-session's newest events from the device with `session.history` (6.4), `brief: true`, one page of at
-most 200, 5 s, and gives the model the newest four rounds (a round as in the task board's reading
-above), at most 8,000 characters: the person's messages, the agent's replies, the tools' names with
-how each ended, and the errors, and nothing else of what the board reads. The policy is asked before
-the device is read, and the model is given 10 s. An answer that breaks the bounds above, begins
+session's newest events from the device with `session.history` (6.4), `brief: true`: one page of at
+most 200 in at most 5 s, and while no message of the person's was read, an agent having worked for
+long on the last one, up to two older pages in at most 2 s each, without which it goes on all the
+same. It gives the model the newest four rounds (a round as in the task board's reading above), at
+most 8,000 characters: the person's messages, the agent's replies, the tools' names with how each
+ended, and the errors, and nothing else of what the board reads. The model names the message the
+person is most likely to send next, also when it is not sure of it, since one that misses costs them
+nothing; but for a step that deletes, publishes or cannot be undone and that the person did not ask
+for, it names a careful one instead. The policy is asked before the device is read, and the model is
+given 10 s. An answer that breaks the bounds above, begins
 with `/`, `!`, `#`, `@` or `&`, which an agent's prompt gives a meaning of its own, or repeats the
 person's last message is none. The gateway keeps the answer, a `none` as well, in
 memory alone with the last event it read, so that the same state of a session is asked of the model
@@ -8120,7 +8125,8 @@ commands as it did. `fixtures/events/tool_call.status.json`, `fixtures/events/to
 question whose answer is plain, "Shall I commit this?", and the person has to type the whole of it.
 `suggestion.get` (6.2) asks the gateway for the reply the person may want to give; the gateway has a
 model read the newest four rounds of that session and answers with one line, or with none when
-nothing is plain. An app draws it in grey in the empty field; Tab, the right arrow or a button takes
+nothing is plain (since 2027-01-01 with its best guess nearly every time a turn ends, and after
+reading back to the person's last message; no frame changed). An app draws it in grey in the empty field; Tab, the right arrow or a button takes
 it, and nothing sends it but the person (rule 29). It is off until the person turns it on in Settings on a page that says
 what is sent and to whom (8.1, the U lines), and the permission is the account's `suggestions` (3.2).
 A deployment's policy admits it as it does the task board's updates. The gateway makes one call for one state of a
