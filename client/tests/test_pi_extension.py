@@ -87,8 +87,8 @@ class Bench:
         self.service = PiExtensionService(hub)
         hub.pi_extensions = self.service
         self.server = PiExtensionServer(path, self.service)
-        # Closed before the server stops, which waits for every connection: a
-        # test that fails before closing its own would otherwise never end.
+        # Closed with the test, so that one that fails before it has closed its
+        # own leaves none open.
         self.extensions: list[FakeExtension] = []
 
     def events(self, kind: str) -> list[dict[str, Any]]:

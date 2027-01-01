@@ -143,7 +143,7 @@ class PiRunner:
     async def close(self) -> None:
         process = self._process
         self._process = None
-        await self.approvals.expire()
+        await self.approvals.refuse()
         if process is not None:
             await process.close()
 

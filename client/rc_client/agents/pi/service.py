@@ -82,9 +82,13 @@ class PiExtensionService:
             await runner.frame(frame)
 
     async def link_closed(self, link: PiLink) -> None:
+        """A pi left, unless it is the client that is going: then nothing is said for it.
+
+        A pi in a terminal goes on without the client and dials the next one.
+        """
         self._links.pop(link.session_id, None)
         entry = self.hub.entries.get(link.session_id)
-        if entry is None:
+        if entry is None or self.hub.closing:
             return
         runner = entry.runner
         if isinstance(runner, PiRunner):

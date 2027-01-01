@@ -208,17 +208,24 @@ class PiExtensionServer:
                 self.path.unlink()
 
     async def stop(self) -> None:
+        """Close the socket and everything on it, in that order.
+
+        `wait_closed` waits for the handlers, and ours are held open for the
+        life of a pi, so the connections are cancelled before it is awaited:
+        otherwise the daemon cannot shut down while anyone has a pi open.
+        """
         server, self._server = self._server, None
         if server is not None:
             server.close()
-            with contextlib.suppress(Exception):
-                await server.wait_closed()
         for task in list(self._connections):
             task.cancel()
         for task in list(self._connections):
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
         self._connections.clear()
+        if server is not None:
+            with contextlib.suppress(Exception):
+                await server.wait_closed()
         with contextlib.suppress(FileNotFoundError, OSError):
             self.path.unlink()
 

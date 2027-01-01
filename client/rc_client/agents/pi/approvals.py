@@ -114,6 +114,17 @@ class PiApprovals:
             self._forget(question)
             await self._emit(question, status="expired")
 
+    async def refuse(self) -> None:
+        """This device is about to end pi: no tool call it holds may run any more.
+
+        Without an answer the extension lets the tool run once its link goes,
+        and pi, asked to go, waits for the question before it does.
+        """
+        for question in list(self._open.values()):
+            self._forget(question)
+            await self._answer(question.ask_id, DENY)
+            await self._emit(question, status="expired")
+
     def _forget(self, question: _Open) -> None:
         self._open.pop(question.request_id, None)
         self._by_ask.pop(question.ask_id, None)
